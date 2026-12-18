@@ -44,6 +44,11 @@ export { IndicatorEngine } from './indicators/IndicatorEngine';
 
 export {
   FIB_LEVELS,
+  FIB_EXT_LEVELS,
+  FIB_CHANNEL_LEVELS,
+  FIB_TIME_SEQ,
+  FIB_FAN_RATIOS,
+  GANN_RATIOS,
   HIT_THRESHOLD_PX,
   HANDLE_RADIUS_PX,
   pointToLogicalIndex,
@@ -68,7 +73,7 @@ export {
   ClearDrawingsCommand,
   type DrawingCommand,
 } from './drawings/DrawingManager';
-export { DrawingRenderer } from './drawings/DrawingRenderer';
+export { DrawingRenderer, type DrawingFontOptions } from './drawings/DrawingRenderer';
 
 export { TradingOverlay, type TradingHitRegion } from './overlays/TradingOverlay';
 export {
@@ -84,4 +89,5 @@ export {
   type ChartEngineOptions,
   type ChartEngineCallbacks,
   type CrosshairMoveEvent,
+  type DrawingScreenBounds,
 } from './core/ChartEngine';

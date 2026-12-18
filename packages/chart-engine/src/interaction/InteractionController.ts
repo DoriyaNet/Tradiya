@@ -91,16 +91,140 @@ type DragMode =
       pane: Pane;
       region: TradingHitRegion;
       currentPrice: number;
+    }
+  | {
+      kind: 'draw_freehand';
+      pane: Pane;
+      lastClientX: number;
+      lastClientY: number;
     };
 
+type DrawingInputMode =
+  | { kind: 'freehand' }
+  | { kind: 'polyline' }
+  | { kind: 'points'; count: number };
+
+function getDrawingInputMode(tool: DrawingType): DrawingInputMode {
+  switch (tool) {
+    case 'brush':
+    case 'highlighter':
+      return { kind: 'freehand' };
+    case 'polyline':
+      return { kind: 'polyline' };
+    case 'hline':
+    case 'hray':
+    case 'vline':
+    case 'cross_line':
+    case 'text':
+    case 'anchored_note':
+    case 'price_label':
+    case 'flag_mark':
+      return { kind: 'points', count: 1 };
+    case 'channel':
+    case 'disjoint_channel':
+    case 'flat_channel':
+    case 'fib_extension':
+    case 'fib_channel':
+    case 'pitchfork':
+    case 'rotated_rect':
+    case 'triangle':
+    case 'arc':
+      return { kind: 'points', count: 3 };
+    case 'abcd_pattern':
+    case 'triangle_pattern':
+    case 'elliott_correction':
+      return { kind: 'points', count: 4 };
+    case 'xabcd_pattern':
+      return { kind: 'points', count: 5 };
+    case 'elliott_impulse':
+      return { kind: 'points', count: 6 };
+    case 'head_shoulders':
+      return { kind: 'points', count: 7 };
+    default:
+      return { kind: 'points', count: 2 };
+  }
+}
+
+function defaultTextForTool(tool: DrawingType): string | undefined {
+  if (tool === 'text') return 'Note';
+  if (tool === 'anchored_note') return 'Anchored Note';
+  if (tool === 'callout') return 'Callout';
+  return undefined;
+}
+
+function syncPositionStopAnchor(draft: DrawingObject): void {
+  if (
+    (draft.type !== 'long_position' && draft.type !== 'short_position') ||
+    draft.points.length < 2
+  ) {
+    return;
+  }
+  const p0 = draft.points[0];
+  const p1 = draft.points[1];
+  const delta = p1.price - p0.price;
+  const fallbackDelta = Math.max(0.01, Math.abs(p0.price) * 0.01);
+  const stopPrice =
+    Math.abs(delta) > 1e-8
+      ? p0.price - delta
+      : draft.type === 'long_position'
+        ? p0.price - fallbackDelta
+        : p0.price + fallbackDelta;
+  draft.points[2] = {
+    time: p0.time,
+    price: stopPrice,
+    logicalFallback: p0.logicalFallback,
+  };
+}
+
 function defaultStyleForTool(tool: DrawingType): DrawingObject['style'] {
+  if (tool === 'highlighter') {
+    return {
+      color: '#F59E0B',
+      lineWidth: 14,
+      lineStyle: 'solid',
+      fillColor: '#F59E0B',
+      fillOpacity: 0.35,
+      fontSize: 15,
+      showLabels: true,
+      extendLeft: false,
+      extendRight: false,
+    };
+  }
+  if (tool === 'long_position') {
+    return {
+      color: '#089981',
+      lineWidth: 1.5,
+      lineStyle: 'solid',
+      fillColor: '#089981',
+      fillOpacity: 0.18,
+      fontSize: 15,
+      showLabels: true,
+      extendLeft: false,
+      extendRight: false,
+    };
+  }
+  if (tool === 'short_position' || tool === 'flag_mark') {
+    return {
+      color: '#F23645',
+      lineWidth: 1.5,
+      lineStyle: 'solid',
+      fillColor: '#F23645',
+      fillOpacity: 0.18,
+      fontSize: 15,
+      showLabels: true,
+      extendLeft: false,
+      extendRight: false,
+    };
+  }
+  const isDashed =
+    tool === 'hline' || tool === 'hray' || tool === 'vline' || tool === 'cross_line';
   return {
-    color: tool === 'price_range' ? '#089981' : '#2962FF',
-    lineWidth: tool === 'hline' || tool === 'vline' ? 1.5 : 2,
-    lineStyle: tool === 'hline' || tool === 'vline' ? 'dashed' : 'solid',
+    color: tool === 'price_range' || tool === 'forecast' ? '#089981' : '#2962FF',
+    lineWidth: isDashed ? 1.5 : 2,
+    lineStyle: isDashed ? 'dashed' : 'solid',
     fillColor: '#2962FF',
     fillOpacity: 0.14,
-    fontSize: 13,
+    fontSize: 15,
     showLabels: true,
     extendLeft: false,
     extendRight: false,
@@ -314,6 +438,14 @@ export class InteractionController {
       }
     };
 
+    const onPlotDblClick = (e: MouseEvent) => {
+      if (this.draft && this.draft.type === 'polyline' && this.draft.paneId === pane.id) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.finalizePolylineDraft();
+      }
+    };
+
     const onPlotWheel = (e: WheelEvent) => {
       e.preventDefault();
       this.stopInertia();
@@ -500,6 +632,7 @@ export class InteractionController {
 
     plotEl.addEventListener('mousedown', onPlotMouseDown);
     plotEl.addEventListener('mousemove', onPlotMouseMove);
+    plotEl.addEventListener('dblclick', onPlotDblClick);
     plotEl.addEventListener('mouseleave', onPlotMouseLeave);
     plotEl.addEventListener('wheel', onPlotWheel, { passive: false });
     plotEl.addEventListener('contextmenu', onContextMenu);
@@ -514,6 +647,7 @@ export class InteractionController {
     this.cleanupFns.push(() => {
       plotEl.removeEventListener('mousedown', onPlotMouseDown);
       plotEl.removeEventListener('mousemove', onPlotMouseMove);
+      plotEl.removeEventListener('dblclick', onPlotDblClick);
       plotEl.removeEventListener('mouseleave', onPlotMouseLeave);
       plotEl.removeEventListener('wheel', onPlotWheel);
       plotEl.removeEventListener('contextmenu', onContextMenu);
@@ -664,6 +798,35 @@ export class InteractionController {
           this.host.setCrosshair(e.clientX - rect.left, y, this.drag.pane.id);
           break;
         }
+
+        case 'draw_freehand': {
+          if (!this.draft) break;
+          const dist = Math.hypot(
+            e.clientX - this.drag.lastClientX,
+            e.clientY - this.drag.lastClientY,
+          );
+          if (dist < 4) break;
+          this.drag.lastClientX = e.clientX;
+          this.drag.lastClientY = e.clientY;
+          const rect = this.drag.pane.plotContainerEl.getBoundingClientRect();
+          const x = Math.max(0, Math.min(this.drag.pane.plotWidth, e.clientX - rect.left));
+          const y = Math.max(0, Math.min(this.drag.pane.height, e.clientY - rect.top));
+          const pt = pixelToDrawingPoint(
+            x,
+            y,
+            this.host.store,
+            this.host.timeScale,
+            this.drag.pane.priceScale,
+            this.host.getInterval(),
+            this.drag.pane.plotWidth,
+            this.drag.pane.height,
+          );
+          this.draft.points.push(pt);
+          this.host.setCrosshair(x, y, this.drag.pane.id);
+          this.host.setDraftDrawing(this.draft);
+          this.host.requestRender('light');
+          break;
+        }
       }
     };
 
@@ -729,13 +892,35 @@ export class InteractionController {
         return;
       }
 
+      if (this.drag.kind === 'draw_freehand') {
+        const committed = this.draft;
+        this.draft = null;
+        this.draftStep = 0;
+        this.draftStartClient = null;
+        this.drag = { kind: 'none' };
+        this.host.setDraftDrawing(null);
+        if (committed) {
+          if (committed.points.length === 1) {
+            committed.points.push({ ...committed.points[0] });
+          }
+          this.host.drawingManager.addDrawing(committed);
+          this.host.drawingManager.selectDrawing(committed.id);
+          this.host.setActiveTool(null);
+          this.host.notifySelectionChange(committed.id);
+          this.host.notifyDrawingsChange();
+          this.host.requestRender('full');
+        }
+        return;
+      }
+
       if (this.draft && this.draftStep === 1 && this.draftStartClient) {
+        const mode = getDrawingInputMode(this.draft.type);
         const dist = Math.hypot(
           e.clientX - this.draftStartClient.x,
           e.clientY - this.draftStartClient.y,
         );
         // Support drag-to-draw for 2-point tools!
-        if (dist > 6 && this.draft.type !== 'channel') {
+        if (dist > 6 && mode.kind === 'points' && mode.count === 2) {
           const pane = this.host.getPanes().find((p) => p.id === this.draft!.paneId);
           if (pane) {
             const rect = pane.plotContainerEl.getBoundingClientRect();
@@ -762,6 +947,12 @@ export class InteractionController {
               el.isContentEditable),
         );
       if (isEditable(target) || isEditable(active)) {
+        return;
+      }
+
+      if (e.key === 'Enter' && this.draft && this.draft.type === 'polyline') {
+        e.preventDefault();
+        this.finalizePolylineDraft();
         return;
       }
 
@@ -894,15 +1085,76 @@ export class InteractionController {
       pane.height,
     ).point;
 
+    const mode = getDrawingInputMode(tool);
+
+    // Freehand stroke (brush / highlighter)
+    if (mode.kind === 'freehand') {
+      const freePt = pixelToDrawingPoint(
+        x,
+        y,
+        this.host.store,
+        this.host.timeScale,
+        pane.priceScale,
+        this.host.getInterval(),
+        pane.plotWidth,
+        pane.height,
+      );
+      this.draft = {
+        id: generateDrawingId(),
+        type: tool,
+        paneId: pane.id,
+        points: [freePt],
+        style: defaultStyleForTool(tool),
+        visible: true,
+        locked: false,
+        zIndex: this.host.drawingManager.allocateZIndex(),
+        createdAt: Date.now(),
+      };
+      this.draftStep = 1;
+      this.draftStartClient = { x: clientX, y: clientY };
+      this.drag = { kind: 'draw_freehand', pane, lastClientX: clientX, lastClientY: clientY };
+      this.host.setDraftDrawing(this.draft);
+      this.host.requestRender('light');
+      return;
+    }
+
+    // Open-ended polyline (click vertices, double-click or Enter to finish)
+    if (mode.kind === 'polyline') {
+      if (!this.draft || this.draft.paneId !== pane.id || this.draft.type !== tool) {
+        this.draft = {
+          id: generateDrawingId(),
+          type: tool,
+          paneId: pane.id,
+          points: [snapped, { ...snapped }],
+          style: defaultStyleForTool(tool),
+          visible: true,
+          locked: false,
+          zIndex: this.host.drawingManager.allocateZIndex(),
+          createdAt: Date.now(),
+        };
+        this.draftStep = 1;
+        this.draftStartClient = { x: clientX, y: clientY };
+        this.host.setDraftDrawing(this.draft);
+        this.host.requestRender('light');
+        return;
+      }
+      this.draft.points[this.draft.points.length - 1] = snapped;
+      this.draft.points.push({ ...snapped });
+      this.draftStep = this.draft.points.length - 1;
+      this.host.setDraftDrawing(this.draft);
+      this.host.requestRender('light');
+      return;
+    }
+
     // 1-click tools
-    if (tool === 'hline' || tool === 'vline' || tool === 'text') {
+    if (mode.count === 1) {
       const drawing: DrawingObject = {
         id: generateDrawingId(),
         type: tool,
         paneId: pane.id,
         points: [snapped],
         style: defaultStyleForTool(tool),
-        text: tool === 'text' ? 'Note' : undefined,
+        text: defaultTextForTool(tool),
         visible: true,
         locked: false,
         zIndex: this.host.drawingManager.allocateZIndex(),
@@ -917,7 +1169,7 @@ export class InteractionController {
       return;
     }
 
-    // 2-point & 3-point tools
+    // Multi-point tools (2..7 points)
     if (!this.draft || this.draft.paneId !== pane.id || this.draft.type !== tool) {
       this.draft = {
         id: generateDrawingId(),
@@ -925,11 +1177,13 @@ export class InteractionController {
         paneId: pane.id,
         points: [snapped, { ...snapped }],
         style: defaultStyleForTool(tool),
+        text: defaultTextForTool(tool),
         visible: true,
         locked: false,
         zIndex: this.host.drawingManager.allocateZIndex(),
         createdAt: Date.now(),
       };
+      syncPositionStopAnchor(this.draft);
       this.draftStep = 1;
       this.draftStartClient = { x: clientX, y: clientY };
       this.host.setDraftDrawing(this.draft);
@@ -937,22 +1191,17 @@ export class InteractionController {
       return;
     }
 
-    if (tool === 'channel' && this.draftStep === 1) {
-      this.draft.points[1] = snapped;
-      this.draft.points[2] = { ...snapped };
-      this.draftStep = 2;
+    this.draft.points[this.draftStep] = snapped;
+    if (this.draftStep + 1 < mode.count) {
+      this.draft.points.push({ ...snapped });
+      this.draftStep += 1;
       this.host.setDraftDrawing(this.draft);
       this.host.requestRender('light');
       return;
     }
 
-    // Commit draft
-    if (tool === 'channel' && this.draftStep === 2) {
-      this.draft.points[2] = snapped;
-    } else {
-      this.draft.points[1] = snapped;
-    }
-
+    // Commit multi-point draft
+    syncPositionStopAnchor(this.draft);
     const committed = this.draft;
     this.draft = null;
     this.draftStep = 0;
@@ -964,6 +1213,28 @@ export class InteractionController {
     this.host.notifySelectionChange(committed.id);
     this.host.notifyDrawingsChange();
     this.host.requestRender('full');
+  }
+
+  private finalizePolylineDraft(): void {
+    if (!this.draft || this.draft.type !== 'polyline') return;
+    if (this.draft.points.length > 2) {
+      this.draft.points.pop();
+    }
+    const committed = this.draft;
+    this.draft = null;
+    this.draftStep = 0;
+    this.draftStartClient = null;
+    this.host.setDraftDrawing(null);
+    if (committed.points.length >= 2) {
+      this.host.drawingManager.addDrawing(committed);
+      this.host.drawingManager.selectDrawing(committed.id);
+      this.host.setActiveTool(null);
+      this.host.notifySelectionChange(committed.id);
+      this.host.notifyDrawingsChange();
+      this.host.requestRender('full');
+    } else {
+      this.host.requestRender('light');
+    }
   }
 
   private finalizeTwoPointDraft(pane: Pane, x: number, y: number): void {
@@ -980,6 +1251,7 @@ export class InteractionController {
       pane.height,
     ).point;
     this.draft.points[1] = snapped;
+    syncPositionStopAnchor(this.draft);
     const committed = this.draft;
     this.draft = null;
     this.draftStep = 0;
@@ -1006,11 +1278,10 @@ export class InteractionController {
       pane.plotWidth,
       pane.height,
     ).point;
-    if (this.draft.type === 'channel' && this.draftStep === 2) {
-      this.draft.points[2] = snapped;
-    } else {
-      this.draft.points[1] = snapped;
-    }
+    const targetIdx =
+      this.draft.type === 'polyline' ? this.draft.points.length - 1 : this.draftStep;
+    this.draft.points[targetIdx] = snapped;
+    syncPositionStopAnchor(this.draft);
     this.host.setDraftDrawing(this.draft);
     this.host.requestRender('light');
   }

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChartEngine,
   type CrosshairMoveEvent,
+  type DrawingScreenBounds,
 } from '@tradiya/chart-engine';
 import { runScriptInWorker } from '@tradiya/script-engine';
 import type {
@@ -30,9 +31,11 @@ import {
   IconGoRealtime,
   IconLock,
   IconSettings,
+  IconTrash,
   IconUnlock,
 } from '../components/Icons';
 import { ChartContextMenu } from '../components/ChartContextMenu';
+import { CoinIcon } from '../components/CoinIcon';
 
 interface ChartViewProps {
   chart: ChartPaneWorkspaceState;
@@ -99,12 +102,14 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   const paperAccount = useWorkspaceStore((s) => s.paperAccount);
   const replayState = useWorkspaceStore((s) => s.replayState);
   const benchmarkNonce = useWorkspaceStore((s) => s.benchmarkNonce);
+  const fullscreenChartId = useWorkspaceStore((s) => s.fullscreenChartId);
 
   const locale = appearance.locale;
 
   const setActiveChartId = useWorkspaceStore((s) => s.setActiveChartId);
   const setActiveTool = useWorkspaceStore((s) => s.setActiveTool);
   const setZoomBoxMode = useWorkspaceStore((s) => s.setZoomBoxMode);
+  const toggleFullscreenChart = useWorkspaceStore((s) => s.toggleFullscreenChart);
   const setActiveCrosshairData = useWorkspaceStore((s) => s.setActiveCrosshairData);
   const setDrawingsForSymbol = useWorkspaceStore((s) => s.setDrawingsForSymbol);
   const setSelectedDrawingId = useWorkspaceStore((s) => s.setSelectedDrawingId);
@@ -142,6 +147,18 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
     price: number | null;
     drawing: DrawingObject | null;
   } | null>(null);
+  const [selectedDrawingBounds, setSelectedDrawingBounds] =
+    useState<DrawingScreenBounds | null>(null);
+  const drawingToolbarRef = useRef<HTMLDivElement | null>(null);
+  const [toolbarSize, setToolbarSize] = useState<{ w: number; h: number }>({
+    w: 460,
+    h: 52,
+  });
+  const [customToolbarPos, setCustomToolbarPos] = useState<{
+    left: number;
+    top: number;
+  } | null>(null);
+  const toolbarDragCleanupRef = useRef<(() => void) | null>(null);
 
   const symbolDrawings = useMemo(
     () => drawingsBySymbol[chart.symbol] ?? [],
@@ -269,6 +286,14 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
       },
       onSelectionChange: (selId) => {
         setSelectedDrawingId(selId);
+        if (!selId) {
+          setSelectedDrawingBounds(null);
+        } else {
+          setSelectedDrawingBounds(engine.getDrawingScreenBounds(selId));
+        }
+      },
+      onSelectedDrawingBoundsChange: (bounds) => {
+        setSelectedDrawingBounds(bounds);
       },
       onLayoutChange: (rects) => {
         setPaneRects(rects);
@@ -593,7 +618,9 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   const mainIndicators = chart.indicators.filter(
     (ind) => getIndicatorPaneId(ind) === 'main',
   );
+  const mainPaneRect = paneRects.find((p) => p.isMain);
   const subPanes = paneRects.filter((p) => !p.isMain);
+  const isFullscreenChart = fullscreenChartId === chart.id;
 
   const legendLeftOffset = appearance.priceAxisSide === 'left' ? 'left-[80px]' : 'left-3';
   const legendRightOffset = appearance.priceAxisSide === 'right' ? 'right-[80px]' : 'right-3';
@@ -616,6 +643,106 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
       ? 'never'
       : (appearance.scaleButtonsMode ?? 'hover');
   const showQuickBuySell = appearance.showQuickBuySellButtons ?? false;
+
+  useEffect(() => {
+    setCustomToolbarPos(null);
+  }, [selectedDrawing?.id]);
+
+  useEffect(() => {
+    return () => {
+      toolbarDragCleanupRef.current?.();
+      toolbarDragCleanupRef.current = null;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!selectedDrawing || !drawingToolbarRef.current) return;
+    const w = drawingToolbarRef.current.offsetWidth;
+    const h = drawingToolbarRef.current.offsetHeight;
+    if (w > 0 && h > 0) {
+      setToolbarSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    }
+  }, [selectedDrawing?.id, locale]);
+
+  const drawingToolbarPos = useMemo(() => {
+    if (
+      !selectedDrawing ||
+      !selectedDrawingBounds ||
+      selectedDrawingBounds.id !== selectedDrawing.id
+    ) {
+      return null;
+    }
+    const {
+      left: bLeft,
+      top: bTop,
+      bottom: bBottom,
+      centerX,
+      plotLeft,
+      plotTop,
+      plotWidth,
+      plotHeight,
+    } = selectedDrawingBounds;
+    const margin = 12;
+    const pad = 10;
+    const w = toolbarSize.w;
+    const h = toolbarSize.h;
+
+    const minX = plotLeft + pad;
+    const maxX = Math.max(minX, plotLeft + plotWidth - w - pad);
+    const left = Math.round(Math.max(minX, Math.min(maxX, centerX - w * 0.5)));
+
+    const minY = plotTop + pad;
+    const maxY = Math.max(minY, plotTop + plotHeight - h - pad);
+    const aboveTop = bTop - h - margin;
+    const belowTop = bBottom + margin;
+
+    let top: number;
+    if (aboveTop >= minY) {
+      top = aboveTop;
+    } else if (belowTop <= maxY) {
+      top = belowTop;
+    } else {
+      top = Math.max(minY, Math.min(maxY, bTop + margin));
+    }
+
+    return { left, top: Math.round(top) };
+  }, [selectedDrawing, selectedDrawingBounds, toolbarSize]);
+
+  const effectiveToolbarPos = customToolbarPos ?? drawingToolbarPos;
+
+  const startToolbarDrag = (e: React.MouseEvent) => {
+    if (e.button !== 0 || !effectiveToolbarPos) return;
+    e.preventDefault();
+    e.stopPropagation();
+    toolbarDragCleanupRef.current?.();
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origLeft = effectiveToolbarPos.left;
+    const origTop = effectiveToolbarPos.top;
+
+    const onMove = (ev: MouseEvent) => {
+      const hostW = containerRef.current?.clientWidth ?? 800;
+      const hostH = containerRef.current?.clientHeight ?? 500;
+      const maxX = Math.max(8, hostW - toolbarSize.w - 8);
+      const maxY = Math.max(8, hostH - toolbarSize.h - 8);
+      const nextLeft = Math.round(Math.max(8, Math.min(maxX, origLeft + (ev.clientX - startX))));
+      const nextTop = Math.round(Math.max(8, Math.min(maxY, origTop + (ev.clientY - startY))));
+      setCustomToolbarPos({ left: nextLeft, top: nextTop });
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', cleanup);
+      if (toolbarDragCleanupRef.current === cleanup) {
+        toolbarDragCleanupRef.current = null;
+      }
+    };
+
+    toolbarDragCleanupRef.current = cleanup;
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', cleanup);
+  };
 
   const handleQuickMarketOrder = (side: 'buy' | 'sell') => {
     const px =
@@ -659,9 +786,11 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
       />
 
       {/* Main Pane Top-Left Floating OHLCV + Main Indicators Legend */}
-      <div
-        className={`pointer-events-none absolute top-2 ${legendLeftOffset} ${legendRightOffset} z-10 flex flex-col gap-1`}
-      >
+      {mainPaneRect && !mainPaneRect.collapsed && (
+        <div
+          style={{ top: `${mainPaneRect.top + 8}px` }}
+          className={`pointer-events-none absolute ${legendLeftOffset} ${legendRightOffset} z-10 flex flex-col gap-1`}
+        >
         {(showSymbolTitle || (legendBar && (showOhlcValues || showBarChangeValues || showVolumeInLegend))) && (
           <div
             key={`${chart.symbol}-${chart.interval}`}
@@ -669,8 +798,11 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           >
             {showSymbolTitle && (
               <>
-                <span className="font-bold text-[15px] tracking-tight" style={{ color: 'var(--tv-text)' }}>
-                  {chart.symbol}
+                <span className="inline-flex items-center gap-1.5">
+                  <CoinIcon symbol={chart.symbol} size={20} />
+                  <span className="font-bold text-[15px] tracking-tight" style={{ color: 'var(--tv-text)' }}>
+                    {chart.symbol}
+                  </span>
                 </span>
                 <span className="text-[13px] font-medium" style={{ color: 'var(--tv-text-sec)' }}>
                   · {formatIntervalLabel(chart.interval, locale)}
@@ -857,6 +989,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           })
         )}
       </div>
+      )}
 
       {/* Per-Sub-Pane Floating Legends rendered directly inside each sub-pane */}
       {(showIndicatorTitles || showIndicatorValues) &&
@@ -942,31 +1075,65 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
       })}
 
       {/* Floating Selected Drawing Toolbar */}
-      {selectedDrawing && (
+      {selectedDrawing && !hideAllDrawings && effectiveToolbarPos && (
         <div
-          className="tv-popover tv-animate-popover absolute top-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1.5"
+          ref={drawingToolbarRef}
+          className="tv-popover tv-animate-popover absolute z-20 flex items-center gap-1.5 px-2 py-1.5 rounded-[6px] select-none"
+          style={{
+            left: `${effectiveToolbarPos.left}px`,
+            top: `${effectiveToolbarPos.top}px`,
+          }}
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <span className="text-[12px] font-medium px-1" style={{ color: 'var(--tv-text-sec)' }}>
+          <button
+            type="button"
+            onMouseDown={startToolbarDrag}
+            aria-label={locale === 'zh-CN' ? '拖动工具栏' : 'Drag toolbar'}
+            className="flex items-center justify-center w-5 h-9 rounded-[4px] border-0 bg-transparent cursor-grab active:cursor-grabbing p-0 shrink-0"
+            style={{ color: 'var(--tv-text-sec)' }}
+          >
+            <svg width="10" height="16" viewBox="0 0 10 14" fill="currentColor">
+              <circle cx="3" cy="3" r="1.15" />
+              <circle cx="7" cy="3" r="1.15" />
+              <circle cx="3" cy="7" r="1.15" />
+              <circle cx="7" cy="7" r="1.15" />
+              <circle cx="3" cy="11" r="1.15" />
+              <circle cx="7" cy="11" r="1.15" />
+            </svg>
+          </button>
+          <span
+            className="text-[13px] font-semibold pr-1 whitespace-nowrap"
+            style={{ color: 'var(--tv-text-sec)' }}
+          >
             {t(locale, `tool.${selectedDrawing.type}`)}
           </span>
-          <div className="tv-divider-v" />
-          {DRAWING_COLORS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() =>
-                engineRef.current?.updateDrawingStyle(selectedDrawing.id, { color: c })
-              }
-              className="w-4 h-4 rounded-full cursor-pointer border"
-              style={{
-                backgroundColor: c,
-                borderColor:
-                  selectedDrawing.style.color === c ? '#FFFFFF' : 'var(--tv-border)',
-              }}
-            />
-          ))}
-          <div className="tv-divider-v" />
+          <div
+            className="w-[1px] h-6 mx-0.5 shrink-0"
+            style={{ backgroundColor: 'var(--tv-border)' }}
+          />
+          {DRAWING_COLORS.map((c) => {
+            const activeColor = selectedDrawing.style.color === c;
+            return (
+              <button
+                key={c}
+                type="button"
+                aria-label={c}
+                onClick={() =>
+                  engineRef.current?.updateDrawingStyle(selectedDrawing.id, { color: c })
+                }
+                className="w-6 h-6 rounded-[5px] cursor-pointer transition-transform hover:scale-105 shrink-0 border"
+                style={{
+                  backgroundColor: c,
+                  borderColor: activeColor ? '#FFFFFF' : 'var(--tv-border)',
+                  boxShadow: activeColor ? '0 0 0 1px var(--tv-accent)' : 'none',
+                }}
+              />
+            );
+          })}
+          <div
+            className="w-[1px] h-6 mx-0.5 shrink-0"
+            style={{ backgroundColor: 'var(--tv-border)' }}
+          />
           {[1, 2, 3].map((lw) => (
             <button
               key={lw}
@@ -976,17 +1143,21 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                   lineWidth: lw,
                 })
               }
-              className={`tv-btn h-7 px-2 text-[12px] ${
+              className={`tv-btn h-[38px] min-w-[38px] px-2.5 rounded-[5px] text-[13px] tabular-nums ${
                 selectedDrawing.style.lineWidth === lw ? 'is-active' : ''
               }`}
             >
               {lw}px
             </button>
           ))}
-          <div className="tv-divider-v" />
+          <div
+            className="w-[1px] h-6 mx-0.5 shrink-0"
+            style={{ backgroundColor: 'var(--tv-border)' }}
+          />
           <button
             type="button"
             title={t(locale, 'chart.drawProps')}
+            aria-label={t(locale, 'chart.drawProps')}
             onClick={() =>
               setEditingDrawing({
                 chartId: chart.id,
@@ -994,33 +1165,39 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                 drawingId: selectedDrawing.id,
               })
             }
-            className="tv-btn h-7 w-7 p-0"
+            className="tv-btn w-[38px] h-[38px] p-0 rounded-[5px]"
           >
-            <IconSettings size={14} />
+            <IconSettings size={18} />
           </button>
           <button
             type="button"
             title={t(locale, selectedDrawing.locked ? 'chart.unlock' : 'chart.lock')}
+            aria-label={t(locale, selectedDrawing.locked ? 'chart.unlock' : 'chart.lock')}
             onClick={() => engineRef.current?.toggleDrawingLocked(selectedDrawing.id)}
-            className={`tv-btn h-7 w-7 p-0 ${selectedDrawing.locked ? 'is-active' : ''}`}
+            className={`tv-btn w-[38px] h-[38px] p-0 rounded-[5px] ${
+              selectedDrawing.locked ? 'is-active' : ''
+            }`}
           >
-            {selectedDrawing.locked ? <IconLock size={14} /> : <IconUnlock size={14} />}
+            {selectedDrawing.locked ? <IconLock size={18} /> : <IconUnlock size={18} />}
           </button>
           <button
             type="button"
             title={t(locale, 'chart.clone')}
+            aria-label={t(locale, 'chart.clone')}
             onClick={() => engineRef.current?.cloneDrawing(selectedDrawing.id)}
-            className="tv-btn h-7 w-7 p-0"
+            className="tv-btn w-[38px] h-[38px] p-0 rounded-[5px]"
           >
-            <IconCopy size={14} />
+            <IconCopy size={18} />
           </button>
           <button
             type="button"
+            title={t(locale, 'common.delete')}
+            aria-label={t(locale, 'common.delete')}
             onClick={() => engineRef.current?.deleteSelectedDrawing()}
-            className="tv-btn h-7 px-2 text-[12px]"
+            className="tv-btn w-[38px] h-[38px] p-0 rounded-[5px]"
             style={{ color: 'var(--tv-down)' }}
           >
-            {t(locale, 'common.delete')}
+            <IconTrash size={18} />
           </button>
         </div>
       )}
@@ -1041,27 +1218,119 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
         </button>
       )}
 
-      {/* Independent Per-Pane A (Auto) and L (Logarithmic) Quick Buttons */}
+      {/* Top-Right Per-Pane Controls (Move Up/Down, Solo Pane, Fullscreen) */}
+      {paneRects.map((paneRect, paneIdx) => {
+        const alwaysVisible = Boolean(paneRect.maximized) || isFullscreenChart;
+        const canMulti = paneRects.length > 1;
+        return (
+          <div
+            key={`pane_ctrl_${paneRect.id}`}
+            className={`tv-popover absolute z-20 flex items-center gap-0.5 px-1 py-0.5 rounded-[5px] transition-opacity ${
+              alwaysVisible ? 'opacity-100' : 'opacity-0 group-hover/chart:opacity-100'
+            }`}
+            style={{
+              top: `${paneRect.top + 6}px`,
+              right: appearance.priceAxisSide === 'right' ? '80px' : '10px',
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            {canMulti && !paneRect.maximized && (
+              <>
+                <button
+                  type="button"
+                  disabled={paneIdx === 0}
+                  title={t(locale, 'chart.movePaneUp')}
+                  aria-label={t(locale, 'chart.movePaneUp')}
+                  onClick={() => engineRef.current?.movePane(paneRect.id, 'up')}
+                  className="tv-btn !w-7 !h-7 p-0 rounded-[4px]"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 19V5M6 11l6-6 6 6" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  disabled={paneIdx === paneRects.length - 1}
+                  title={t(locale, 'chart.movePaneDown')}
+                  aria-label={t(locale, 'chart.movePaneDown')}
+                  onClick={() => engineRef.current?.movePane(paneRect.id, 'down')}
+                  className="tv-btn !w-7 !h-7 p-0 rounded-[4px]"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 5v14M6 13l6 6 6-6" />
+                  </svg>
+                </button>
+              </>
+            )}
+
+            {(canMulti || paneRect.maximized) && (
+              <button
+                type="button"
+                title={t(locale, paneRect.maximized ? 'chart.restorePane' : 'chart.soloPane')}
+                aria-label={t(locale, paneRect.maximized ? 'chart.restorePane' : 'chart.soloPane')}
+                onClick={() => engineRef.current?.toggleMaximizePane(paneRect.id)}
+                className={`tv-btn !w-7 !h-7 p-0 rounded-[4px] ${
+                  paneRect.maximized ? 'is-active' : ''
+                }`}
+              >
+                {paneRect.maximized ? (
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7" />
+                  </svg>
+                ) : (
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="4" y="4" width="16" height="16" rx="1.5" />
+                    <path d="M9 15l6-6M11 9h4v4" />
+                  </svg>
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              title={t(locale, isFullscreenChart ? 'chart.exitFullscreen' : 'chart.fullscreen')}
+              aria-label={t(locale, isFullscreenChart ? 'chart.exitFullscreen' : 'chart.fullscreen')}
+              onClick={() => toggleFullscreenChart(chart.id)}
+              className={`tv-btn !w-7 !h-7 p-0 rounded-[4px] ${
+                isFullscreenChart ? 'is-active' : ''
+              }`}
+            >
+              {isFullscreenChart ? (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3" />
+                </svg>
+              ) : (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+                </svg>
+              )}
+            </button>
+          </div>
+        );
+      })}
+
+      {/* Per-Pane A (Auto) and L (Logarithmic) Quick Buttons positioned cleanly at the bottom of EACH pane's price scale */}
       {scaleButtonsMode !== 'never' &&
         paneRects
           .filter((p) => !p.collapsed && p.height >= 40)
           .map((paneRect) => (
           <div
             key={`scale_${paneRect.id}`}
-            className={`absolute z-10 flex items-center gap-0.5 rounded px-1 py-0.5 transition-opacity ${
+            className={`absolute z-10 flex items-center justify-center gap-0.5 rounded px-1 py-0.5 transition-opacity ${
               scaleButtonsMode === 'hover'
                 ? 'opacity-0 group-hover/chart:opacity-100'
                 : 'opacity-100'
             }`}
             style={{
-              top: `${paneRect.top + paneRect.height - 26}px`,
+              top: `${paneRect.top + paneRect.height - 24}px`,
+              width: appearance.priceAxisSide === 'none' ? undefined : '70px',
               right:
                 appearance.priceAxisSide === 'right'
-                  ? '78px'
+                  ? '2px'
                   : appearance.priceAxisSide === 'none'
                     ? '8px'
                     : undefined,
-              left: appearance.priceAxisSide === 'left' ? '78px' : undefined,
+              left: appearance.priceAxisSide === 'left' ? '2px' : undefined,
               backgroundColor: 'var(--tv-surface)',
               border: '1px solid var(--tv-border)',
             }}
@@ -1103,10 +1372,10 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           </div>
         ))}
 
-      {/* Bottom-Right Corner Percentage (%) Toggle */}
+      {/* Bottom Corner Percentage (%) Toggle */}
       {appearance.priceAxisSide !== 'none' && (
         <div
-          className="absolute bottom-[4px] z-10 flex items-center justify-center"
+          className="absolute bottom-[4px] z-10 flex items-center justify-center rounded"
           style={{
             backgroundColor: 'var(--tv-surface)',
             width: '66px',
@@ -1125,7 +1394,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                   chart.priceScaleMode === 'percentage' ? 'normal' : 'percentage',
               })
             }
-            className={`px-2.5 h-5 text-[11px] font-semibold rounded border-0 cursor-pointer bg-transparent ${
+            className={`px-2.5 h-5 text-[11px] font-semibold rounded border-0 cursor-pointer bg-transparent flex items-center justify-center ${
               chart.priceScaleMode === 'percentage'
                 ? 'text-[var(--tv-accent)]'
                 : 'text-[var(--tv-text-sec)] hover:text-[var(--tv-text)]'

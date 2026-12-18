@@ -27,6 +27,8 @@ export function App() {
   const activeTool = useWorkspaceStore((s) => s.activeTool);
   const favoriteTools = useWorkspaceStore((s) => s.favoriteTools);
   const showFavoritesBar = useWorkspaceStore((s) => s.showFavoritesBar);
+  const fullscreenChartId = useWorkspaceStore((s) => s.fullscreenChartId);
+  const setFullscreenChartId = useWorkspaceStore((s) => s.setFullscreenChartId);
 
   const settingsModalOpen = useWorkspaceStore((s) => s.settingsModalOpen);
   const editingIndicator = useWorkspaceStore((s) => s.editingIndicator);
@@ -94,6 +96,9 @@ export function App() {
       if (isEditing) return;
 
       if (e.key === 'Escape') {
+        if (useWorkspaceStore.getState().fullscreenChartId) {
+          setFullscreenChartId(null);
+        }
         setActiveTool(null);
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         const s = useWorkspaceStore.getState();
@@ -132,15 +137,15 @@ export function App() {
         border: isTauri && !isMaximized ? '1px solid var(--tv-border)' : undefined,
       }}
     >
-      <TopBar />
+      {!fullscreenChartId && <TopBar />}
 
       <div className="flex-1 flex min-h-0 min-w-0 relative">
-        <LeftDrawingBar />
+        {!fullscreenChartId && <LeftDrawingBar />}
 
         <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
           <div className="flex-1 min-w-0 min-h-0 relative">
             <WorkspaceGrid />
-            {showFavoritesBar && (
+            {!fullscreenChartId && showFavoritesBar && (
               <FavoriteDrawingsBar
                 favorites={favoriteTools}
                 activeTool={activeTool}
@@ -150,10 +155,10 @@ export function App() {
               />
             )}
           </div>
-          <BottomPanel />
+          {!fullscreenChartId && <BottomPanel />}
         </div>
 
-        <RightPanel />
+        {!fullscreenChartId && <RightPanel />}
       </div>
 
       <SymbolSearchModal />

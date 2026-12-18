@@ -58,6 +58,11 @@ import { IndicatorEngine } from '../indicators/IndicatorEngine';
 import { DrawingManager } from '../drawings/DrawingManager';
 import { DrawingRenderer } from '../drawings/DrawingRenderer';
 import {
+  drawingPointToPixel,
+  getTextBoundingBox,
+  pointToLogicalIndex,
+} from '../drawings/HitTest';
+import {
   TradingOverlay,
   type TradingOverlayVisibility,
 } from '../overlays/TradingOverlay';
@@ -78,12 +83,28 @@ export interface CrosshairMoveEvent {
   indicatorValues: ReturnType<IndicatorEngine['getValuesAt']>;
 }
 
+export interface DrawingScreenBounds {
+  id: string;
+  paneId: string;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  centerX: number;
+  centerY: number;
+  plotLeft: number;
+  plotTop: number;
+  plotWidth: number;
+  plotHeight: number;
+}
+
 export interface ChartEngineCallbacks {
   onCrosshairMove?: (event: CrosshairMoveEvent) => void;
   onVisibleRangeChange?: (range: LogicalRange) => void;
   onNeedMoreHistory?: (earliestTime: number) => void;
   onDrawingsChange?: (drawings: DrawingObject[]) => void;
   onSelectionChange?: (selectedId: string | null) => void;
+  onSelectedDrawingBoundsChange?: (bounds: DrawingScreenBounds | null) => void;
   onOrderDrag?: (
     orderId: string,
     newPrice: number,
@@ -193,7 +214,8 @@ export class ChartEngine implements InteractionHost {
     showAlerts: true,
   };
   private timezoneOffsetHours = 0;
-  private watermarkOpacity = 0.06;
+  private watermarkOpacity = 0.08;
+  private maximizedPaneId: string | null = null;
   private axisFontSize = 0;
   private showLastPriceLabel = true;
   private showQuoteCurrencyBadge = true;
@@ -218,6 +240,7 @@ export class ChartEngine implements InteractionHost {
 
   private frameTimesMs: number[] = [];
   private lastLayoutSignature = '';
+  private lastSelectedBoundsSig = '';
 
   private indicatorConfigs: IndicatorConfig[] = [];
   private positions: PaperPosition[] = [];
@@ -510,6 +533,7 @@ export class ChartEngine implements InteractionHost {
       style: (appearance.crosshairStyle ?? 'dashed') as LineDashStyle,
       width: appearance.crosshairWidth ?? 1,
       color: this.customCrosshairColor || undefined,
+      monoFontFamily: this.monoFontFamily,
     };
 
     this.tradingVisibility = {
@@ -542,6 +566,10 @@ export class ChartEngine implements InteractionHost {
       nextFontStack.mono !== this.monoFontFamily;
     this.uiFontFamily = nextFontStack.ui;
     this.monoFontFamily = nextFontStack.mono;
+    this.crosshairOptions = {
+      ...this.crosshairOptions,
+      monoFontFamily: this.monoFontFamily,
+    };
     if (fontChanged && typeof document !== 'undefined' && document.fonts?.ready) {
       void document.fonts.ready.then(() => {
         if (!this.destroyed) {
@@ -995,11 +1023,17 @@ export class ChartEngine implements InteractionHost {
     }
 
     const main = this.getMainPane();
-    const idx = this.store.findNearestIndexByTime(time);
-    if (idx === -1) return;
+    const logicalIdx = pointToLogicalIndex({ time, price: 0 }, this.store, this.interval);
+    const roundedIdx = Math.round(logicalIdx);
+    const inStoreBounds = roundedIdx >= 0 && roundedIdx < this.store.length;
 
-    this.crosshairX = this.timeScale.indexToX(idx, main.plotWidth);
-    this.crosshairTime = this.store.times[idx];
+    if (inStoreBounds) {
+      this.crosshairX = this.timeScale.indexToX(roundedIdx, main.plotWidth);
+      this.crosshairTime = this.store.times[roundedIdx];
+    } else {
+      this.crosshairX = this.timeScale.indexToX(logicalIdx, main.plotWidth);
+      this.crosshairTime = time;
+    }
     if (price !== undefined && price !== null) {
       this.crosshairY = main.priceScale.priceToY(price, main.height);
       this.crosshairPrice = price;
@@ -1029,6 +1063,23 @@ export class ChartEngine implements InteractionHost {
   }
 
   getPaneRects(): PaneRectInfo[] {
+    if (this.maximizedPaneId) {
+      const maxPane = this.panes.find((p) => p.id === this.maximizedPaneId);
+      if (maxPane) {
+        return [
+          {
+            id: maxPane.id,
+            isMain: maxPane.isMain,
+            top: 0,
+            height: maxPane.height,
+            collapsed: false,
+            maximized: true,
+            autoScale: maxPane.priceScale.autoScale,
+            priceScaleMode: maxPane.priceScale.mode,
+          },
+        ];
+      }
+    }
     const rects: PaneRectInfo[] = [];
     let top = 0;
     for (let i = 0; i < this.panes.length; i++) {
@@ -1061,6 +1112,34 @@ export class ChartEngine implements InteractionHost {
     pane.collapsed = collapsed ?? !pane.collapsed;
     this.layoutPanes();
     this.requestRender('layout');
+  }
+
+  movePane(paneId: string, direction: 'up' | 'down'): boolean {
+    const idx = this.panes.findIndex((p) => p.id === paneId);
+    if (idx === -1) return false;
+    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= this.panes.length) return false;
+    const next = [...this.panes];
+    const tmp = next[idx];
+    next[idx] = next[swapIdx];
+    next[swapIdx] = tmp;
+    this.panes = next;
+    this.rebuildPaneDOM();
+    this.layoutPanes();
+    this.requestRender('layout');
+    return true;
+  }
+
+  toggleMaximizePane(paneId: string): boolean {
+    if (!this.panes.some((p) => p.id === paneId)) return false;
+    this.maximizedPaneId = this.maximizedPaneId === paneId ? null : paneId;
+    this.layoutPanes();
+    this.requestRender('layout');
+    return this.maximizedPaneId === paneId;
+  }
+
+  getMaximizedPaneId(): string | null {
+    return this.maximizedPaneId;
   }
 
   removeSubPane(paneId: string): void {
@@ -1112,9 +1191,13 @@ export class ChartEngine implements InteractionHost {
 
     const axisW = this.getAxisWidth();
     let yCursor = 0;
+    const visiblePanes =
+      this.maximizedPaneId && this.panes.some((p) => p.id === this.maximizedPaneId)
+        ? this.panes.filter((p) => p.id === this.maximizedPaneId)
+        : this.panes;
 
-    for (let i = 0; i < this.panes.length; i++) {
-      const pane = this.panes[i];
+    for (let i = 0; i < visiblePanes.length; i++) {
+      const pane = visiblePanes[i];
       (pane.mainBackend as { flush?: () => void }).flush?.();
       const paneH = Math.round(pane.height * this.dpr);
       const plotW = Math.round(pane.plotWidth * this.dpr);
@@ -1133,7 +1216,7 @@ export class ChartEngine implements InteractionHost {
       }
 
       yCursor += paneH;
-      if (i < this.panes.length - 1) {
+      if (i < visiblePanes.length - 1) {
         ctx.fillStyle = this.theme.border;
         ctx.fillRect(0, yCursor, totalW, Math.round(DIVIDER_HEIGHT * this.dpr));
         yCursor += Math.round(DIVIDER_HEIGHT * this.dpr);
@@ -1188,16 +1271,16 @@ export class ChartEngine implements InteractionHost {
     const height = pane.height;
 
     const roundedIdx = this.timeScale.xToRoundedIndex(x, width);
+    const inStoreBounds =
+      this.store.length > 0 && roundedIdx >= 0 && roundedIdx < this.store.length;
     const clampedIdx =
       this.store.length > 0 ? Math.max(0, Math.min(this.store.length - 1, roundedIdx)) : null;
 
-    // Snap crosshair X to bar center when within store bounds
-    const snappedX = clampedIdx !== null ? this.timeScale.indexToX(clampedIdx, width) : x;
-    this.crosshairX = snappedX;
-    this.crosshairTime =
-      clampedIdx !== null
-        ? this.store.times[clampedIdx]
-        : this.timeScale.indexToTime(roundedIdx, this.store, this.interval);
+    // Snap crosshair X to bar center within store bounds, follow cursor freely outside bounds
+    this.crosshairX = inStoreBounds ? this.timeScale.indexToX(roundedIdx, width) : x;
+    this.crosshairTime = inStoreBounds
+      ? this.store.times[roundedIdx]
+      : this.timeScale.indexToTime(this.timeScale.xToIndex(x, width), this.store, this.interval);
     this.crosshairPrice = pane.priceScale.yToPrice(y, height);
 
     this.requestRender('light');
@@ -1287,8 +1370,162 @@ export class ChartEngine implements InteractionHost {
     this.callbacks.onDrawingsChange?.(this.drawingManager.getDrawings());
   }
 
+  getDrawingScreenBounds(id?: string | null): DrawingScreenBounds | null {
+    if (this.destroyed || this.panes.length === 0) return null;
+    const targetId = id === undefined ? this.drawingManager.getSelectedId() : id;
+    if (!targetId) return null;
+
+    const drawings = this.drawingManager.getDrawingsRef();
+    const drawing = drawings.find((d) => d.id === targetId);
+    if (!drawing || !drawing.visible || drawing.points.length === 0) return null;
+
+    let plotTop = 0;
+    let targetPane: Pane | null = null;
+    if (this.maximizedPaneId) {
+      const maxPane = this.panes.find((p) => p.id === this.maximizedPaneId);
+      if (maxPane) {
+        if (maxPane.id !== drawing.paneId) return null;
+        targetPane = maxPane;
+        plotTop = 0;
+      }
+    }
+    if (!targetPane) {
+      for (let i = 0; i < this.panes.length; i++) {
+        const p = this.panes[i];
+        if (p.id === drawing.paneId) {
+          targetPane = p;
+          break;
+        }
+        plotTop += p.height + DIVIDER_HEIGHT;
+      }
+    }
+    if (!targetPane || targetPane.collapsed || targetPane.plotWidth <= 0 || targetPane.height <= 0) {
+      return null;
+    }
+
+    const plotLeft = this.priceAxisSide === 'left' ? this.getAxisWidth() : 0;
+    const { plotWidth, height, priceScale } = targetPane;
+    const pts = drawing.points.map((pt) =>
+      drawingPointToPixel(pt, this.store, this.timeScale, priceScale, this.interval, plotWidth, height),
+    );
+    const p0 = pts[0];
+    const p1 = pts[1] ?? p0;
+
+    let minX = p0.x;
+    let maxX = p0.x;
+    let minY = p0.y;
+    let maxY = p0.y;
+
+    switch (drawing.type) {
+      case 'hline': {
+        const cx = Math.max(40, Math.min(plotWidth - 40, p0.x));
+        minX = cx;
+        maxX = cx;
+        minY = p0.y;
+        maxY = p0.y;
+        break;
+      }
+      case 'hray': {
+        const cx = Math.max(40, Math.min(plotWidth - 40, (p0.x + plotWidth) * 0.5));
+        minX = cx;
+        maxX = cx;
+        minY = p0.y;
+        maxY = p0.y;
+        break;
+      }
+      case 'vline':
+      case 'cross_line': {
+        const cy = drawing.type === 'cross_line' ? p0.y : Math.max(40, Math.min(height - 40, p0.y));
+        minX = p0.x;
+        maxX = p0.x;
+        minY = cy;
+        maxY = cy;
+        break;
+      }
+      case 'text':
+      case 'anchored_note':
+      case 'price_label':
+      case 'flag_mark': {
+        const box =
+          drawing.type === 'flag_mark'
+            ? { x: p0.x - 4, y: p0.y - 24, w: 28, h: 28 }
+            : getTextBoundingBox(drawing, p0);
+        minX = box.x;
+        maxX = box.x + box.w;
+        minY = box.y;
+        maxY = box.y + box.h;
+        break;
+      }
+      case 'channel':
+      case 'disjoint_channel':
+      case 'flat_channel':
+      case 'fib_channel': {
+        minX = Math.min(p0.x, p1.x);
+        maxX = Math.max(p0.x, p1.x);
+        minY = Math.min(p0.y, p1.y);
+        maxY = Math.max(p0.y, p1.y);
+        if (pts.length >= 3) {
+          const p2 = pts[2];
+          const p3x = p2.x + (p1.x - p0.x);
+          const p3y =
+            drawing.type === 'disjoint_channel'
+              ? p2.y - (p1.y - p0.y)
+              : drawing.type === 'flat_channel'
+                ? p2.y
+                : p2.y + (p1.y - p0.y);
+          minX = Math.min(minX, p2.x, p3x);
+          maxX = Math.max(maxX, p2.x, p3x);
+          minY = Math.min(minY, p2.y, p3y);
+          maxY = Math.max(maxY, p2.y, p3y);
+        }
+        break;
+      }
+      default: {
+        for (let i = 1; i < pts.length; i++) {
+          if (pts[i].x < minX) minX = pts[i].x;
+          if (pts[i].x > maxX) maxX = pts[i].x;
+          if (pts[i].y < minY) minY = pts[i].y;
+          if (pts[i].y > maxY) maxY = pts[i].y;
+        }
+        break;
+      }
+    }
+
+    const left = plotLeft + minX;
+    const right = plotLeft + maxX;
+    const top = plotTop + minY;
+    const bottom = plotTop + maxY;
+
+    return {
+      id: drawing.id,
+      paneId: drawing.paneId,
+      left,
+      top,
+      right,
+      bottom,
+      centerX: (left + right) * 0.5,
+      centerY: (top + bottom) * 0.5,
+      plotLeft,
+      plotTop,
+      plotWidth,
+      plotHeight: height,
+    };
+  }
+
+  private emitSelectedDrawingBoundsIfChanged(force = false): void {
+    const bounds = this.getDrawingScreenBounds();
+    const sig = bounds
+      ? `${bounds.id}:${Math.round(bounds.left)}:${Math.round(bounds.top)}:${Math.round(bounds.right)}:${Math.round(bounds.bottom)}:${Math.round(bounds.plotLeft)}:${Math.round(bounds.plotTop)}:${Math.round(bounds.plotWidth)}:${Math.round(bounds.plotHeight)}`
+      : 'null';
+    if (force || sig !== this.lastSelectedBoundsSig) {
+      this.lastSelectedBoundsSig = sig;
+      this.callbacks.onSelectedDrawingBoundsChange?.(bounds);
+    }
+  }
+
   notifySelectionChange(id: string | null): void {
     this.callbacks.onSelectionChange?.(id);
+    this.emitSelectedDrawingBoundsIfChanged(true);
   }
 
   notifyOrderDrag(
@@ -1330,7 +1567,7 @@ export class ChartEngine implements InteractionHost {
   }
 
   private getMainPane(): Pane {
-    return this.panes[0];
+    return this.panes.find((p) => p.isMain) ?? this.panes[0];
   }
 
   private getAxisWidth(): number {
@@ -1349,7 +1586,7 @@ export class ChartEngine implements InteractionHost {
       tick = ps > 1 ? 1 / ps : 0.01;
     }
 
-    const mainPane = this.panes[0];
+    const mainPane = this.getMainPane();
     let span = mainPane
       ? Math.abs(mainPane.priceScale.maxPrice - mainPane.priceScale.minPrice)
       : 0;
@@ -1423,29 +1660,38 @@ export class ChartEngine implements InteractionHost {
       }
     }
 
+    const neededSet = new Set(neededSubIds);
     const existingSubMap = new Map(
       this.panes.filter((p) => !p.isMain).map((p) => [p.id, p]),
     );
-    const nextPanes: Pane[] = [this.getMainPane()];
+    const nextPanes: Pane[] = [];
+    const keptSubIds = new Set<string>();
+
+    // Preserve existing pane ordering (including custom moved main/sub panes)
+    for (let i = 0; i < this.panes.length; i++) {
+      const p = this.panes[i];
+      if (p.isMain) {
+        nextPanes.push(p);
+      } else if (neededSet.has(p.id)) {
+        nextPanes.push(p);
+        keptSubIds.add(p.id);
+        existingSubMap.delete(p.id);
+      }
+    }
 
     for (let i = 0; i < neededSubIds.length; i++) {
       const id = neededSubIds[i];
-      const existing = existingSubMap.get(id);
-      if (existing) {
-        nextPanes.push(existing);
-        existingSubMap.delete(id);
-      } else {
-        const sub = new Pane(this.doc, {
-          id,
-          isMain: false,
-          heightRatio: 0.2,
-          priceScaleMode: 'normal',
-          priceAxisSide: this.priceAxisSide,
-          backendKind: this.rendererBackend,
-        });
-        this.interaction.attachPane(sub);
-        nextPanes.push(sub);
-      }
+      if (keptSubIds.has(id)) continue;
+      const sub = new Pane(this.doc, {
+        id,
+        isMain: false,
+        heightRatio: 0.2,
+        priceScaleMode: 'normal',
+        priceAxisSide: this.priceAxisSide,
+        backendKind: this.rendererBackend,
+      });
+      this.interaction.attachPane(sub);
+      nextPanes.push(sub);
     }
 
     for (const removed of existingSubMap.values()) {
@@ -1453,16 +1699,20 @@ export class ChartEngine implements InteractionHost {
     }
 
     this.panes = nextPanes;
+    if (this.maximizedPaneId && !this.panes.some((p) => p.id === this.maximizedPaneId)) {
+      this.maximizedPaneId = null;
+    }
 
     // Normalize height ratios cleanly
     if (this.panes.length === 1) {
       this.panes[0].heightRatio = 1;
     } else {
-      const subCount = this.panes.length - 1;
+      const subCount = Math.max(1, this.panes.filter((p) => !p.isMain).length);
       const subShare = Math.min(0.45, subCount * 0.18);
-      this.panes[0].heightRatio = 1 - subShare;
-      for (let i = 1; i < this.panes.length; i++) {
-        this.panes[i].heightRatio = subShare / subCount;
+      for (let i = 0; i < this.panes.length; i++) {
+        this.panes[i].heightRatio = this.panes[i].isMain
+          ? 1 - subShare
+          : subShare / subCount;
       }
     }
 
@@ -1503,6 +1753,36 @@ export class ChartEngine implements InteractionHost {
   private layoutPanes(): void {
     const axisW = this.getAxisWidth();
     const plotW = Math.max(40, this.containerWidth - axisW);
+    const maxPane = this.maximizedPaneId
+      ? this.panes.find((p) => p.id === this.maximizedPaneId)
+      : undefined;
+
+    if (maxPane) {
+      for (let i = 0; i < this.dividers.length; i++) {
+        this.dividers[i].style.display = 'none';
+      }
+      const soloH = Math.max(MIN_PANE_HEIGHT, this.containerHeight - TIME_AXIS_HEIGHT);
+      for (let i = 0; i < this.panes.length; i++) {
+        const p = this.panes[i];
+        if (p.id === maxPane.id) {
+          p.rowEl.style.display = 'flex';
+          p.resize(plotW, soloH, axisW, this.dpr);
+        } else {
+          p.rowEl.style.display = 'none';
+        }
+      }
+      this.timeAxisBackend.resize(plotW, TIME_AXIS_HEIGHT, this.dpr);
+      this.emitLayoutChangeIfNeeded();
+      return;
+    }
+
+    for (let i = 0; i < this.dividers.length; i++) {
+      this.dividers[i].style.display = 'block';
+    }
+    for (let i = 0; i < this.panes.length; i++) {
+      this.panes[i].rowEl.style.display = 'flex';
+    }
+
     const totalDividerH = Math.max(0, this.panes.length - 1) * DIVIDER_HEIGHT;
     const availH = Math.max(MIN_PANE_HEIGHT, this.containerHeight - TIME_AXIS_HEIGHT - totalDividerH);
 
@@ -1534,7 +1814,10 @@ export class ChartEngine implements InteractionHost {
   private emitLayoutChangeIfNeeded(): void {
     const rects = this.getPaneRects();
     const sig = rects
-      .map((r) => `${r.id}:${r.isMain ? 1 : 0}:${r.top}:${r.height}:${r.collapsed ? 1 : 0}`)
+      .map(
+        (r) =>
+          `${r.id}:${r.isMain ? 1 : 0}:${r.top}:${r.height}:${r.collapsed ? 1 : 0}:${r.maximized ? 1 : 0}`,
+      )
       .join('|');
     if (sig !== this.lastLayoutSignature) {
       this.lastLayoutSignature = sig;
@@ -1621,6 +1904,7 @@ export class ChartEngine implements InteractionHost {
         barCount,
         visibleBars,
       });
+      this.emitSelectedDrawingBoundsIfChanged();
     }
   }
 
@@ -1679,11 +1963,20 @@ export class ChartEngine implements InteractionHost {
       }
 
       if (pane.isMain && this.showWatermark && this.watermarkOpacity > 0) {
-        const fontSize = Math.max(22, Math.min(54, Math.round(Math.min(plotWidth, height) * 0.12)));
+        const wmText = `${this.symbolInfo.symbol} · ${this.interval}`;
+        let fontSize = Math.max(
+          46,
+          Math.min(116, Math.round(Math.min(plotWidth * 0.13, height * 0.25))),
+        );
+        const testFont = `700 ${fontSize}px ${this.uiFontFamily}`;
+        const measuredW = pane.mainBackend.measureText(wmText, testFont);
+        if (measuredW > plotWidth * 0.82 && measuredW > 0) {
+          fontSize = Math.max(28, Math.floor(fontSize * ((plotWidth * 0.82) / measuredW)));
+        }
         pane.mainBackend.save();
         pane.mainBackend.setGlobalAlpha(this.watermarkOpacity);
         pane.mainBackend.drawText(
-          `${this.symbolInfo.symbol} · ${this.interval}`,
+          wmText,
           plotWidth * 0.5,
           height * 0.5,
           {
@@ -1727,6 +2020,7 @@ export class ChartEngine implements InteractionHost {
           this.alerts,
           this.symbolInfo.symbol,
           this.tradingVisibility,
+          this.monoFontFamily,
         );
       }
 
@@ -1743,6 +2037,7 @@ export class ChartEngine implements InteractionHost {
           this.theme,
           this.drawingManager.getSelectedId(),
           null,
+          { uiFontFamily: this.uiFontFamily, monoFontFamily: this.monoFontFamily },
         );
       }
 
@@ -1784,6 +2079,7 @@ export class ChartEngine implements InteractionHost {
           this.theme,
           null,
           this.draftDrawing,
+          { uiFontFamily: this.uiFontFamily, monoFontFamily: this.monoFontFamily },
         );
       }
 

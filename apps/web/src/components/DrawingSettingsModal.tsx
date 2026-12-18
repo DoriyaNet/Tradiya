@@ -26,16 +26,39 @@ const DRAWING_SWATCHES = [
 
 const FILL_SUPPORTED_TYPES = new Set<DrawingType>([
   'rect',
+  'rotated_rect',
+  'circle',
+  'ellipse',
+  'triangle',
+  'arc',
   'channel',
+  'disjoint_channel',
+  'flat_channel',
   'fib_retracement',
+  'fib_channel',
+  'pitchfork',
+  'gann_box',
+  'xabcd_pattern',
+  'triangle_pattern',
+  'long_position',
+  'short_position',
+  'forecast',
   'price_range',
+  'date_range',
+  'date_price_range',
 ]);
 
 const EXTEND_SUPPORTED_TYPES = new Set<DrawingType>([
   'trendline',
   'ray',
+  'info_line',
+  'trend_angle',
   'channel',
+  'disjoint_channel',
+  'flat_channel',
   'extended_line',
+  'fib_retracement',
+  'fib_extension',
 ]);
 
 export function DrawingSettingsModal({
@@ -76,7 +99,10 @@ export function DrawingSettingsModal({
 
   const supportsFill = FILL_SUPPORTED_TYPES.has(draft.type);
   const supportsExtend = EXTEND_SUPPORTED_TYPES.has(draft.type);
-  const isText = draft.type === 'text';
+  const isText =
+    draft.type === 'text' ||
+    draft.type === 'anchored_note' ||
+    draft.type === 'callout';
   const drawingName = t(locale, `tool.${draft.type}`);
 
   const patchStyle = (patch: Partial<DrawingObject['style']>) => {
@@ -344,13 +370,13 @@ export function DrawingSettingsModal({
                   {t(locale, 'drawingSettings.fontSize')}
                 </span>
                 <select
-                  value={draft.style.fontSize ?? 12}
+                  value={draft.style.fontSize ?? 15}
                   onChange={(e) =>
                     patchStyle({ fontSize: parseInt(e.target.value, 10) })
                   }
                   className="tv-input w-28 tabular-nums"
                 >
-                  {[10, 12, 14, 16, 20, 24].map((sz) => (
+                  {[12, 14, 15, 16, 18, 20, 24, 28].map((sz) => (
                     <option key={sz} value={sz}>
                       {sz}px
                     </option>

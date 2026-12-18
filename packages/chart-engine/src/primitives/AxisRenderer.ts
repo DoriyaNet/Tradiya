@@ -483,9 +483,9 @@ export class AxisRenderer {
       const lineY = priceScale.priceToY(tag.linePrice, height);
       if (lineY < 0 || lineY > height) continue;
       backend.save();
-      backend.setGlobalAlpha(0.45);
-      backend.setLineDash([4, 4]);
-      backend.drawLine(0, lineY, width, lineY, tag.color, 1);
+      backend.setGlobalAlpha(0.8);
+      backend.setLineDash([5, 4]);
+      backend.drawLine(0, lineY, width, lineY, tag.color, 1.2);
       backend.restore();
     }
 

@@ -296,13 +296,13 @@ export class SeriesRenderer {
 
     backend.save();
     if (lineStyle === 'dashed') {
-      backend.setLineDash([4, 4]);
+      backend.setLineDash([5, 4]);
     } else if (lineStyle === 'dotted') {
       backend.setLineDash([1.5, 3]);
     } else {
       backend.setLineDash([]);
     }
-    backend.drawLine(0, y, backend.width, y, color, 1);
+    backend.drawLine(0, y, backend.width, y, color, 1.2);
     backend.restore();
   }
 }

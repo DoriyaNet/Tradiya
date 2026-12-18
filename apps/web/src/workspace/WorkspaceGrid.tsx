@@ -5,6 +5,23 @@ export function WorkspaceGrid() {
   const layout = useWorkspaceStore((s) => s.layout);
   const charts = useWorkspaceStore((s) => s.charts);
   const activeChartId = useWorkspaceStore((s) => s.activeChartId);
+  const fullscreenChartId = useWorkspaceStore((s) => s.fullscreenChartId);
+
+  if (fullscreenChartId) {
+    const fsChart = charts.find((c) => c.id === fullscreenChartId);
+    if (fsChart) {
+      return (
+        <div
+          className="grid grid-cols-1 grid-rows-1 w-full h-full min-w-0 min-h-0"
+          style={{ backgroundColor: 'var(--tv-gutter)' }}
+        >
+          <div key={fsChart.id} className="min-w-0 min-h-0">
+            <ChartView chart={fsChart} isActive={true} />
+          </div>
+        </div>
+      );
+    }
+  }
 
   const visibleCount =
     layout === '1'

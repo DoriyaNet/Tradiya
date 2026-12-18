@@ -21,6 +21,7 @@ import {
   type SyncOptions,
   type ThemeMode,
   type Ticker24h,
+  type WatchlistFolder,
   type WorkspaceSnapshot,
 } from '@tradiya/shared';
 
@@ -91,6 +92,29 @@ const DEFAULT_WATCHLIST = [
   'LINKUSDT',
 ];
 
+const DEFAULT_WATCHLIST_FOLDERS: WatchlistFolder[] = [
+  {
+    id: 'folder_crypto',
+    name: 'CRYPTO',
+    symbols: DEFAULT_WATCHLIST,
+    collapsed: false,
+  },
+];
+
+function flattenWatchlist(folders: WatchlistFolder[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const f of folders) {
+    for (const sym of f.symbols) {
+      if (!seen.has(sym)) {
+        seen.add(sym);
+        out.push(sym);
+      }
+    }
+  }
+  return out;
+}
+
 const DEFAULT_APPEARANCE: ChartAppearanceSettings = {
   locale: 'zh-CN',
   showGrid: true,
@@ -150,8 +174,13 @@ const DEFAULT_APPEARANCE: ChartAppearanceSettings = {
   crosshairStyle: 'dashed',
   crosshairWidth: 1,
   crosshairColor: '',
-  watermarkOpacity: 0.06,
+  watermarkOpacity: 0.08,
   showPaneScaleButtons: true,
+
+  // Profile & Snapshot
+  userName: '',
+  userAvatarDataUrl: '',
+  includeAvatarInSnapshot: true,
 
   // Trading
   showPositionsOnChart: true,
@@ -263,6 +292,7 @@ export interface WorkspaceStoreState {
   sync: SyncOptions;
   appearance: ChartAppearanceSettings;
   watchlist: string[];
+  watchlistFolders: WatchlistFolder[];
   tickers: Record<string, Ticker24h>;
 
   activeTool: DrawingType | null;
@@ -281,6 +311,7 @@ export interface WorkspaceStoreState {
   rightWidth: number;
   bottomTab: BottomTab;
   bottomHeight: number;
+  fullscreenChartId: string | null;
 
   symbolModalOpen: boolean;
   indicatorModalOpen: boolean;
@@ -350,8 +381,15 @@ export interface WorkspaceStoreState {
   toggleFavoriteTool: (tool: DrawingType) => void;
   setDrawingsForSymbol: (symbol: string, drawings: DrawingObject[]) => void;
   setSelectedDrawingId: (id: string | null) => void;
-  addWatchlistSymbol: (symbol: string) => void;
+  addWatchlistSymbol: (symbol: string, folderId?: string) => void;
   removeWatchlistSymbol: (symbol: string) => void;
+  createWatchlistFolder: (name: string) => void;
+  renameWatchlistFolder: (folderId: string, name: string) => void;
+  deleteWatchlistFolder: (folderId: string) => void;
+  toggleWatchlistFolder: (folderId: string) => void;
+  addSymbolToFolder: (folderId: string, symbol: string) => void;
+  removeSymbolFromFolder: (folderId: string, symbol: string) => void;
+  moveSymbolToFolder: (symbol: string, fromFolderId: string, toFolderId: string) => void;
   upsertTickers: (list: Ticker24h[]) => void;
   updateLastPrice: (symbol: string, price: number) => void;
 
@@ -359,6 +397,8 @@ export interface WorkspaceStoreState {
   setRightWidth: (w: number) => void;
   setBottomTab: (tab: BottomTab) => void;
   setBottomHeight: (h: number) => void;
+  setFullscreenChartId: (id: string | null) => void;
+  toggleFullscreenChart: (id: string) => void;
 
   setSymbolModalOpen: (open: boolean) => void;
   setIndicatorModalOpen: (open: boolean) => void;
@@ -410,6 +450,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   },
   appearance: DEFAULT_APPEARANCE,
   watchlist: DEFAULT_WATCHLIST,
+  watchlistFolders: DEFAULT_WATCHLIST_FOLDERS,
   tickers: {},
 
   activeTool: null,
@@ -428,6 +469,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   rightWidth: 344,
   bottomTab: null,
   bottomHeight: 280,
+  fullscreenChartId: null,
 
   symbolModalOpen: false,
   indicatorModalOpen: false,
@@ -475,6 +517,22 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         hybridDatafeed.setSource(saved.dataSource ?? 'mock');
         document.documentElement.setAttribute('data-theme', saved.theme ?? 'dark');
         applyDocumentFont(mergedAppearance.fontFamily);
+        const loadedFolders: WatchlistFolder[] =
+          saved.watchlistFolders && saved.watchlistFolders.length > 0
+            ? saved.watchlistFolders.map((f) => ({
+                ...f,
+                symbols: Array.isArray(f.symbols) ? f.symbols : [],
+              }))
+            : saved.watchlist?.length
+              ? [
+                  {
+                    id: 'folder_crypto',
+                    name: 'CRYPTO',
+                    symbols: saved.watchlist,
+                    collapsed: false,
+                  },
+                ]
+              : DEFAULT_WATCHLIST_FOLDERS;
         set({
           hydrated: true,
           theme: saved.theme ?? 'dark',
@@ -485,7 +543,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
           sync: saved.sync ?? get().sync,
           appearance: mergedAppearance,
           favoriteTools: saved.favoriteTools ?? get().favoriteTools,
-          watchlist: saved.watchlist?.length ? saved.watchlist : DEFAULT_WATCHLIST,
+          watchlistFolders: loadedFolders,
+          watchlist: flattenWatchlist(loadedFolders),
           drawingsBySymbol: saved.drawingsBySymbol ?? {},
           alerts: alertEngine.getRules(),
           paperAccount: paperEngine.getAccount(),
@@ -518,6 +577,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       dataSource: s.dataSource,
       sync: s.sync,
       watchlist: s.watchlist,
+      watchlistFolders: s.watchlistFolders,
       charts: s.charts,
       drawingsBySymbol: s.drawingsBySymbol,
       appearance: s.appearance,
@@ -573,12 +633,14 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   },
 
   resetAppearance: () => {
-    const currentLocale = get().appearance.locale;
-    const currentProxy = get().appearance.proxyUrl;
+    const prev = get().appearance;
     const next = {
       ...DEFAULT_APPEARANCE,
-      locale: currentLocale,
-      proxyUrl: currentProxy,
+      locale: prev.locale,
+      proxyUrl: prev.proxyUrl,
+      userName: prev.userName ?? '',
+      userAvatarDataUrl: prev.userAvatarDataUrl ?? '',
+      includeAvatarInSnapshot: prev.includeAvatarInSnapshot ?? true,
     };
     applyDocumentFont(next.fontFamily);
     set({ appearance: next });
@@ -753,19 +815,127 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
 
   setSelectedDrawingId: (selectedDrawingId) => set({ selectedDrawingId }),
 
-  addWatchlistSymbol: (symbol) => {
+  addWatchlistSymbol: (symbol, folderId) => {
     const sym = symbol.toUpperCase().trim();
     if (!sym) return;
-    set((s) => ({
-      watchlist: s.watchlist.includes(sym) ? s.watchlist : [...s.watchlist, sym],
-    }));
+    set((s) => {
+      const targetId = folderId ?? s.watchlistFolders[0]?.id;
+      const nextFolders =
+        s.watchlistFolders.length > 0
+          ? s.watchlistFolders.map((f) =>
+              f.id === targetId && !f.symbols.includes(sym)
+                ? { ...f, symbols: [...f.symbols, sym] }
+                : f,
+            )
+          : [{ id: 'folder_crypto', name: 'CRYPTO', symbols: [sym], collapsed: false }];
+      return {
+        watchlistFolders: nextFolders,
+        watchlist: flattenWatchlist(nextFolders),
+      };
+    });
     void get().persistSnapshot();
   },
 
   removeWatchlistSymbol: (symbol) => {
+    set((s) => {
+      const nextFolders = s.watchlistFolders.map((f) => ({
+        ...f,
+        symbols: f.symbols.filter((w) => w !== symbol),
+      }));
+      return {
+        watchlistFolders: nextFolders,
+        watchlist: flattenWatchlist(nextFolders),
+      };
+    });
+    void get().persistSnapshot();
+  },
+
+  createWatchlistFolder: (name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const id = `folder_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+    set((s) => {
+      const nextFolders: WatchlistFolder[] = [
+        ...s.watchlistFolders,
+        { id, name: trimmed, symbols: [], collapsed: false },
+      ];
+      return { watchlistFolders: nextFolders };
+    });
+    void get().persistSnapshot();
+  },
+
+  renameWatchlistFolder: (folderId, name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
     set((s) => ({
-      watchlist: s.watchlist.filter((w) => w !== symbol),
+      watchlistFolders: s.watchlistFolders.map((f) =>
+        f.id === folderId ? { ...f, name: trimmed } : f,
+      ),
     }));
+    void get().persistSnapshot();
+  },
+
+  deleteWatchlistFolder: (folderId) => {
+    set((s) => {
+      if (s.watchlistFolders.length <= 1) return s;
+      const nextFolders = s.watchlistFolders.filter((f) => f.id !== folderId);
+      return {
+        watchlistFolders: nextFolders,
+        watchlist: flattenWatchlist(nextFolders),
+      };
+    });
+    void get().persistSnapshot();
+  },
+
+  toggleWatchlistFolder: (folderId) => {
+    set((s) => ({
+      watchlistFolders: s.watchlistFolders.map((f) =>
+        f.id === folderId ? { ...f, collapsed: !f.collapsed } : f,
+      ),
+    }));
+    void get().persistSnapshot();
+  },
+
+  addSymbolToFolder: (folderId, symbol) => {
+    get().addWatchlistSymbol(symbol, folderId);
+  },
+
+  removeSymbolFromFolder: (folderId, symbol) => {
+    set((s) => {
+      const nextFolders = s.watchlistFolders.map((f) =>
+        f.id === folderId
+          ? { ...f, symbols: f.symbols.filter((w) => w !== symbol) }
+          : f,
+      );
+      return {
+        watchlistFolders: nextFolders,
+        watchlist: flattenWatchlist(nextFolders),
+      };
+    });
+    void get().persistSnapshot();
+  },
+
+  moveSymbolToFolder: (symbol, fromFolderId, toFolderId) => {
+    if (fromFolderId === toFolderId) return;
+    set((s) => {
+      const nextFolders = s.watchlistFolders.map((f) => {
+        if (f.id === fromFolderId) {
+          return { ...f, symbols: f.symbols.filter((w) => w !== symbol) };
+        }
+        if (f.id === toFolderId) {
+          return {
+            ...f,
+            collapsed: false,
+            symbols: f.symbols.includes(symbol) ? f.symbols : [...f.symbols, symbol],
+          };
+        }
+        return f;
+      });
+      return {
+        watchlistFolders: nextFolders,
+        watchlist: flattenWatchlist(nextFolders),
+      };
+    });
     void get().persistSnapshot();
   },
 
@@ -795,6 +965,9 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     set((s) => ({ bottomTab: s.bottomTab === tab ? null : tab })),
   setBottomHeight: (bottomHeight) =>
     set({ bottomHeight: Math.max(180, Math.min(540, bottomHeight)) }),
+  setFullscreenChartId: (fullscreenChartId) => set({ fullscreenChartId }),
+  toggleFullscreenChart: (id) =>
+    set((s) => ({ fullscreenChartId: s.fullscreenChartId === id ? null : id })),
 
   setSymbolModalOpen: (symbolModalOpen) => set({ symbolModalOpen }),
   setIndicatorModalOpen: (indicatorModalOpen) => set({ indicatorModalOpen }),
@@ -904,6 +1077,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       dataSource: s.dataSource,
       sync: s.sync,
       watchlist: s.watchlist,
+      watchlistFolders: s.watchlistFolders,
       charts: s.charts,
       drawingsBySymbol: s.drawingsBySymbol,
       appearance: s.appearance,
@@ -919,6 +1093,17 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       if (!parsed || !Array.isArray(parsed.charts)) return false;
       document.documentElement.setAttribute('data-theme', parsed.theme ?? 'dark');
       hybridDatafeed.setSource(parsed.dataSource ?? 'mock');
+      const importedFolders: WatchlistFolder[] =
+        parsed.watchlistFolders && parsed.watchlistFolders.length > 0
+          ? parsed.watchlistFolders
+          : [
+              {
+                id: 'folder_crypto',
+                name: 'CRYPTO',
+                symbols: parsed.watchlist ?? DEFAULT_WATCHLIST,
+                collapsed: false,
+              },
+            ];
       set({
         theme: parsed.theme ?? 'dark',
         dataSource: parsed.dataSource ?? 'mock',
@@ -928,7 +1113,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         sync: parsed.sync ?? get().sync,
         appearance: { ...DEFAULT_APPEARANCE, ...(parsed.appearance ?? {}) },
         favoriteTools: parsed.favoriteTools ?? get().favoriteTools,
-        watchlist: parsed.watchlist ?? DEFAULT_WATCHLIST,
+        watchlistFolders: importedFolders,
+        watchlist: flattenWatchlist(importedFolders),
         drawingsBySymbol: parsed.drawingsBySymbol ?? {},
       });
       await get().persistSnapshot();

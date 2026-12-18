@@ -126,8 +126,8 @@ export const DARK_THEME: ChartTheme = {
   border: '#1D222D',
   textPrimary: '#F4F6FA',
   textSecondary: '#8A93A5',
-  grid: 'rgba(255,255,255,0.045)',
-  crosshair: 'rgba(255,255,255,0.42)',
+  grid: 'rgba(255,255,255,0.12)',
+  crosshair: 'rgba(255,255,255,0.72)',
   crosshairLabelBg: '#1A1E29',
   crosshairLabelText: '#FFFFFF',
   upColor: '#089981',
@@ -145,8 +145,8 @@ export const PURE_BLACK_THEME: ChartTheme = {
   border: '#1A1E28',
   textPrimary: '#FFFFFF',
   textSecondary: '#8A93A5',
-  grid: 'rgba(255,255,255,0.04)',
-  crosshair: 'rgba(255,255,255,0.44)',
+  grid: 'rgba(255,255,255,0.12)',
+  crosshair: 'rgba(255,255,255,0.75)',
   crosshairLabelBg: '#161922',
   crosshairLabelText: '#FFFFFF',
   upColor: '#089981',
@@ -164,8 +164,8 @@ export const LIGHT_THEME: ChartTheme = {
   border: '#E5E7EB',
   textPrimary: '#0B0D11',
   textSecondary: '#5E6675',
-  grid: 'rgba(0,0,0,0.045)',
-  crosshair: 'rgba(11,13,17,0.42)',
+  grid: 'rgba(15,23,42,0.12)',
+  crosshair: 'rgba(11,13,17,0.68)',
   crosshairLabelBg: '#111318',
   crosshairLabelText: '#FFFFFF',
   upColor: '#089981',
@@ -232,17 +232,63 @@ export interface IStorageAdapter {
 export type MagnetMode = 'off' | 'weak' | 'strong';
 
 export type DrawingType =
+  // 1. Trend Line Tools
   | 'trendline'
   | 'ray'
+  | 'info_line'
   | 'extended_line'
+  | 'trend_angle'
   | 'hline'
+  | 'hray'
   | 'vline'
+  | 'cross_line'
   | 'channel'
+  | 'disjoint_channel'
+  | 'flat_channel'
+  // 2. Gann and Fibonacci Tools
   | 'fib_retracement'
+  | 'fib_extension'
+  | 'fib_channel'
+  | 'fib_time_zone'
+  | 'fib_fan'
+  | 'fib_circles'
+  | 'pitchfork'
+  | 'gann_box'
+  | 'gann_fan'
+  // 3. Geometric Shapes & Brush
+  | 'brush'
+  | 'highlighter'
   | 'rect'
-  | 'price_range'
+  | 'rotated_rect'
+  | 'circle'
+  | 'ellipse'
+  | 'triangle'
+  | 'arc'
+  | 'polyline'
+  | 'arrow'
+  | 'arrow_marker'
+  // 4. Annotation Tools
   | 'text'
-  | 'arrow';
+  | 'anchored_note'
+  | 'callout'
+  | 'price_label'
+  | 'flag_mark'
+  // 5. Patterns
+  | 'xabcd_pattern'
+  | 'abcd_pattern'
+  | 'triangle_pattern'
+  | 'head_shoulders'
+  | 'elliott_impulse'
+  | 'elliott_correction'
+  | 'cyclic_lines'
+  // 6. Forecasting and Measurement
+  | 'long_position'
+  | 'short_position'
+  | 'forecast'
+  | 'bars_pattern'
+  | 'price_range'
+  | 'date_range'
+  | 'date_price_range';
 
 export interface DrawingPoint {
   time: number;
@@ -639,6 +685,11 @@ export interface ChartAppearanceSettings {
   watermarkOpacity?: number;
   showPaneScaleButtons?: boolean;
 
+  // Profile & Snapshot
+  userName?: string;
+  userAvatarDataUrl?: string;
+  includeAvatarInSnapshot?: boolean;
+
   // Trading
   showPositionsOnChart?: boolean;
   showOrdersOnChart?: boolean;
@@ -652,6 +703,7 @@ export interface PaneRectInfo {
   top: number;
   height: number;
   collapsed: boolean;
+  maximized?: boolean;
   autoScale: boolean;
   priceScaleMode: PriceScaleMode;
 }
@@ -680,6 +732,13 @@ export interface ChartPaneWorkspaceState {
   indicators: IndicatorConfig[];
 }
 
+export interface WatchlistFolder {
+  id: string;
+  name: string;
+  symbols: string[];
+  collapsed?: boolean;
+}
+
 export interface WorkspaceSnapshot {
   version: number;
   layout: LayoutMode;
@@ -688,6 +747,7 @@ export interface WorkspaceSnapshot {
   dataSource: DataSourceKind;
   sync: SyncOptions;
   watchlist: string[];
+  watchlistFolders?: WatchlistFolder[];
   charts: ChartPaneWorkspaceState[];
   drawingsBySymbol: Record<string, DrawingObject[]>;
   appearance?: ChartAppearanceSettings;

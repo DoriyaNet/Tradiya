@@ -13,6 +13,7 @@ import {
   useWorkspaceStore,
 } from '../stores/workspaceStore';
 import { formatIntervalLabel, t } from '../i18n/translations';
+import { composeTradingViewSnapshot } from '../utils/snapshot';
 import {
   closeWindow,
   isTauriEnvironment,
@@ -51,14 +52,60 @@ const CHART_STYLE_OPTIONS: Array<{ value: ChartStyle; key: string }> = [
   { value: 'heikin_ashi', key: 'style.heikin_ashi' },
 ];
 
-const LAYOUT_OPTIONS: Array<{ value: LayoutMode; key: string }> = [
+const LAYOUT_OPTIONS: Array<{ value: LayoutMode; label?: string; key?: string }> = [
   { value: '1', key: 'topbar.layout.1' },
-  { value: '2h', key: 'topbar.layout.2h' },
-  { value: '2v', key: 'topbar.layout.2v' },
-  { value: '3', key: 'topbar.layout.3' },
-  { value: '4', key: 'topbar.layout.4' },
-  { value: '6', key: 'topbar.layout.6' },
+  { value: '2h', label: '1×2' },
+  { value: '2v', label: '2×1' },
+  { value: '3', label: '1+2' },
+  { value: '4', label: '2×2' },
+  { value: '6', label: '3×2' },
 ];
+
+function renderLayoutIcon(mode: LayoutMode) {
+  switch (mode) {
+    case '1':
+      return (
+        <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <rect x="1" y="1" width="16" height="12" rx="1.5" />
+        </svg>
+      );
+    case '2h':
+      return (
+        <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <rect x="1" y="1" width="16" height="12" rx="1.5" />
+          <path d="M9 1v12" />
+        </svg>
+      );
+    case '2v':
+      return (
+        <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <rect x="1" y="1" width="16" height="12" rx="1.5" />
+          <path d="M1 7h16" />
+        </svg>
+      );
+    case '3':
+      return (
+        <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <rect x="1" y="1" width="16" height="12" rx="1.5" />
+          <path d="M9 1v12M9 7h8" />
+        </svg>
+      );
+    case '4':
+      return (
+        <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <rect x="1" y="1" width="16" height="12" rx="1.5" />
+          <path d="M9 1v12M1 7h16" />
+        </svg>
+      );
+    case '6':
+      return (
+        <svg width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <rect x="1" y="1" width="16" height="12" rx="1.5" />
+          <path d="M6.33 1v12M11.67 1v12M1 7h16" />
+        </svg>
+      );
+  }
+}
 
 export function TopBar() {
   const theme = useWorkspaceStore((s) => s.theme);
@@ -90,7 +137,9 @@ export function TopBar() {
 
   const activeChart = charts.find((c) => c.id === activeChartId) ?? charts[0];
 
-  const [openMenu, setOpenMenu] = useState<'intervals' | 'style' | 'layout' | 'source' | null>(null);
+  const [openMenu, setOpenMenu] = useState<
+    'intervals' | 'style' | 'layout' | 'source' | 'snapshot' | null
+  >(null);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 50, left: 190 });
   const [isMaximized, setIsMaximized] = useState(false);
   const barRef = useRef<HTMLDivElement | null>(null);
@@ -169,16 +218,49 @@ export function TopBar() {
     }
   };
 
-  const handleScreenshot = () => {
+  const handleDownloadSnapshot = async () => {
     const engine = chartInstanceRegistry.get(activeChart.id);
     if (!engine) return;
-    const url = engine.exportDataURL();
-    if (!url) return;
+    setOpenMenu(null);
+    const snap = await composeTradingViewSnapshot({
+      engine,
+      chart: activeChart,
+      theme,
+      appearance,
+      dataSource,
+    });
+    if (!snap) return;
     const a = document.createElement('a');
-    a.href = url;
+    a.href = snap.dataUrl;
     a.download = `tradiya-${activeChart.symbol}-${activeChart.interval}.png`;
     a.click();
-    pushToast(t(locale, 'topbar.screenshot'), `${activeChart.symbol} PNG`, 'info');
+    pushToast(t(locale, 'topbar.downloadImage'), `${activeChart.symbol} PNG`, 'info');
+  };
+
+  const handleCopySnapshot = async () => {
+    const engine = chartInstanceRegistry.get(activeChart.id);
+    if (!engine) return;
+    setOpenMenu(null);
+    const snap = await composeTradingViewSnapshot({
+      engine,
+      chart: activeChart,
+      theme,
+      appearance,
+      dataSource,
+    });
+    if (!snap?.blob) return;
+    try {
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        await navigator.clipboard.write([
+          new ClipboardItem({ 'image/png': snap.blob }),
+        ]);
+        pushToast(t(locale, 'topbar.copyImage'), t(locale, 'topbar.copiedImage'), 'info');
+      } else {
+        pushToast(t(locale, 'topbar.copyImage'), t(locale, 'topbar.copyImageFailed'), 'alert');
+      }
+    } catch {
+      pushToast(t(locale, 'topbar.copyImage'), t(locale, 'topbar.copyImageFailed'), 'alert');
+    }
   };
 
   const handleExportJson = () => {
@@ -428,8 +510,8 @@ export function TopBar() {
             </button>
 
             {openMenu === 'source' && (
-              <div className="tv-popover tv-animate-popover absolute top-[38px] right-0 p-1.5 w-60 z-50 flex flex-col gap-0.5">
-                {(['mock', 'binance', 'okx'] as DataSourceKind[]).map((srcId) => (
+              <div className="tv-popover tv-animate-popover absolute top-[38px] right-0 p-1.5 w-36 z-50 flex flex-col gap-0.5">
+                {(['binance', 'okx'] as DataSourceKind[]).map((srcId) => (
                   <button
                     key={srcId}
                     type="button"
@@ -441,7 +523,7 @@ export function TopBar() {
                       dataSource === srcId ? 'is-active' : ''
                     }`}
                   >
-                    {t(locale, `topbar.source.${srcId}`)}
+                    {t(locale, `topbar.sourceLabel.${srcId}`)}
                   </button>
                 ))}
               </div>
@@ -473,11 +555,12 @@ export function TopBar() {
                       key={opt.value}
                       type="button"
                       onClick={() => setLayout(opt.value)}
-                      className={`tv-btn justify-start px-2.5 text-[12px] ${
+                      className={`tv-btn justify-start gap-2 px-2.5 text-[12.5px] ${
                         layout === opt.value ? 'is-active' : ''
                       }`}
                     >
-                      {t(locale, opt.key)}
+                      {renderLayoutIcon(opt.value)}
+                      <span>{opt.key ? t(locale, opt.key) : opt.label}</span>
                     </button>
                   ))}
                 </div>
@@ -561,15 +644,44 @@ export function TopBar() {
             </span>
           </button>
 
-          {/* Screenshot */}
-          <button
-            type="button"
-            onClick={handleScreenshot}
-            className="tv-btn px-2"
-            title={t(locale, 'topbar.screenshot')}
-          >
-            <IconCamera size={18} />
-          </button>
+          {/* Screenshot Menu (Download PNG / Copy Image) */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setOpenMenu(openMenu === 'snapshot' ? null : 'snapshot')}
+              className={`tv-btn px-2 ${openMenu === 'snapshot' ? 'is-active' : ''}`}
+              title={t(locale, 'topbar.screenshot')}
+            >
+              <IconCamera size={18} />
+            </button>
+
+            {openMenu === 'snapshot' && (
+              <div className="tv-popover tv-animate-popover absolute top-[38px] right-0 p-1.5 w-44 z-50 flex flex-col gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadSnapshot()}
+                  className="tv-btn justify-start gap-2.5 w-full px-3 text-[13px]"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 3v12m0 0l-4-4m4 4l4-4" />
+                    <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                  </svg>
+                  <span>{t(locale, 'topbar.downloadImage')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopySnapshot()}
+                  className="tv-btn justify-start gap-2.5 w-full px-3 text-[13px]"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="9" y="9" width="12" height="12" rx="1.5" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
+                  <span>{t(locale, 'topbar.copyImage')}</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Custom Windows Caption Controls (Tauri Desktop only) */}

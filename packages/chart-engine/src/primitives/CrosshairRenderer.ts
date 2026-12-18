@@ -6,6 +6,7 @@ export interface CrosshairRenderOptions {
   style?: LineDashStyle;
   width?: number;
   color?: string;
+  monoFontFamily?: string;
 }
 
 export interface CrosshairState {
@@ -52,7 +53,7 @@ export class CrosshairRenderer {
 
       backend.save();
       if (lineStyle === 'dashed') {
-        backend.setLineDash([4, 4]);
+        backend.setLineDash([5, 4]);
       } else if (lineStyle === 'dotted') {
         backend.setLineDash([1.5, 3]);
       } else {
@@ -71,7 +72,7 @@ export class CrosshairRenderer {
     }
 
     if (measurement && measurement.active) {
-      this.renderMeasurement(backend, measurement, theme);
+      this.renderMeasurement(backend, measurement, theme, opts.monoFontFamily);
     }
 
     if (zoomBox) {
@@ -94,6 +95,7 @@ export class CrosshairRenderer {
     backend: IRendererBackend,
     m: MeasurementState,
     theme: ChartTheme,
+    monoFontFamily?: string,
   ): void {
     const x = Math.min(m.startX, m.endX);
     const y = Math.min(m.startY, m.endY);
@@ -116,27 +118,30 @@ export class CrosshairRenderer {
     backend.drawLine(midX, y, midX, y + h, strokeColor, 1);
     backend.restore();
 
+    const monoFont =
+      monoFontFamily || 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
     const sign = m.priceDiff >= 0 ? '+' : '';
     const line1 = `${sign}${m.priceDiff.toFixed(2)} (${sign}${m.pctDiff.toFixed(2)}%)`;
     const line2 = `${m.barCount} bars · ${m.timeText}`;
-    const font = '600 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
-    const boxW = Math.max(backend.measureText(line1, font), backend.measureText(line2, font)) + 16;
-    const boxH = 38;
-    const boxX = Math.max(4, Math.min(backend.width - boxW - 4, midX - boxW * 0.5));
+    const font1 = `600 13px ${monoFont}`;
+    const font2 = `500 12px ${monoFont}`;
+    const boxW = Math.max(backend.measureText(line1, font1), backend.measureText(line2, font2)) + 22;
+    const boxH = 46;
+    const boxX = Math.max(6, Math.min(backend.width - boxW - 6, midX - boxW * 0.5));
     const boxY = isUp
-      ? Math.max(4, y - boxH - 6)
-      : Math.min(backend.height - boxH - 4, y + h + 6);
+      ? Math.max(6, y - boxH - 6)
+      : Math.min(backend.height - boxH - 6, y + h + 6);
 
     backend.fillRect(boxX, boxY, boxW, boxH, strokeColor);
-    backend.drawText(line1, boxX + boxW * 0.5, boxY + 13, {
+    backend.drawText(line1, boxX + boxW * 0.5, boxY + 15, {
       color: '#FFFFFF',
-      font,
+      font: font1,
       align: 'center',
       baseline: 'middle',
     });
-    backend.drawText(line2, boxX + boxW * 0.5, boxY + 27, {
-      color: 'rgba(255,255,255,0.9)',
-      font: '10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+    backend.drawText(line2, boxX + boxW * 0.5, boxY + 32, {
+      color: 'rgba(255,255,255,0.92)',
+      font: font2,
       align: 'center',
       baseline: 'middle',
     });

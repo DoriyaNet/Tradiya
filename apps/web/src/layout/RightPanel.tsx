@@ -59,6 +59,7 @@ export function RightPanel() {
   const rightWidth = useWorkspaceStore((s) => s.rightWidth);
   const dataSource = useWorkspaceStore((s) => s.dataSource);
   const watchlist = useWorkspaceStore((s) => s.watchlist);
+  const watchlistFolders = useWorkspaceStore((s) => s.watchlistFolders);
   const tickers = useWorkspaceStore((s) => s.tickers);
   const lastPrices = useWorkspaceStore((s) => s.lastPrices);
   const alerts = useWorkspaceStore((s) => s.alerts);
@@ -71,7 +72,14 @@ export function RightPanel() {
   const setRightTab = useWorkspaceStore((s) => s.setRightTab);
   const setRightWidth = useWorkspaceStore((s) => s.setRightWidth);
   const setActiveSymbol = useWorkspaceStore((s) => s.setActiveSymbol);
-  const removeWatchlistSymbol = useWorkspaceStore((s) => s.removeWatchlistSymbol);
+  const setSymbolModalOpen = useWorkspaceStore((s) => s.setSymbolModalOpen);
+  const createWatchlistFolder = useWorkspaceStore((s) => s.createWatchlistFolder);
+  const renameWatchlistFolder = useWorkspaceStore((s) => s.renameWatchlistFolder);
+  const deleteWatchlistFolder = useWorkspaceStore((s) => s.deleteWatchlistFolder);
+  const toggleWatchlistFolder = useWorkspaceStore((s) => s.toggleWatchlistFolder);
+  const addSymbolToFolder = useWorkspaceStore((s) => s.addSymbolToFolder);
+  const removeSymbolFromFolder = useWorkspaceStore((s) => s.removeSymbolFromFolder);
+  const moveSymbolToFolder = useWorkspaceStore((s) => s.moveSymbolToFolder);
   const upsertTickers = useWorkspaceStore((s) => s.upsertTickers);
   const removeAlertRule = useWorkspaceStore((s) => s.removeAlertRule);
   const toggleAlertRule = useWorkspaceStore((s) => s.toggleAlertRule);
@@ -82,8 +90,12 @@ export function RightPanel() {
   const syncPaperAccount = useWorkspaceStore((s) => s.syncPaperAccount);
   const pushToast = useWorkspaceStore((s) => s.pushToast);
 
-  const [cryptoExpanded, setCryptoExpanded] = useState(true);
-  const [detailsHeight, setDetailsHeight] = useState(340);
+  const [detailsHeight, setDetailsHeight] = useState(400);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState('');
+  const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
 
   const activeChart = charts.find((c) => c.id === activeChartId) ?? charts[0];
   const drawings = drawingsBySymbol[activeChart.symbol] ?? [];
@@ -134,7 +146,7 @@ export function RightPanel() {
     const startY = e.clientY;
     const startH = detailsHeight;
     const onMove = (ev: MouseEvent) => {
-      const next = Math.max(240, Math.min(540, startH + (startY - ev.clientY)));
+      const next = Math.max(220, Math.min(680, startH + (startY - ev.clientY)));
       setDetailsHeight(next);
     };
     const onUp = () => {
@@ -233,9 +245,86 @@ export function RightPanel() {
           {/* Watchlist + Symbol Details Card */}
           {rightTab === 'watchlist' && (
             <div key="watchlist" className="tv-animate-symbol flex-1 flex flex-col min-h-0">
+              {/* Top Watchlist Action Bar (+ Symbol, New Folder) */}
+              <div
+                className="h-10 px-3 flex items-center justify-between gap-2 shrink-0"
+                style={{ borderBottom: '1px solid var(--tv-border)' }}
+              >
+                <span className="font-semibold text-[13.5px] tracking-tight">
+                  {t(locale, 'right.watchlist')}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setSymbolModalOpen(true)}
+                    title={t(locale, 'watchlist.addSymbol')}
+                    aria-label={t(locale, 'watchlist.addSymbol')}
+                    className="tv-icon-btn !w-7 !h-7"
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreatingFolder((v) => !v);
+                      setNewFolderName('');
+                    }}
+                    title={t(locale, 'watchlist.newFolder')}
+                    aria-label={t(locale, 'watchlist.newFolder')}
+                    className={`tv-icon-btn !w-7 !h-7 ${creatingFolder ? 'is-active' : ''}`}
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z" />
+                      <path d="M12 10v6M9 13h6" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              {/* Inline Create Folder Bar */}
+              {creatingFolder && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (newFolderName.trim()) {
+                      createWatchlistFolder(newFolderName);
+                      setNewFolderName('');
+                      setCreatingFolder(false);
+                    }
+                  }}
+                  className="px-2.5 py-2 flex items-center gap-1.5 shrink-0"
+                  style={{
+                    backgroundColor: 'var(--tv-bg)',
+                    borderBottom: '1px solid var(--tv-border)',
+                  }}
+                >
+                  <input
+                    autoFocus
+                    value={newFolderName}
+                    onChange={(e) => setNewFolderName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        setCreatingFolder(false);
+                        setNewFolderName('');
+                      }
+                    }}
+                    placeholder={t(locale, 'watchlist.folderPlaceholder')}
+                    className="tv-input h-7 flex-1 text-[12px]"
+                  />
+                  <button
+                    type="submit"
+                    className="tv-btn h-7 px-2.5 text-[12px] is-active"
+                  >
+                    {t(locale, 'common.confirm')}
+                  </button>
+                </form>
+              )}
+
               {/* 4-Column Table Header */}
               <div
-                className="grid grid-cols-[minmax(108px,1.4fr)_minmax(76px,1fr)_minmax(60px,0.85fr)_minmax(64px,0.85fr)] gap-1.5 px-3 py-2.5 text-[12px] font-medium shrink-0"
+                className="grid grid-cols-[minmax(108px,1.4fr)_minmax(76px,1fr)_minmax(60px,0.85fr)_minmax(64px,0.85fr)] gap-1.5 px-3 py-2 text-[12px] font-medium shrink-0"
                 style={{
                   color: 'var(--tv-text-sec)',
                   borderBottom: '1px solid var(--tv-border)',
@@ -247,90 +336,225 @@ export function RightPanel() {
                 <span className="text-right">{t(locale, 'watchlist.col.chgPct')}</span>
               </div>
 
-              {/* Scrollable Watchlist Body */}
+              {/* Scrollable Folders & Watchlist Body */}
               <div className="flex-1 min-h-0 overflow-y-auto">
-                {/* Collapsible Crypto Group Header */}
-                <button
-                  type="button"
-                  onClick={() => setCryptoExpanded((v) => !v)}
-                  className="w-full px-3 py-2 flex items-center justify-between border-0 cursor-pointer text-[12px] font-semibold tracking-wide hover:bg-[var(--tv-hover)] transition-colors"
-                  style={{
-                    backgroundColor: 'var(--tv-bg)',
-                    color: 'var(--tv-text-sec)',
-                    borderBottom: '1px solid var(--tv-border)',
-                  }}
-                >
-                  <span className="flex items-center gap-1.5">
-                    {cryptoExpanded ? (
-                      <IconChevronDown size={13} />
-                    ) : (
-                      <IconChevronUp size={13} />
-                    )}
-                    <span>{t(locale, 'watchlist.group.crypto')}</span>
-                  </span>
-                  <span className="tabular-nums">{watchlist.length}</span>
-                </button>
+                {watchlistFolders.map((folder) => {
+                  const isExpanded = !folder.collapsed;
+                  const isDragTarget = dragOverFolderId === folder.id;
 
-                {cryptoExpanded &&
-                  watchlist.map((sym) => {
-                    const ticker = tickers[sym];
-                    const livePx = ticker?.lastPrice ?? lastPrices[sym];
-                    const chg = ticker?.priceChange ?? 0;
-                    const pct = ticker?.priceChangePercent ?? 0;
-                    const isUp = pct >= 0;
-                    const isSelected = activeChart.symbol === sym;
-
-                    return (
+                  return (
+                    <div
+                      key={folder.id}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (dragOverFolderId !== folder.id) {
+                          setDragOverFolderId(folder.id);
+                        }
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverFolderId === folder.id) {
+                          setDragOverFolderId(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDragOverFolderId(null);
+                        try {
+                          const raw = e.dataTransfer.getData('application/json');
+                          if (!raw) return;
+                          const parsed = JSON.parse(raw) as {
+                            symbol?: string;
+                            fromFolderId?: string;
+                          };
+                          if (parsed.symbol && parsed.fromFolderId) {
+                            moveSymbolToFolder(parsed.symbol, parsed.fromFolderId, folder.id);
+                          }
+                        } catch {
+                          // ignore malformed drag payload
+                        }
+                      }}
+                    >
+                      {/* Folder Header */}
                       <div
-                        key={sym}
-                        onClick={() => setActiveSymbol(sym)}
-                        className="group relative grid grid-cols-[minmax(108px,1.4fr)_minmax(76px,1fr)_minmax(60px,0.85fr)_minmax(64px,0.85fr)] gap-1.5 items-center px-3 py-2.5 cursor-pointer text-[13px] tabular-nums hover:bg-[var(--tv-hover)] transition-colors"
+                        className="group/folder w-full px-3 py-2 flex items-center justify-between gap-1.5 text-[12px] font-semibold tracking-wide hover:bg-[var(--tv-hover)] transition-colors"
                         style={{
-                          backgroundColor: isSelected ? 'var(--tv-accent-soft)' : undefined,
-                          boxShadow: isSelected
-                            ? 'inset 0 0 0 1px var(--tv-accent)'
-                            : undefined,
+                          backgroundColor: isDragTarget ? 'var(--tv-accent-soft)' : 'var(--tv-bg)',
+                          color: 'var(--tv-text-sec)',
                           borderBottom: '1px solid var(--tv-border)',
                         }}
                       >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <CoinAvatar symbol={sym} size={24} />
-                          <span className="font-semibold whitespace-nowrap" title={sym}>
-                            {sym}
-                          </span>
+                        {renamingFolderId === folder.id ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              renameWatchlistFolder(folder.id, renameText);
+                              setRenamingFolderId(null);
+                            }}
+                            className="flex-1 flex items-center gap-1"
+                          >
+                            <input
+                              autoFocus
+                              value={renameText}
+                              onChange={(e) => setRenameText(e.target.value)}
+                              onBlur={() => {
+                                if (renameText.trim()) {
+                                  renameWatchlistFolder(folder.id, renameText);
+                                }
+                                setRenamingFolderId(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  setRenamingFolderId(null);
+                                }
+                              }}
+                              className="tv-input h-6 flex-1 text-[12px]"
+                            />
+                          </form>
+                        ) : (
                           <button
                             type="button"
-                            onClick={(e) => {
+                            onClick={() => toggleWatchlistFolder(folder.id)}
+                            onDoubleClick={(e) => {
                               e.stopPropagation();
-                              removeWatchlistSymbol(sym);
+                              setRenamingFolderId(folder.id);
+                              setRenameText(folder.name);
                             }}
-                            className="hidden group-hover:inline-flex text-[var(--tv-text-sec)] hover:text-[var(--tv-down)] border-0 bg-transparent cursor-pointer p-0 shrink-0"
-                            title={t(locale, 'watchlist.remove')}
+                            className="flex items-center gap-1.5 flex-1 min-w-0 border-0 bg-transparent p-0 text-left cursor-pointer text-[12px] font-semibold"
+                            style={{ color: 'var(--tv-text-sec)' }}
                           >
-                            <IconClose size={13} />
+                            {isExpanded ? (
+                              <IconChevronDown size={13} />
+                            ) : (
+                              <IconChevronUp size={13} />
+                            )}
+                            <span className="truncate">{folder.name}</span>
+                            <span className="tabular-nums opacity-70 text-[11px]">
+                              {folder.symbols.length}
+                            </span>
                           </button>
+                        )}
+
+                        <div className="flex items-center gap-0.5 opacity-0 group-hover/folder:opacity-100 transition-opacity shrink-0">
+                          <button
+                            type="button"
+                            title={`${t(locale, 'watchlist.addBtn')} ${activeChart.symbol}`}
+                            onClick={() => addSymbolToFolder(folder.id, activeChart.symbol)}
+                            className="p-1 border-0 bg-transparent cursor-pointer hover:text-[var(--tv-text)] text-[var(--tv-text-sec)]"
+                          >
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                              <path d="M12 5v14M5 12h14" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            title={t(locale, 'watchlist.renameFolder')}
+                            onClick={() => {
+                              setRenamingFolderId(folder.id);
+                              setRenameText(folder.name);
+                            }}
+                            className="p-1 border-0 bg-transparent cursor-pointer hover:text-[var(--tv-text)] text-[var(--tv-text-sec)]"
+                          >
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+                            </svg>
+                          </button>
+                          {watchlistFolders.length > 1 && (
+                            <button
+                              type="button"
+                              title={t(locale, 'watchlist.deleteFolder')}
+                              onClick={() => deleteWatchlistFolder(folder.id)}
+                              className="p-1 border-0 bg-transparent cursor-pointer hover:text-[var(--tv-down)] text-[var(--tv-text-sec)]"
+                            >
+                              <IconTrash size={12} />
+                            </button>
+                          )}
                         </div>
-
-                        <span className="text-right font-medium whitespace-nowrap">
-                          {formatSymbolPrice(livePx)}
-                        </span>
-
-                        <span
-                          className="text-right font-medium whitespace-nowrap"
-                          style={{ color: ticker ? (isUp ? 'var(--tv-up)' : 'var(--tv-down)') : 'var(--tv-text-sec)' }}
-                        >
-                          {ticker ? formatSignedPriceChange(chg) : '—'}
-                        </span>
-
-                        <span
-                          className="text-right font-semibold whitespace-nowrap"
-                          style={{ color: ticker ? (isUp ? 'var(--tv-up)' : 'var(--tv-down)') : 'var(--tv-text-sec)' }}
-                        >
-                          {ticker ? `${isUp ? '+' : ''}${pct.toFixed(2)}%` : '—'}
-                        </span>
                       </div>
-                    );
-                  })}
+
+                      {/* Folder Symbols */}
+                      {isExpanded &&
+                        folder.symbols.map((sym) => {
+                          const ticker = tickers[sym];
+                          const livePx = ticker?.lastPrice ?? lastPrices[sym];
+                          const chg = ticker?.priceChange ?? 0;
+                          const pct = ticker?.priceChangePercent ?? 0;
+                          const isUp = pct >= 0;
+                          const isSelected = activeChart.symbol === sym;
+
+                          return (
+                            <div
+                              key={`${folder.id}_${sym}`}
+                              draggable
+                              onDragStart={(e) => {
+                                e.dataTransfer.effectAllowed = 'move';
+                                e.dataTransfer.setData(
+                                  'application/json',
+                                  JSON.stringify({ symbol: sym, fromFolderId: folder.id }),
+                                );
+                              }}
+                              onClick={() => setActiveSymbol(sym)}
+                              className="group relative grid grid-cols-[minmax(108px,1.4fr)_minmax(76px,1fr)_minmax(60px,0.85fr)_minmax(64px,0.85fr)] gap-1.5 items-center px-3 py-2.5 cursor-pointer text-[13px] tabular-nums hover:bg-[var(--tv-hover)] transition-colors"
+                              style={{
+                                backgroundColor: isSelected ? 'var(--tv-accent-soft)' : undefined,
+                                boxShadow: isSelected
+                                  ? 'inset 0 0 0 1px var(--tv-accent)'
+                                  : undefined,
+                                borderBottom: '1px solid var(--tv-border)',
+                              }}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <CoinAvatar symbol={sym} size={24} />
+                                <span className="font-semibold whitespace-nowrap truncate" title={sym}>
+                                  {sym}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    removeSymbolFromFolder(folder.id, sym);
+                                  }}
+                                  className="hidden group-hover:inline-flex text-[var(--tv-text-sec)] hover:text-[var(--tv-down)] border-0 bg-transparent cursor-pointer p-0 shrink-0"
+                                  title={t(locale, 'watchlist.remove')}
+                                >
+                                  <IconClose size={13} />
+                                </button>
+                              </div>
+
+                              <span className="text-right font-medium whitespace-nowrap">
+                                {formatSymbolPrice(livePx)}
+                              </span>
+
+                              <span
+                                className="text-right font-medium whitespace-nowrap"
+                                style={{
+                                  color: ticker
+                                    ? isUp
+                                      ? 'var(--tv-up)'
+                                      : 'var(--tv-down)'
+                                    : 'var(--tv-text-sec)',
+                                }}
+                              >
+                                {ticker ? formatSignedPriceChange(chg) : '—'}
+                              </span>
+
+                              <span
+                                className="text-right font-semibold whitespace-nowrap"
+                                style={{
+                                  color: ticker
+                                    ? isUp
+                                      ? 'var(--tv-up)'
+                                      : 'var(--tv-down)'
+                                    : 'var(--tv-text-sec)',
+                                }}
+                              >
+                                {ticker ? `${isUp ? '+' : ''}${pct.toFixed(2)}%` : '—'}
+                              </span>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  );
+                })}
               </div>
 
               {/* Draggable Horizontal Divider */}
@@ -356,6 +580,7 @@ export function RightPanel() {
               >
                 <SymbolDetailsCard
                   symbol={activeChart.symbol}
+                  dataSource={dataSource}
                   ticker={tickers[activeChart.symbol]}
                   lastPrice={lastPrices[activeChart.symbol]}
                   locale={locale}

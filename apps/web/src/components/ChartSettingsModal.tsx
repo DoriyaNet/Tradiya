@@ -87,6 +87,34 @@ export function ChartSettingsModal({
     dataSource: DataSourceKind;
   } | null>(null);
   const wasOpenRef = useRef(false);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const src = typeof reader.result === 'string' ? reader.result : '';
+      if (!src) return;
+      const img = new Image();
+      img.onload = () => {
+        const size = 128;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        const minDim = Math.min(img.width, img.height);
+        const sx = Math.max(0, (img.width - minDim) * 0.5);
+        const sy = Math.max(0, (img.height - minDim) * 0.5);
+        ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
+        onAppearanceChange({ userAvatarDataUrl: canvas.toDataURL('image/png') });
+      };
+      img.src = src;
+    };
+    reader.readAsDataURL(file);
+  };
 
   useEffect(() => {
     if (open && !wasOpenRef.current) {
@@ -136,9 +164,9 @@ export function ChartSettingsModal({
   const defaultBg = theme === 'light' ? '#ffffff' : theme === 'pure-black' ? '#000000' : '#060709';
   const effBg = appearance.customBgColor || defaultBg;
   const effGridColor =
-    appearance.gridColor || (theme === 'light' ? '#e5e7eb' : '#1d222d');
+    appearance.gridColor || (theme === 'light' ? '#cfd6e4' : '#2a3142');
   const effCrosshairColor =
-    appearance.crosshairColor || (theme === 'light' ? '#5e6675' : '#8a93a5');
+    appearance.crosshairColor || (theme === 'light' ? '#334155' : '#c4cddb');
 
   const showLastLabel = appearance.showLastPriceLabel ?? true;
   const showLastLine = appearance.showLastPriceLine ?? true;
@@ -1142,7 +1170,7 @@ export function ChartSettingsModal({
                         min={0.02}
                         max={0.2}
                         step={0.01}
-                        value={appearance.watermarkOpacity ?? 0.06}
+                        value={appearance.watermarkOpacity ?? 0.08}
                         onChange={(e) =>
                           onAppearanceChange({
                             watermarkOpacity: parseFloat(e.target.value),
@@ -1151,10 +1179,88 @@ export function ChartSettingsModal({
                         className="w-44 accent-[#2962FF] cursor-pointer"
                       />
                       <span className="text-[12px] tabular-nums w-10 text-right">
-                        {Math.round((appearance.watermarkOpacity ?? 0.06) * 100)}%
+                        {Math.round((appearance.watermarkOpacity ?? 0.08) * 100)}%
                       </span>
                     </SettingRow>
                   )}
+                </div>
+
+                {/* User Profile & Snapshot Signature */}
+                <div
+                  className="flex flex-col gap-3 pt-4"
+                  style={{ borderTop: '1px solid var(--tv-border)' }}
+                >
+                  <SectionTitle title={t(locale, 'settings.sectionProfile')} />
+
+                  <SettingRow label={t(locale, 'settings.userName')}>
+                    <input
+                      type="text"
+                      value={appearance.userName ?? ''}
+                      onChange={(e) => onAppearanceChange({ userName: e.target.value })}
+                      placeholder={t(locale, 'settings.userNamePlaceholder')}
+                      className="tv-input w-56"
+                    />
+                  </SettingRow>
+
+                  <SettingRow label={t(locale, 'settings.userAvatar')}>
+                    <div className="flex items-center gap-2.5">
+                      {appearance.userAvatarDataUrl ? (
+                        <img
+                          src={appearance.userAvatarDataUrl}
+                          alt={appearance.userName || 'Avatar'}
+                          className="w-9 h-9 rounded-full object-cover shrink-0"
+                          style={{ border: '1px solid var(--tv-border)' }}
+                        />
+                      ) : (
+                        <span
+                          className="w-9 h-9 rounded-full flex items-center justify-center text-[13px] font-bold shrink-0"
+                          style={{
+                            backgroundColor: 'var(--tv-accent-soft)',
+                            color: 'var(--tv-accent)',
+                            border: '1px solid var(--tv-border)',
+                          }}
+                        >
+                          {(appearance.userName?.trim()[0] || 'T').toUpperCase()}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => avatarInputRef.current?.click()}
+                        className="tv-btn h-8 px-3 text-[12.5px]"
+                        style={{ border: '1px solid var(--tv-border)' }}
+                      >
+                        {t(locale, 'settings.uploadAvatar')}
+                      </button>
+                      {appearance.userAvatarDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => onAppearanceChange({ userAvatarDataUrl: '' })}
+                          className="tv-btn h-8 px-2.5 text-[12.5px]"
+                          style={{
+                            border: '1px solid var(--tv-border)',
+                            color: 'var(--tv-down)',
+                          }}
+                        >
+                          {t(locale, 'settings.clearAvatar')}
+                        </button>
+                      )}
+                      <input
+                        ref={avatarInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={handleAvatarUpload}
+                      />
+                    </div>
+                  </SettingRow>
+
+                  <CheckRow
+                    label={t(locale, 'settings.includeAvatarInSnapshot')}
+                    checked={appearance.includeAvatarInSnapshot ?? true}
+                    onChange={(val) =>
+                      onAppearanceChange({ includeAvatarInSnapshot: val })
+                    }
+                  />
                 </div>
               </>
             )}

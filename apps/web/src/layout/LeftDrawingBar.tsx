@@ -3,33 +3,23 @@ import type { DrawingType } from '@tradiya/shared';
 import { chartInstanceRegistry, useWorkspaceStore } from '../stores/workspaceStore';
 import { t } from '../i18n/translations';
 import {
-  IconArrowTool,
+  DRAWING_TOOL_GROUPS,
+  type DrawingToolGroupId,
+  renderDrawingToolIcon,
+} from '../components/drawingTools';
+import {
   IconCrosshair,
   IconEye,
   IconEyeOff,
-  IconFib,
   IconLock,
   IconMagnet,
-  IconMeasure,
   IconPanelLeftClose,
   IconPanelLeftOpen,
-  IconRect,
   IconStar,
-  IconText,
   IconTrash,
-  IconTrendline,
   IconUnlock,
   IconZoomIn,
 } from '../components/Icons';
-
-const LINE_TOOLS: DrawingType[] = [
-  'trendline',
-  'ray',
-  'extended_line',
-  'hline',
-  'vline',
-  'channel',
-];
 
 export function LeftDrawingBar() {
   const locale = useWorkspaceStore((s) => s.appearance.locale);
@@ -54,46 +44,50 @@ export function LeftDrawingBar() {
   const toggleFavoriteTool = useWorkspaceStore((s) => s.toggleFavoriteTool);
   const setDrawingsForSymbol = useWorkspaceStore((s) => s.setDrawingsForSymbol);
 
-  const [lineMenuOpen, setLineMenuOpen] = useState(false);
-  const [lineMenuPos, setLineMenuPos] = useState<{ top: number; left: number }>({
+  const [openGroup, setOpenGroup] = useState<DrawingToolGroupId | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({
     top: 90,
-    left: 56,
+    left: 58,
   });
-  const [selectedLineTool, setSelectedLineTool] = useState<DrawingType>('trendline');
-  const lineGroupRef = useRef<HTMLDivElement | null>(null);
-  const lineMenuRef = useRef<HTMLDivElement | null>(null);
+  const [selectedByGroup, setSelectedByGroup] = useState<Record<DrawingToolGroupId, DrawingType>>({
+    lines: 'trendline',
+    fib_gann: 'fib_retracement',
+    shapes: 'rect',
+    annotations: 'text',
+    patterns: 'xabcd_pattern',
+    forecast: 'long_position',
+  });
+  const groupRowRefs = useRef<Partial<Record<DrawingToolGroupId, HTMLDivElement | null>>>({});
+  const popoverRef = useRef<HTMLDivElement | null>(null);
 
   const activeChart = charts.find((c) => c.id === activeChartId) ?? charts[0];
-  const isLineActive = LINE_TOOLS.includes(activeTool as DrawingType);
 
   useEffect(() => {
-    if (!lineMenuOpen) return;
+    if (!openGroup) return;
     const onDocDown = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (
-        !lineGroupRef.current?.contains(target) &&
-        !lineMenuRef.current?.contains(target)
-      ) {
-        setLineMenuOpen(false);
+      const groupEl = groupRowRefs.current[openGroup];
+      if (!groupEl?.contains(target) && !popoverRef.current?.contains(target)) {
+        setOpenGroup(null);
       }
     };
     window.addEventListener('mousedown', onDocDown);
     return () => window.removeEventListener('mousedown', onDocDown);
-  }, [lineMenuOpen]);
+  }, [openGroup]);
 
-  const toggleLineMenu = () => {
-    if (lineMenuOpen) {
-      setLineMenuOpen(false);
+  const toggleGroupMenu = (groupId: DrawingToolGroupId) => {
+    if (openGroup === groupId) {
+      setOpenGroup(null);
       return;
     }
-    const rect = lineGroupRef.current?.getBoundingClientRect();
+    const rect = groupRowRefs.current[groupId]?.getBoundingClientRect();
     if (rect) {
-      setLineMenuPos({
-        top: Math.round(Math.min(rect.top, Math.max(8, window.innerHeight - 260))),
+      setMenuPos({
+        top: Math.round(Math.max(8, Math.min(rect.top, window.innerHeight - 360))),
         left: Math.round(rect.right + 4),
       });
     }
-    setLineMenuOpen(true);
+    setOpenGroup(groupId);
   };
 
   const cycleMagnet = () => {
@@ -117,6 +111,10 @@ export function LeftDrawingBar() {
         ? t(locale, 'tool.magnetWeak')
         : t(locale, 'tool.magnetOff');
 
+  const activeGroupDef = openGroup
+    ? DRAWING_TOOL_GROUPS.find((g) => g.id === openGroup) ?? null
+    : null;
+
   return (
     <aside
       className={`${
@@ -127,27 +125,18 @@ export function LeftDrawingBar() {
         borderRight: '1px solid var(--tv-border)',
       }}
     >
-      {/* Top Expand / Collapse Header */}
+      {/* Top Expand / Collapse Toggle */}
       <div
         className={`w-full flex items-center pb-1.5 mb-1 shrink-0 ${
-          leftBarExpanded ? 'justify-between px-1.5' : 'justify-center'
+          leftBarExpanded ? 'justify-end px-1' : 'justify-center'
         }`}
         style={{ borderBottom: '1px solid var(--tv-border)' }}
       >
-        {leftBarExpanded && (
-          <span
-            className="text-[12px] font-semibold truncate"
-            style={{ color: 'var(--tv-text-sec)' }}
-          >
-            {t(locale, 'tool.panelTitle')}
-          </span>
-        )}
         <button
           type="button"
           onClick={toggleLeftBarExpanded}
-          title={t(locale, leftBarExpanded ? 'tool.collapseBar' : 'tool.expandBar')}
           aria-label={t(locale, leftBarExpanded ? 'tool.collapseBar' : 'tool.expandBar')}
-          className={`tv-icon-btn ${leftBarExpanded ? '!w-8 !h-8' : '!w-[44px] !h-[36px]'}`}
+          className="tv-icon-btn !w-[44px] !h-[36px]"
         >
           {leftBarExpanded ? (
             <IconPanelLeftClose size={19} />
@@ -166,6 +155,7 @@ export function LeftDrawingBar() {
           onClick={() => {
             setActiveTool(null);
             setZoomBoxMode(false);
+            setOpenGroup(null);
           }}
           className={`${
             leftBarExpanded ? expandedItemClass : 'tv-icon-btn shrink-0'
@@ -175,172 +165,60 @@ export function LeftDrawingBar() {
           {leftBarExpanded && <span className="truncate">{t(locale, 'tool.crosshair')}</span>}
         </button>
 
-        {/* Trendline Group */}
-        <div ref={lineGroupRef} className="relative flex items-center w-full justify-center">
-          <button
-            type="button"
-            title={`${t(locale, `tool.${selectedLineTool}`)} · ${t(locale, 'tool.lineGroup')}`}
-            onClick={() => setActiveTool(selectedLineTool)}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              toggleLineMenu();
-            }}
-            className={`${
-              leftBarExpanded ? `${expandedItemClass} pr-7` : 'tv-icon-btn shrink-0'
-            } ${isLineActive ? 'is-active' : ''}`}
-          >
-            <IconTrendline size={21} />
-            {leftBarExpanded && (
-              <span className="truncate">{t(locale, `tool.${selectedLineTool}`)}</span>
-            )}
-          </button>
-          <button
-            type="button"
-            title={t(locale, 'tool.moreLines')}
-            onClick={toggleLineMenu}
-            className={
-              leftBarExpanded
-                ? 'absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded border-0 bg-transparent cursor-pointer text-[12px] hover:bg-[var(--tv-hover)]'
-                : 'absolute right-0 bottom-0.5 w-3.5 h-3.5 flex items-center justify-center border-0 bg-transparent cursor-pointer text-[10px]'
-            }
-            style={{ color: 'var(--tv-text-sec)' }}
-          >
-            ▸
-          </button>
+        {/* 6 TradingView Categorized Drawing Tool Groups */}
+        {DRAWING_TOOL_GROUPS.map((group) => {
+          const currentTool = selectedByGroup[group.id] ?? group.defaultTool;
+          const isGroupActive =
+            activeTool !== null && group.tools.includes(activeTool);
 
-          {lineMenuOpen && (
+          return (
             <div
-              ref={lineMenuRef}
-              className="tv-popover tv-animate-popover fixed p-1.5 w-52 z-50 flex flex-col gap-0.5"
-              style={{ top: lineMenuPos.top, left: lineMenuPos.left }}
-              onMouseLeave={() => setLineMenuOpen(false)}
+              key={group.id}
+              ref={(el) => {
+                groupRowRefs.current[group.id] = el;
+              }}
+              className="relative flex items-center w-full justify-center shrink-0"
             >
-              {LINE_TOOLS.map((tool) => {
-                const starred = favoriteTools.includes(tool);
-                return (
-                  <div
-                    key={tool}
-                    className="flex items-center justify-between gap-1 rounded hover:bg-[var(--tv-hover)] pr-1.5"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedLineTool(tool);
-                        setActiveTool(tool);
-                        setLineMenuOpen(false);
-                      }}
-                      className={`tv-btn justify-start px-3 flex-1 text-[13px] ${
-                        activeTool === tool ? 'is-active' : ''
-                      }`}
-                    >
-                      {t(locale, `tool.${tool}`)}
-                    </button>
-                    <button
-                      type="button"
-                      title={t(locale, starred ? 'tool.unpinFav' : 'tool.pinFav')}
-                      onClick={() => toggleFavoriteTool(tool)}
-                      className="p-1.5 border-0 bg-transparent cursor-pointer"
-                      style={{
-                        color: starred ? '#FF9800' : 'var(--tv-text-sec)',
-                      }}
-                    >
-                      <IconStar size={14} filled={starred} />
-                    </button>
-                  </div>
-                );
-              })}
+              <button
+                type="button"
+                title={`${t(locale, group.titleKey)} · ${t(locale, `tool.${currentTool}`)}`}
+                onClick={() => {
+                  setActiveTool(currentTool);
+                  setOpenGroup(null);
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  toggleGroupMenu(group.id);
+                }}
+                className={`${
+                  leftBarExpanded ? `${expandedItemClass} pr-7` : 'tv-icon-btn shrink-0'
+                } ${isGroupActive ? 'is-active' : ''}`}
+              >
+                {renderDrawingToolIcon(currentTool, 21)}
+                {leftBarExpanded && (
+                  <span className="truncate">{t(locale, `tool.${currentTool}`)}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                title={t(locale, group.titleKey)}
+                aria-label={t(locale, group.titleKey)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleGroupMenu(group.id);
+                }}
+                className={
+                  leftBarExpanded
+                    ? 'absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded border-0 bg-transparent cursor-pointer text-[12px] hover:bg-[var(--tv-hover)]'
+                    : 'absolute right-0 bottom-0.5 w-3.5 h-3.5 flex items-center justify-center border-0 bg-transparent cursor-pointer text-[10px]'
+                }
+                style={{ color: 'var(--tv-text-sec)' }}
+              >
+                ▸
+              </button>
             </div>
-          )}
-        </div>
-
-        {/* Fib Retracement */}
-        <button
-          type="button"
-          title={t(locale, 'tool.fib_retracement')}
-          onClick={() => setActiveTool('fib_retracement')}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            toggleFavoriteTool('fib_retracement');
-          }}
-          className={`${
-            leftBarExpanded ? expandedItemClass : 'tv-icon-btn shrink-0'
-          } ${activeTool === 'fib_retracement' ? 'is-active' : ''}`}
-        >
-          <IconFib size={21} />
-          {leftBarExpanded && (
-            <span className="truncate">{t(locale, 'tool.fib_retracement')}</span>
-          )}
-        </button>
-
-        {/* Rectangle */}
-        <button
-          type="button"
-          title={t(locale, 'tool.rect')}
-          onClick={() => setActiveTool('rect')}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            toggleFavoriteTool('rect');
-          }}
-          className={`${
-            leftBarExpanded ? expandedItemClass : 'tv-icon-btn shrink-0'
-          } ${activeTool === 'rect' ? 'is-active' : ''}`}
-        >
-          <IconRect size={21} />
-          {leftBarExpanded && <span className="truncate">{t(locale, 'tool.rect')}</span>}
-        </button>
-
-        {/* Price Range */}
-        <button
-          type="button"
-          title={t(locale, 'tool.price_range')}
-          onClick={() => setActiveTool('price_range')}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            toggleFavoriteTool('price_range');
-          }}
-          className={`${
-            leftBarExpanded ? expandedItemClass : 'tv-icon-btn shrink-0'
-          } ${activeTool === 'price_range' ? 'is-active' : ''}`}
-        >
-          <IconMeasure size={21} />
-          {leftBarExpanded && (
-            <span className="truncate">{t(locale, 'tool.price_range')}</span>
-          )}
-        </button>
-
-        {/* Arrow */}
-        <button
-          type="button"
-          title={t(locale, 'tool.arrow')}
-          onClick={() => setActiveTool('arrow')}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            toggleFavoriteTool('arrow');
-          }}
-          className={`${
-            leftBarExpanded ? expandedItemClass : 'tv-icon-btn shrink-0'
-          } ${activeTool === 'arrow' ? 'is-active' : ''}`}
-        >
-          <IconArrowTool size={21} />
-          {leftBarExpanded && <span className="truncate">{t(locale, 'tool.arrow')}</span>}
-        </button>
-
-        {/* Text Annotation */}
-        <button
-          type="button"
-          title={t(locale, 'tool.text')}
-          onClick={() => setActiveTool('text')}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            toggleFavoriteTool('text');
-          }}
-          className={`${
-            leftBarExpanded ? expandedItemClass : 'tv-icon-btn shrink-0'
-          } ${activeTool === 'text' ? 'is-active' : ''}`}
-        >
-          <IconText size={21} />
-          {leftBarExpanded && <span className="truncate">{t(locale, 'tool.text')}</span>}
-        </button>
+          );
+        })}
 
         <div
           className={`${leftBarExpanded ? 'w-full' : 'w-7'} h-[1px] my-1 shrink-0`}
@@ -430,6 +308,64 @@ export function LeftDrawingBar() {
         </button>
       </div>
 
+      {/* Category Flyout Popover */}
+      {activeGroupDef && (
+        <div
+          ref={popoverRef}
+          className="tv-popover tv-animate-popover fixed p-1.5 w-60 max-h-[72vh] overflow-y-auto z-50 flex flex-col gap-0.5"
+          style={{ top: menuPos.top, left: menuPos.left }}
+          onMouseLeave={() => setOpenGroup(null)}
+        >
+          <div
+            className="px-2.5 py-1.5 text-[11.5px] font-semibold uppercase tracking-wide"
+            style={{
+              color: 'var(--tv-text-sec)',
+              borderBottom: '1px solid var(--tv-border)',
+            }}
+          >
+            {t(locale, activeGroupDef.titleKey)}
+          </div>
+          {activeGroupDef.tools.map((tool) => {
+            const starred = favoriteTools.includes(tool);
+            return (
+              <div
+                key={tool}
+                className="flex items-center justify-between gap-1 rounded hover:bg-[var(--tv-hover)] pr-1"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedByGroup((prev) => ({
+                      ...prev,
+                      [activeGroupDef.id]: tool,
+                    }));
+                    setActiveTool(tool);
+                    setOpenGroup(null);
+                  }}
+                  className={`tv-btn justify-start gap-2.5 px-2.5 flex-1 text-[13px] ${
+                    activeTool === tool ? 'is-active' : ''
+                  }`}
+                >
+                  {renderDrawingToolIcon(tool, 18)}
+                  <span className="truncate">{t(locale, `tool.${tool}`)}</span>
+                </button>
+                <button
+                  type="button"
+                  title={t(locale, starred ? 'tool.unpinFav' : 'tool.pinFav')}
+                  onClick={() => toggleFavoriteTool(tool)}
+                  className="p-1.5 border-0 bg-transparent cursor-pointer shrink-0"
+                  style={{
+                    color: starred ? '#FF9800' : 'var(--tv-text-sec)',
+                  }}
+                >
+                  <IconStar size={14} filled={starred} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Pinned Bottom Favorites Floating Bar Toggle */}
       <div
         className="w-full pt-1.5 mt-1 shrink-0 flex justify-center"
@@ -437,18 +373,11 @@ export function LeftDrawingBar() {
       >
         <button
           type="button"
-          title={t(locale, showFavoritesBar ? 'tool.favBarHide' : 'tool.favBarShow')}
+          aria-label={t(locale, showFavoritesBar ? 'tool.favBarHide' : 'tool.favBarShow')}
           onClick={() => setShowFavoritesBar(!showFavoritesBar)}
-          className={`${
-            leftBarExpanded ? expandedItemClass : 'tv-icon-btn shrink-0'
-          } ${showFavoritesBar ? 'is-active' : ''}`}
+          className={`tv-icon-btn shrink-0 ${showFavoritesBar ? 'is-active' : ''}`}
         >
           <IconStar size={19} filled={showFavoritesBar} />
-          {leftBarExpanded && (
-            <span className="truncate">
-              {t(locale, showFavoritesBar ? 'tool.favBarHide' : 'tool.favBarShow')}
-            </span>
-          )}
         </button>
       </div>
     </aside>

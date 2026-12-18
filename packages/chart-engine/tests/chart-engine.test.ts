@@ -925,6 +925,168 @@ describe('ChartEngine M4-M6 features', () => {
     expect(engine.getDrawings()).toHaveLength(2);
     expect(engine.cloneDrawing('missing')).toBeNull();
 
+    // Screen bounds return null while hidden, reflect position when visible, and reset on deselect
+    let emittedBounds: ReturnType<ChartEngine['getDrawingScreenBounds']> = null;
+    engine.setCallbacks({
+      onSelectedDrawingBoundsChange: (b) => {
+        emittedBounds = b;
+      },
+    });
+    engine.selectDrawing('drw_1');
+    expect(engine.getDrawingScreenBounds('drw_1')).toBeNull();
+    engine.toggleDrawingVisible('drw_1');
+    engine.selectDrawing('drw_1');
+    const bounds = engine.getDrawingScreenBounds('drw_1');
+    expect(bounds).not.toBeNull();
+    expect(bounds!.id).toBe('drw_1');
+    expect(bounds!.paneId).toBe('main');
+    expect(bounds!.plotWidth).toBeGreaterThan(0);
+    expect(bounds!.right).toBeGreaterThanOrEqual(bounds!.left);
+    expect(emittedBounds).not.toBeNull();
+
+    engine.selectDrawing(null);
+    expect(engine.getDrawingScreenBounds()).toBeNull();
+    expect(emittedBounds).toBeNull();
+
+    engine.destroy();
+  });
+
+  it('allows crosshair vertical line and time to follow cursor past bar bounds', () => {
+    const container = createMockContainer(900, 520);
+    const engine = new ChartEngine(container, { interval: '15m' });
+    const bars = makeBars(30, 1700000000, 900);
+    engine.setBars(bars);
+
+    const plotW = engine.getPanes()[0].plotWidth;
+    const latestX = engine.timeScale.indexToX(bars.length - 1, plotW);
+    const earliestX = engine.timeScale.indexToX(0, plotW);
+
+    let lastCrosshairTime: number | null = null;
+    engine.setCallbacks({
+      onCrosshairMove: (ev) => {
+        lastCrosshairTime = ev.time;
+      },
+    });
+
+    // Cursor to the right of the latest bar (in right-offset space)
+    const rightCursorX = Math.min(plotW - 4, latestX + 24);
+    if (rightCursorX > latestX + 4) {
+      engine.setCrosshair(rightCursorX, 120, 'main');
+      expect((engine as unknown as { crosshairX: number | null }).crosshairX).toBeCloseTo(
+        rightCursorX,
+        3,
+      );
+      expect(lastCrosshairTime).toBeGreaterThan(bars[bars.length - 1].time);
+    }
+
+    // Cursor to the left of the earliest bar
+    engine.fitContent();
+    const fittedPlotW = engine.getPanes()[0].plotWidth;
+    const fittedFirstX = engine.timeScale.indexToX(0, fittedPlotW);
+    const leftCursorX = Math.max(2, fittedFirstX - 18);
+    if (leftCursorX < fittedFirstX - 4) {
+      engine.setCrosshair(leftCursorX, 120, 'main');
+      expect((engine as unknown as { crosshairX: number | null }).crosshairX).toBeCloseTo(
+        leftCursorX,
+        3,
+      );
+      expect(lastCrosshairTime).toBeLessThan(bars[0].time);
+    }
+
+    engine.destroy();
+  });
+
+  it('hit-tests and bounds-tracks new TradingView drawing tools', () => {
+    const container = createMockContainer(900, 520);
+    const engine = new ChartEngine(container, { interval: '15m' });
+    const bars = makeBars(40, 1700000000, 900);
+    engine.setBars(bars);
+
+    const longPos: DrawingObject = {
+      id: 'drw_long',
+      type: 'long_position',
+      paneId: 'main',
+      points: [
+        { time: bars[10].time, price: bars[10].close },
+        { time: bars[18].time, price: bars[10].close * 1.05 },
+        { time: bars[10].time, price: bars[10].close * 0.95 },
+      ],
+      style: { color: '#089981', lineWidth: 1.5, lineStyle: 'solid' },
+      visible: true,
+      locked: false,
+      zIndex: 1,
+      createdAt: 1000,
+    };
+    const harmonic: DrawingObject = {
+      id: 'drw_xabcd',
+      type: 'xabcd_pattern',
+      paneId: 'main',
+      points: [
+        { time: bars[2].time, price: bars[2].low },
+        { time: bars[5].time, price: bars[5].high },
+        { time: bars[8].time, price: bars[8].low },
+        { time: bars[12].time, price: bars[12].high },
+        { time: bars[15].time, price: bars[15].low },
+      ],
+      style: { color: '#2962FF', lineWidth: 2, lineStyle: 'solid' },
+      visible: true,
+      locked: false,
+      zIndex: 2,
+      createdAt: 1001,
+    };
+    engine.setDrawings([longPos, harmonic]);
+    engine.selectDrawing('drw_long');
+    const longBounds = engine.getDrawingScreenBounds('drw_long');
+    expect(longBounds).not.toBeNull();
+    expect(longBounds!.bottom).toBeGreaterThan(longBounds!.top);
+
+    engine.selectDrawing('drw_xabcd');
+    const harmBounds = engine.getDrawingScreenBounds('drw_xabcd');
+    expect(harmBounds).not.toBeNull();
+    expect(harmBounds!.right).toBeGreaterThan(harmBounds!.left);
+
+    engine.destroy();
+  });
+
+  it('supports moving panes up/down and maximizing a single pane', () => {
+    const container = createMockContainer(900, 560);
+    const engine = new ChartEngine(container, { interval: '15m' });
+    engine.setBars(makeBars(30, 1700000000, 900));
+    engine.setIndicators([
+      {
+        id: 'ind_vol',
+        type: 'VOL',
+        name: 'Volume',
+        pane: 'sub',
+        paneId: 'sub_vol',
+        visible: true,
+        params: {},
+      },
+    ]);
+
+    const initialRects = engine.getPaneRects();
+    expect(initialRects.length).toBe(2);
+    expect(initialRects[0].id).toBe('main');
+    expect(initialRects[1].id).toBe('sub_vol');
+
+    // Move sub pane above main pane
+    expect(engine.movePane('sub_vol', 'up')).toBe(true);
+    const swappedRects = engine.getPaneRects();
+    expect(swappedRects[0].id).toBe('sub_vol');
+    expect(swappedRects[1].id).toBe('main');
+    expect(swappedRects[1].isMain).toBe(true);
+
+    // Solo / maximize sub pane
+    expect(engine.toggleMaximizePane('sub_vol')).toBe(true);
+    const soloRects = engine.getPaneRects();
+    expect(soloRects).toHaveLength(1);
+    expect(soloRects[0].id).toBe('sub_vol');
+    expect(soloRects[0].maximized).toBe(true);
+
+    // Restore multi-pane layout
+    expect(engine.toggleMaximizePane('sub_vol')).toBe(false);
+    expect(engine.getPaneRects()).toHaveLength(2);
+
     engine.destroy();
   });
 

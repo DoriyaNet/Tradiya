@@ -24,7 +24,7 @@ export interface TradingOverlayVisibility {
   showAlerts?: boolean;
 }
 
-const PILL_FONT = '600 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+const DEFAULT_MONO_FONT = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
 
 export class TradingOverlay {
   private hitRegions: TradingHitRegion[] = [];
@@ -62,10 +62,13 @@ export class TradingOverlay {
     alerts: readonly AlertRule[],
     activeSymbol: string,
     visibility: TradingOverlayVisibility = {},
+    monoFontFamily?: string,
   ): void {
     this.hitRegions = [];
     const { width, height } = backend;
     if (width <= 0 || height <= 0) return;
+
+    const pillFont = `600 12.5px ${monoFontFamily || DEFAULT_MONO_FONT}`;
 
     // 1. Alerts
     if (visibility.showAlerts !== false) {
@@ -75,22 +78,22 @@ export class TradingOverlay {
       if (activeSymbol && alert.symbol !== activeSymbol) continue;
 
       const y = priceScale.priceToY(alert.targetValue, height);
-      if (y < -12 || y > height + 12) continue;
+      if (y < -14 || y > height + 14) continue;
 
       const color = '#F59E0B';
       backend.save();
-      backend.setLineDash([4, 4]);
-      backend.drawLine(0, y, width, y, color, 1);
+      backend.setLineDash([5, 4]);
+      backend.drawLine(0, y, width, y, color, 1.25);
       backend.restore();
 
       const label = `🔔 ${priceScale.formatPrice(alert.targetValue, minMove)}`;
-      const w = backend.measureText(label, PILL_FONT) + 14;
-      const h = 18;
+      const w = backend.measureText(label, pillFont) + 18;
+      const h = 24;
       const x = 10;
       backend.fillRect(x, y - h * 0.5, w, h, color);
       backend.drawText(label, x + w * 0.5, y, {
         color: '#111827',
-        font: PILL_FONT,
+        font: pillFont,
         align: 'center',
         baseline: 'middle',
       });
@@ -104,7 +107,7 @@ export class TradingOverlay {
       if (activeSymbol && pos.symbol !== activeSymbol) continue;
 
       const y = priceScale.priceToY(pos.entryPrice, height);
-      if (y >= -14 && y <= height + 14) {
+      if (y >= -16 || y <= height + 16) {
         const isLong = pos.side === 'long';
         const sideColor = isLong ? theme.upColor : theme.downColor;
         const pnlPositive = pos.unrealizedPnl >= 0;
@@ -116,11 +119,11 @@ export class TradingOverlay {
         const sideTag = `${pos.side.toUpperCase()} ${pos.quantity}`;
         const pnlTag = `${sign}${pos.unrealizedPnl.toFixed(2)} (${sign}${pos.unrealizedPnlPercent.toFixed(2)}%)`;
 
-        const pillH = 20;
+        const pillH = 26;
         const pillY = y - pillH * 0.5;
-        const closeW = 20;
-        const pnlW = backend.measureText(pnlTag, PILL_FONT) + 14;
-        const sideW = backend.measureText(sideTag, PILL_FONT) + 12;
+        const closeW = 24;
+        const pnlW = backend.measureText(pnlTag, pillFont) + 18;
+        const sideW = backend.measureText(sideTag, pillFont) + 16;
 
         const rightEdge = width - 12;
         const closeX = rightEdge - closeW;
@@ -130,7 +133,7 @@ export class TradingOverlay {
         backend.fillRect(sideX, pillY, sideW, pillH, sideColor);
         backend.drawText(sideTag, sideX + sideW * 0.5, y, {
           color: '#FFFFFF',
-          font: PILL_FONT,
+          font: pillFont,
           align: 'center',
           baseline: 'middle',
         });
@@ -138,7 +141,7 @@ export class TradingOverlay {
         backend.fillRect(pnlX, pillY, pnlW, pillH, pnlColor);
         backend.drawText(pnlTag, pnlX + pnlW * 0.5, y, {
           color: '#FFFFFF',
-          font: PILL_FONT,
+          font: pillFont,
           align: 'center',
           baseline: 'middle',
         });
@@ -147,7 +150,7 @@ export class TradingOverlay {
         backend.drawRect(closeX, pillY, closeW, pillH, sideColor, 1);
         backend.drawText('×', closeX + closeW * 0.5, y, {
           color: theme.textPrimary,
-          font: PILL_FONT,
+          font: pillFont,
           align: 'center',
           baseline: 'middle',
         });
@@ -176,6 +179,8 @@ export class TradingOverlay {
           'TP',
           pos.takeProfit,
           theme.upColor,
+          false,
+          pillFont,
         );
       }
       if (pos.stopLoss !== undefined) {
@@ -189,6 +194,8 @@ export class TradingOverlay {
           'SL',
           pos.stopLoss,
           theme.downColor,
+          false,
+          pillFont,
         );
       }
     }
@@ -217,6 +224,7 @@ export class TradingOverlay {
           orderPrice,
           color,
           true,
+          pillFont,
         );
       }
 
@@ -231,6 +239,8 @@ export class TradingOverlay {
           `TP @ ${priceScale.formatPrice(order.takeProfit, minMove)}`,
           order.takeProfit,
           theme.upColor,
+          false,
+          pillFont,
         );
       }
       if (order.stopLoss !== undefined) {
@@ -244,6 +254,8 @@ export class TradingOverlay {
           `SL @ ${priceScale.formatPrice(order.stopLoss, minMove)}`,
           order.stopLoss,
           theme.downColor,
+          false,
+          pillFont,
         );
       }
     }
@@ -261,10 +273,11 @@ export class TradingOverlay {
     price: number,
     color: string,
     cancellable: boolean = false,
+    pillFont: string = `600 12.5px ${DEFAULT_MONO_FONT}`,
   ): void {
     const { width, height } = backend;
     const y = priceScale.priceToY(price, height);
-    if (y < -14 || y > height + 14) return;
+    if (y < -16 || y > height + 16) return;
 
     backend.save();
     backend.setLineDash([5, 4]);
@@ -275,16 +288,16 @@ export class TradingOverlay {
       labelText === 'TP' || labelText === 'SL'
         ? `${labelText} ${priceScale.formatPrice(price, minMove)}`
         : labelText;
-    const pillH = 19;
+    const pillH = 24;
     const pillY = y - pillH * 0.5;
-    const textW = backend.measureText(formatted, PILL_FONT) + 14;
-    const cancelW = cancellable ? 18 : 0;
+    const textW = backend.measureText(formatted, pillFont) + 18;
+    const cancelW = cancellable ? 24 : 0;
     const pillX = width - textW - cancelW - 12;
 
     backend.fillRect(pillX, pillY, textW, pillH, color);
     backend.drawText(formatted, pillX + textW * 0.5, y, {
       color: '#FFFFFF',
-      font: PILL_FONT,
+      font: pillFont,
       align: 'center',
       baseline: 'middle',
     });
@@ -295,7 +308,7 @@ export class TradingOverlay {
       backend.drawRect(cancelX, pillY, cancelW, pillH, color, 1);
       backend.drawText('×', cancelX + cancelW * 0.5, y, {
         color: theme.textPrimary,
-        font: PILL_FONT,
+        font: pillFont,
         align: 'center',
         baseline: 'middle',
       });

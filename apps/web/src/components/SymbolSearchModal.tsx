@@ -29,7 +29,7 @@ export function SymbolSearchModal() {
 
   const [query, setQuery] = useState('');
   const [symbols, setSymbols] = useState<SymbolInfo[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [fetching, setFetching] = useState(false);
 
   const wasOpenRef = useRef(false);
 
@@ -37,7 +37,7 @@ export function SymbolSearchModal() {
     if (!open) {
       wasOpenRef.current = false;
       setQuery('');
-      setLoading(false);
+      setFetching(false);
       return;
     }
 
@@ -46,7 +46,7 @@ export function SymbolSearchModal() {
     const searchQuery = isInitialOpen ? '' : query;
 
     let cancelled = false;
-    setLoading(true);
+    setFetching(true);
 
     const fetchSymbols = () => {
       hybridDatafeed
@@ -59,7 +59,7 @@ export function SymbolSearchModal() {
         .catch(() => {})
         .finally(() => {
           if (!cancelled) {
-            setLoading(false);
+            setFetching(false);
           }
         });
     };
@@ -141,7 +141,7 @@ export function SymbolSearchModal() {
                 }
               }
             }}
-            placeholder={t(locale, 'search.placeholder')}
+            aria-label={t(locale, 'topbar.symbolSearch')}
             className="flex-1 bg-transparent border-0 outline-none text-[15px]"
             style={{ color: 'var(--tv-text)' }}
           />
@@ -156,29 +156,8 @@ export function SymbolSearchModal() {
           </button>
         </div>
 
-        {loading && (
-          <div
-            className="px-4 py-2 flex items-center gap-2 text-[12px]"
-            style={{
-              backgroundColor: 'var(--tv-bg)',
-              borderBottom: '1px solid var(--tv-border)',
-              color: 'var(--tv-text-sec)',
-            }}
-          >
-            <span
-              className="w-2 h-2 rounded-full animate-pulse shrink-0"
-              style={{ backgroundColor: 'var(--tv-accent)' }}
-            />
-            <span>
-              {locale === 'zh-CN'
-                ? `正在加载 ${sourceLabel} 交易对...`
-                : `Loading ${sourceLabel} symbols...`}
-            </span>
-          </div>
-        )}
-
         <div className="flex-1 min-h-0 overflow-y-auto">
-          {filtered.length === 0 && !showQuickRow && !loading ? (
+          {filtered.length === 0 && !showQuickRow && !fetching ? (
             <div
               className="px-4 py-8 text-center text-[13px]"
               style={{ color: 'var(--tv-text-sec)' }}
