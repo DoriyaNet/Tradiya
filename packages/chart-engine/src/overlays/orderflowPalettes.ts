@@ -44,13 +44,14 @@ export const ORDERBOOK_ASK_PALETTE: readonly string[] = buildPaletteLut([
   [1.0, 253, 164, 175, 0.94],
 ]);
 
-/** 5-stage RGBA LUT: deep purple -> cyan/blue -> teal -> gold -> bright white. */
+/** Figure 2 magma-style 256-entry RGBA LUT: transparent dark base -> deep purple -> magenta -> rose coral -> warm peach -> cream yellow. */
 export const LIQUIDATION_HEATMAP_PALETTE: readonly string[] = buildPaletteLut([
-  [0.0, 59, 7, 100, 0.1],
-  [0.25, 14, 165, 233, 0.38],
-  [0.5, 20, 184, 166, 0.6],
-  [0.75, 250, 204, 21, 0.82],
-  [1.0, 255, 255, 255, 0.96],
+  [0.0, 14, 6, 30, 0.0],
+  [0.15, 34, 14, 66, 0.3],
+  [0.38, 96, 30, 110, 0.54],
+  [0.62, 198, 76, 108, 0.74],
+  [0.84, 242, 148, 118, 0.88],
+  [1.0, 255, 243, 184, 0.96],
 ]);
 
 /**

@@ -69,19 +69,32 @@ export function OrderflowPanel() {
 
   const sortedExchanges = useMemo(
     () =>
-      [...(activeOrderbookDepth?.byExchange ?? [])].sort(
-        (a, b) => b.sharePct - a.sharePct,
-      ),
+      [
+        ...(Array.isArray(activeOrderbookDepth?.byExchange)
+          ? activeOrderbookDepth.byExchange
+          : []),
+      ].sort((a, b) => b.sharePct - a.sharePct),
     [activeOrderbookDepth?.byExchange],
   );
 
   const sortedWalls = useMemo(
     () =>
-      [...(activeOrderbookDepth?.walls ?? [])]
+      [
+        ...(Array.isArray(activeOrderbookDepth?.walls)
+          ? activeOrderbookDepth.walls
+          : []),
+      ]
         .filter((w) => w.usd >= overlay.minUsdThreshold)
         .sort((a, b) => b.usd - a.usd),
     [activeOrderbookDepth?.walls, overlay.minUsdThreshold],
   );
+
+  const safeBands = Array.isArray(activeOrderbookDepth?.bands)
+    ? activeOrderbookDepth.bands
+    : [];
+  const safeLiqEvents = Array.isArray(activeLiquidationEvents)
+    ? activeLiquidationEvents
+    : [];
 
   if (orderflowConnection.mode === 'off') {
     const handleEnableMock = () => {
@@ -228,13 +241,13 @@ export function OrderflowPanel() {
           >
             {t(locale, 'orderflow.depthBands')}
           </div>
-          {!activeOrderbookDepth || activeOrderbookDepth.bands.length === 0 ? (
+          {safeBands.length === 0 ? (
             <div className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
               —
             </div>
           ) : (
             <div className="flex flex-col gap-2">
-              {activeOrderbookDepth.bands.map((band) => {
+              {safeBands.map((band) => {
                 const total = band.bidUsd + band.askUsd;
                 const bidPct = total > 0 ? (band.bidUsd / total) * 100 : 50;
                 const askPct = Math.max(0, 100 - bidPct);
@@ -455,7 +468,7 @@ export function OrderflowPanel() {
           >
             {t(locale, 'orderflow.liqStream')}
           </div>
-          {activeLiquidationEvents.length === 0 ? (
+          {safeLiqEvents.length === 0 ? (
             <div
               className="rounded p-3 text-[12px] text-center"
               style={{
@@ -475,7 +488,7 @@ export function OrderflowPanel() {
                 borderColor: 'var(--tv-border)',
               }}
             >
-              {activeLiquidationEvents.map((ev) => {
+              {safeLiqEvents.map((ev) => {
                 const isLong = ev.side === 'long';
                 const sideColor = isLong ? 'var(--tv-down)' : 'var(--tv-up)';
                 return (

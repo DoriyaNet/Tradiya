@@ -40,7 +40,15 @@ export class LiquidationHeatmapOverlay {
     settings: OrderflowOverlaySettings,
   ): void {
     const { width, height } = backend;
-    if (!matrix || matrix.columns.length === 0 || width <= 0 || height <= 0) return;
+    if (
+      !matrix ||
+      !Array.isArray(matrix.columns) ||
+      matrix.columns.length === 0 ||
+      width <= 0 ||
+      height <= 0
+    ) {
+      return;
+    }
 
     const bounds = getVisibleBinBounds(
       matrix.priceMin,
@@ -69,7 +77,8 @@ export class LiquidationHeatmapOverlay {
     }
 
     const minUsd = Math.max(0, settings.minUsdThreshold);
-    const invLogDenom = 1 / Math.log1p(Math.max(1, matrix.p95Usd));
+    const scaleMax = Math.max(1, matrix.p95Usd || 0, (matrix.maxUsd || 0) * 0.75);
+    const noiseFloor = minUsd > 0 ? minUsd : scaleMax * 0.035;
     const colStepSec = heatmapIntervalToSeconds(matrix.interval);
     const columns = matrix.columns;
 
@@ -77,16 +86,21 @@ export class LiquidationHeatmapOverlay {
 
     for (let c = 0; c < columns.length; c++) {
       const col = columns[c];
+      if (!col) continue;
       const x0 = timeToPlotX(col.time, store, timeScale, chartInterval, width);
       const x1 = timeToPlotX(col.time + colStepSec, store, timeScale, chartInterval, width);
       const rectX = x0 < x1 ? x0 : x1;
-      const rectW = Math.max(1, Math.abs(x1 - x0));
+      const rectW = Math.max(1, Math.abs(x1 - x0) + 0.5);
 
       if (rectX + rectW < 0 || rectX > width) continue;
 
       let touchedCount = 0;
-      touchedCount = this.accumulateCells(col.longCells, minVisBin, maxVisBin, touchedCount);
-      touchedCount = this.accumulateCells(col.shortCells, minVisBin, maxVisBin, touchedCount);
+      if (Array.isArray(col.longCells)) {
+        touchedCount = this.accumulateCells(col.longCells, minVisBin, maxVisBin, touchedCount);
+      }
+      if (Array.isArray(col.shortCells)) {
+        touchedCount = this.accumulateCells(col.shortCells, minVisBin, maxVisBin, touchedCount);
+      }
 
       const binY = this.binYEdges;
       for (let t = 0; t < touchedCount; t++) {
@@ -94,7 +108,7 @@ export class LiquidationHeatmapOverlay {
         const totalUsd = this.binTotals[binIdx];
         this.binTotals[binIdx] = 0;
 
-        if (totalUsd < minUsd || !(totalUsd > 0)) continue;
+        if (totalUsd < noiseFloor || !(totalUsd > 0)) continue;
 
         const yA = binY[binIdx];
         const yB = binY[binIdx + 1];
@@ -102,7 +116,7 @@ export class LiquidationHeatmapOverlay {
         const rectH = Math.max(1, Math.abs(yB - yA));
         if (rectY + rectH < 0 || rectY > height) continue;
 
-        let norm = Math.log1p(totalUsd) * invLogDenom;
+        let norm = Math.pow(Math.min(1, Math.max(0, totalUsd / scaleMax)), 0.62);
         if (norm < 0) norm = 0;
         else if (norm > 1) norm = 1;
         const colorIdx = Math.min(255, Math.max(0, Math.round(norm * 255)));
@@ -115,10 +129,13 @@ export class LiquidationHeatmapOverlay {
 
     const alpha = Math.max(0.1, Math.min(0.95, settings.heatmapOpacity));
     backend.save();
-    backend.clipRect(0, 0, width, height);
-    backend.setGlobalAlpha(alpha);
-    flushRectBatch(backend, this.batch, LIQUIDATION_HEATMAP_PALETTE);
-    backend.restore();
+    try {
+      backend.clipRect(0, 0, width, height);
+      backend.setGlobalAlpha(alpha);
+      flushRectBatch(backend, this.batch, LIQUIDATION_HEATMAP_PALETTE);
+    } finally {
+      backend.restore();
+    }
   }
 
   lookupAt(
@@ -126,7 +143,14 @@ export class LiquidationHeatmapOverlay {
     price: number,
     matrix: LiquidationHeatmapMatrix | null,
   ): { longLiqUsd?: number; shortLiqUsd?: number; priceBin?: number } | null {
-    if (!matrix || matrix.columns.length === 0 || !(matrix.priceStep > 0)) return null;
+    if (
+      !matrix ||
+      !Array.isArray(matrix.columns) ||
+      matrix.columns.length === 0 ||
+      !(matrix.priceStep > 0)
+    ) {
+      return null;
+    }
 
     const binIdx = Math.floor((price - matrix.priceMin) / matrix.priceStep + 1e-9);
     if (binIdx < 0 || binIdx >= matrix.binCount) return null;
@@ -135,8 +159,12 @@ export class LiquidationHeatmapOverlay {
     if (colIdx < 0) return null;
 
     const col = matrix.columns[colIdx];
-    const longLiqUsd = findCellUsd(col.longCells, binIdx);
-    const shortLiqUsd = findCellUsd(col.shortCells, binIdx);
+    const longLiqUsd = Array.isArray(col.longCells)
+      ? findCellUsd(col.longCells, binIdx)
+      : undefined;
+    const shortLiqUsd = Array.isArray(col.shortCells)
+      ? findCellUsd(col.shortCells, binIdx)
+      : undefined;
     if (longLiqUsd === undefined && shortLiqUsd === undefined) return null;
 
     return {

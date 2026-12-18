@@ -1054,7 +1054,7 @@ export class ChartEngine implements InteractionHost {
     if (this.destroyed) return;
     this.orderflowSettings = {
       ...settings,
-      exchanges: settings.exchanges.slice(),
+      exchanges: Array.isArray(settings.exchanges) ? settings.exchanges.slice() : [],
     };
     this.requestRender('full');
   }
@@ -1069,8 +1069,13 @@ export class ChartEngine implements InteractionHost {
     col: OrderbookHeatmapColumn,
     meta?: { priceMin: number; priceStep: number; binCount?: number },
   ): void {
-    if (this.destroyed) return;
-    const stats = ChartEngine.inspectColumnStats(col.bids, col.asks);
+    if (this.destroyed || !col) return;
+    const safeCol: OrderbookHeatmapColumn = {
+      time: col.time,
+      bids: Array.isArray(col.bids) ? col.bids : [],
+      asks: Array.isArray(col.asks) ? col.asks : [],
+    };
+    const stats = ChartEngine.inspectColumnStats(safeCol.bids, safeCol.asks);
     if (!this.orderbookHeatmap) {
       const priceMin = meta?.priceMin ?? 0;
       const priceStep = meta?.priceStep && meta.priceStep > 0 ? meta.priceStep : 1;
@@ -1080,18 +1085,18 @@ export class ChartEngine implements InteractionHost {
         marketType: this.orderflowSettings.marketType,
         exchanges: this.orderflowSettings.exchanges.slice(),
         interval: mapIntervalToHeatmapInterval(this.interval),
-        from: col.time,
-        to: col.time,
+        from: safeCol.time,
+        to: safeCol.time,
         priceMin,
         priceMax: priceMin + binCount * priceStep,
         priceStep,
         binCount,
         p95Usd: Math.max(1, stats.maxUsd * 0.85),
         maxUsd: Math.max(1, stats.maxUsd),
-        columns: [col],
+        columns: [safeCol],
       };
     } else {
-      this.upsertMatrixColumn(this.orderbookHeatmap, col, stats, meta);
+      this.upsertMatrixColumn(this.orderbookHeatmap, safeCol, stats, meta);
     }
     this.requestRender('full');
   }
@@ -1106,8 +1111,13 @@ export class ChartEngine implements InteractionHost {
     col: LiquidationHeatmapColumn,
     meta?: { priceMin: number; priceStep: number; binCount?: number },
   ): void {
-    if (this.destroyed) return;
-    const stats = ChartEngine.inspectColumnStats(col.longCells, col.shortCells);
+    if (this.destroyed || !col) return;
+    const safeCol: LiquidationHeatmapColumn = {
+      time: col.time,
+      longCells: Array.isArray(col.longCells) ? col.longCells : [],
+      shortCells: Array.isArray(col.shortCells) ? col.shortCells : [],
+    };
+    const stats = ChartEngine.inspectColumnStats(safeCol.longCells, safeCol.shortCells);
     if (!this.liquidationHeatmap) {
       const priceMin = meta?.priceMin ?? 0;
       const priceStep = meta?.priceStep && meta.priceStep > 0 ? meta.priceStep : 1;
@@ -1117,18 +1127,18 @@ export class ChartEngine implements InteractionHost {
         window: this.orderflowSettings.liquidationWindow,
         exchanges: this.orderflowSettings.exchanges.slice(),
         interval: mapIntervalToHeatmapInterval(this.interval),
-        from: col.time,
-        to: col.time,
+        from: safeCol.time,
+        to: safeCol.time,
         priceMin,
         priceMax: priceMin + binCount * priceStep,
         priceStep,
         binCount,
         p95Usd: Math.max(1, stats.maxUsd * 0.85),
         maxUsd: Math.max(1, stats.maxUsd),
-        columns: [col],
+        columns: [safeCol],
       };
     } else {
-      this.upsertMatrixColumn(this.liquidationHeatmap, col, stats, meta);
+      this.upsertMatrixColumn(this.liquidationHeatmap, safeCol, stats, meta);
     }
     this.requestRender('full');
   }
@@ -1147,7 +1157,7 @@ export class ChartEngine implements InteractionHost {
 
   setLiquidationEvents(events: LiquidationEvent[]): void {
     if (this.destroyed) return;
-    this.liquidationEvents = events.slice();
+    this.liquidationEvents = Array.isArray(events) ? events.slice() : [];
     this.requestRender('full');
   }
 
@@ -2307,26 +2317,34 @@ export class ChartEngine implements InteractionHost {
 
       if (pane.isMain) {
         if (this.orderflowSettings.showOrderbookHeatmap && this.orderbookHeatmap) {
-          this.orderbookHeatmapOverlay.render(
-            pane.mainBackend,
-            this.orderbookHeatmap,
-            this.store,
-            this.timeScale,
-            priceScale,
-            this.interval,
-            this.orderflowSettings,
-          );
+          try {
+            this.orderbookHeatmapOverlay.render(
+              pane.mainBackend,
+              this.orderbookHeatmap,
+              this.store,
+              this.timeScale,
+              priceScale,
+              this.interval,
+              this.orderflowSettings,
+            );
+          } catch {
+            // Isolate orderflow overlay failures from main candlestick rendering
+          }
         }
         if (this.orderflowSettings.showLiquidationHeatmap && this.liquidationHeatmap) {
-          this.liquidationHeatmapOverlay.render(
-            pane.mainBackend,
-            this.liquidationHeatmap,
-            this.store,
-            this.timeScale,
-            priceScale,
-            this.interval,
-            this.orderflowSettings,
-          );
+          try {
+            this.liquidationHeatmapOverlay.render(
+              pane.mainBackend,
+              this.liquidationHeatmap,
+              this.store,
+              this.timeScale,
+              priceScale,
+              this.interval,
+              this.orderflowSettings,
+            );
+          } catch {
+            // Isolate orderflow overlay failures from main candlestick rendering
+          }
         }
 
         this.seriesRenderer.render(
@@ -2350,39 +2368,52 @@ export class ChartEngine implements InteractionHost {
 
       if (pane.isMain) {
         if (this.orderflowSettings.showLiquidationMap && this.liquidationMap) {
-          this.liquidationProfileOverlay.render(
-            pane.mainBackend,
-            priceScale,
-            this.theme,
-            this.liquidationMap,
-            this.monoFontFamily,
-          );
+          try {
+            this.liquidationProfileOverlay.render(
+              pane.mainBackend,
+              priceScale,
+              this.theme,
+              this.liquidationMap,
+              this.monoFontFamily,
+            );
+          } catch {
+            // Isolate orderflow overlay failures
+          }
         }
         if (this.orderflowSettings.showOrderbookWalls && this.orderbookDepth) {
-          this.orderbookWallsOverlay.render(
-            pane.mainBackend,
-            priceScale,
-            this.theme,
-            this.orderbookDepth,
-            this.orderflowSettings.minUsdThreshold,
-            this.monoFontFamily,
-          );
+          try {
+            this.orderbookWallsOverlay.render(
+              pane.mainBackend,
+              priceScale,
+              this.theme,
+              this.orderbookDepth,
+              this.orderflowSettings.minUsdThreshold,
+              this.monoFontFamily,
+            );
+          } catch {
+            // Isolate orderflow overlay failures
+          }
         }
         if (
           this.orderflowSettings.showLiquidationEvents &&
+          Array.isArray(this.liquidationEvents) &&
           this.liquidationEvents.length > 0
         ) {
-          this.liquidationEventsOverlay.render(
-            pane.mainBackend,
-            this.store,
-            this.timeScale,
-            priceScale,
-            this.interval,
-            this.theme,
-            this.liquidationEvents,
-            this.orderflowSettings.minUsdThreshold,
-            this.monoFontFamily,
-          );
+          try {
+            this.liquidationEventsOverlay.render(
+              pane.mainBackend,
+              this.store,
+              this.timeScale,
+              priceScale,
+              this.interval,
+              this.theme,
+              this.liquidationEvents,
+              this.orderflowSettings.minUsdThreshold,
+              this.monoFontFamily,
+            );
+          } catch {
+            // Isolate orderflow overlay failures
+          }
         }
 
         this.tradingOverlay.render(

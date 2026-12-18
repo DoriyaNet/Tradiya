@@ -902,4 +902,53 @@ describe('Orderflow 5 Overlays & ChartEngine Integration', () => {
     expect(rec.batches[0].count + rec.batches[1].count).toBeGreaterThan(20_000);
     expect(avgFrameMs).toBeLessThan(16);
   });
+
+  it('ChartEngine isolates malformed orderflow payloads without breaking candlestick or indicator rendering', async () => {
+    const container = createMockContainer(900, 540);
+    const engine = new ChartEngine(container, {
+      interval: '15m',
+      theme: DARK_THEME,
+      rendererBackend: 'canvas2d',
+    });
+
+    const bars = makeBars(40, 1700000000, 900);
+    engine.setBars(bars);
+    engine.setIndicators([
+      {
+        id: 'ma_20',
+        name: 'MA',
+        type: 'MA',
+        pane: 'main',
+        visible: true,
+        params: { period: 20 },
+        colors: { ma: '#2962FF' },
+      },
+    ]);
+
+    engine.setOrderflowOverlaySettings({
+      ...DEFAULT_ORDERFLOW_OVERLAY,
+      showOrderbookHeatmap: true,
+      showLiquidationHeatmap: true,
+      showLiquidationMap: true,
+      showOrderbookWalls: true,
+      showLiquidationEvents: true,
+    });
+
+    // Inject malformed / unwrapped objects simulating unexpected runtime shapes
+    engine.setOrderbookHeatmap({ ok: true, data: {} } as unknown as OrderbookHeatmapMatrix);
+    engine.setLiquidationHeatmap({ ok: true, data: {} } as unknown as LiquidationHeatmapMatrix);
+    engine.setLiquidationMap({ ok: true, data: {} } as unknown as LiquidationMapSnapshot);
+    engine.setOrderbookDepth({ ok: true, data: {} } as unknown as OrderbookDepthSnapshot);
+    engine.setLiquidationEvents({ ok: true, data: {} } as unknown as LiquidationEvent[]);
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    // ChartEngine remains responsive and bounds/bars stay intact
+    const bounds = engine.getViewportBounds();
+    expect(bounds).not.toBeNull();
+    expect(engine.store.length).toBe(40);
+    expect(engine.getIndicatorValuesAt(39)).toHaveLength(1);
+
+    engine.destroy();
+  });
 });

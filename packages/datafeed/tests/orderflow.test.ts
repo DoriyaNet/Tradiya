@@ -521,15 +521,32 @@ describe('TradiyaCloudOrderflowProvider', () => {
 
     const fetchSignals: Array<{ url: string; aborted: boolean }> = [];
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const record = { url: String(input), aborted: false };
+      const url = String(input);
+      const record = { url, aborted: false };
       fetchSignals.push(record);
       init?.signal?.addEventListener('abort', () => {
         record.aborted = true;
       });
-      return new Response(JSON.stringify({ ok: true, url: String(input) }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          data: {
+            symbol: 'BTCUSDT',
+            marketType: 'perp',
+            interval: '5m',
+            priceMin: 90_000,
+            priceStep: 100,
+            numPriceBins: 50,
+            p95Usd: 100_000,
+            maxUsd: 200_000,
+            columns: [{ ts: 200, bids: [[1, 50_000]], asks: [] }],
+          },
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      );
     });
 
     const provider = new TradiyaCloudOrderflowProvider({
@@ -556,7 +573,11 @@ describe('TradiyaCloudOrderflowProvider', () => {
     expect(fetchMock).toHaveBeenCalledTimes(0);
 
     await vi.advanceTimersByTimeAsync(150);
-    await expect(p2).resolves.toMatchObject({ ok: true });
+    await expect(p2).resolves.toMatchObject({
+      symbol: 'BTCUSDT',
+      binCount: 50,
+      columns: [{ time: 200, bids: [[1, 50_000]], asks: [] }],
+    });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchSignals[0].url).toContain('from=200&to=500');
 
@@ -576,7 +597,8 @@ describe('TradiyaCloudOrderflowProvider', () => {
       baseUrl: 'https://api.example.invalid',
       debounceMs: 0,
       fetchFn: vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-        const record = { url: String(input), aborted: false };
+        const url = String(input);
+        const record = { url, aborted: false };
         fetchSignals.push(record);
         return new Promise<Response>((resolve, reject) => {
           init?.signal?.addEventListener('abort', () => {
@@ -585,10 +607,26 @@ describe('TradiyaCloudOrderflowProvider', () => {
           });
           setTimeout(() => {
             resolve(
-              new Response(JSON.stringify({ url: String(input) }), {
-                status: 200,
-                headers: { 'Content-Type': 'application/json' },
-              }),
+              new Response(
+                JSON.stringify({
+                  ok: true,
+                  data: {
+                    symbol: 'BTCUSDT',
+                    window: '24h',
+                    interval: '1m',
+                    priceMin: 90_000,
+                    priceStep: 100,
+                    numPriceBins: 20,
+                    p95Usd: 100_000,
+                    maxUsd: 200_000,
+                    columns: [{ ts: 30, longLiq: [[2, 80_000]], shortLiq: [] }],
+                  },
+                }),
+                {
+                  status: 200,
+                  headers: { 'Content-Type': 'application/json' },
+                },
+              ),
             );
           }, 100);
         });
@@ -612,7 +650,10 @@ describe('TradiyaCloudOrderflowProvider', () => {
     expect(fetchSignals[1].aborted).toBe(true);
     await vi.advanceTimersByTimeAsync(100);
     await expect(slow2).resolves.toMatchObject({
-      url: expect.stringContaining('from=30&to=40'),
+      symbol: 'BTCUSDT',
+      from: 30,
+      to: 30,
+      columns: [{ time: 30, longCells: [[2, 80_000]], shortCells: [] }],
     });
   });
 
@@ -732,5 +773,405 @@ describe('TradiyaCloudOrderflowProvider', () => {
     const sentCountAfterDispose = sockets[0].sent.length;
     await vi.advanceTimersByTimeAsync(3000);
     expect(sockets[0].sent.length).toBe(sentCountAfterDispose);
+  });
+
+  it('normalizes TradiyaBackend { ok, data, meta } envelopes across all 6 REST endpoints and handles API errors', async () => {
+    const fetchMock: typeof fetch = vi.fn(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/meta/capabilities')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              serverVersion: '0.1.0',
+              tier: 'free',
+              limits: {
+                maxHistoryDays: 14,
+                minHeatmapInterval: '5m',
+                restRpm: 120,
+                wsMaxConnections: 5,
+              },
+              exchanges: [
+                { id: 'binance', status: 'online', latencyMs: 20 },
+                { id: 'okx', status: 'degraded', latencyMs: 0 },
+              ],
+              symbols: [
+                { symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT' },
+                { symbol: 'ETHUSDT', baseAsset: 'ETH', quoteAsset: 'USDT' },
+              ],
+            },
+            meta: { serverTime: 1797598000, tier: 'free' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/v1/orderbook/depth')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              symbol: 'BTCUSDT',
+              marketType: 'perp',
+              ts: 1797598107,
+              midPrice: 44487.65,
+              priceStep: 20,
+              stats: {
+                band05Pct: { bidUsd: 600, askUsd: 400, imbalance: 0.2 },
+                band1Pct: { bidUsd: 1200, askUsd: 800, imbalance: 0.2 },
+              },
+              exchangeBreakdown: [
+                { exchange: 'binance', bid1PctUsd: 900, ask1PctUsd: 600 },
+                { exchange: 'bybit', bid1PctUsd: 300, ask1PctUsd: 200 },
+              ],
+              walls: [
+                {
+                  side: 'ask',
+                  price: 45020,
+                  usd: 20_000_000,
+                  distancePct: 1.2,
+                  durationSec: 293,
+                  dominantExchange: 'binance',
+                },
+              ],
+            },
+            meta: {
+              serverTime: 1797598107,
+              exchangesIncluded: ['binance', 'bybit'],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/v1/orderbook/heatmap')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              symbol: 'BTCUSDT',
+              marketType: 'perp',
+              interval: '5m',
+              priceMin: 37780,
+              priceStep: 80,
+              numPriceBins: 169,
+              p95Usd: 22_000_000,
+              maxUsd: 49_000_000,
+              columns: [{ ts: 1797594300, midPrice: 44497, bids: [[10, 500_000]], asks: [[90, 900_000]] }],
+            },
+            meta: { exchangesIncluded: ['binance', 'bybit'] },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/v1/liquidation/map')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              symbol: 'BTCUSDT',
+              window: '24h',
+              ts: 1797598087,
+              currentPrice: 44486.1,
+              priceStep: 20,
+              totalLongLiqUsd: 1_400_000,
+              totalShortLiqUsd: 700_000,
+              buckets: [
+                {
+                  price: 40260,
+                  longTotalUsd: 200_000,
+                  shortTotalUsd: 0,
+                  byLeverage: { x5: 0, x10: 200_000, x25: 0, x50: 0, x100: 0 },
+                },
+                {
+                  price: 48660,
+                  longTotalUsd: 0,
+                  shortTotalUsd: 150_000,
+                  byLeverage: { x5: 0, x10: 0, x25: 150_000, x50: 0, x100: 0 },
+                },
+              ],
+              cumulativeLong: [[40260, 1_200_000]],
+              cumulativeShort: [[48660, 600_000]],
+            },
+            meta: { exchangesIncluded: ['binance'] },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/v1/liquidation/heatmap')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              symbol: 'BTCUSDT',
+              window: '24h',
+              interval: '5m',
+              priceMin: 35700,
+              priceStep: 100,
+              numPriceBins: 176,
+              p95Usd: 330_000_000,
+              maxUsd: 550_000_000,
+              columns: [{ ts: 1797594300, longLiq: [[45, 190_000_000]], shortLiq: [[90, 104_000_000]] }],
+            },
+            meta: { exchangesIncluded: ['binance'] },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/v1/liquidation/events')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              events: [
+                {
+                  eventId: 'gate-BTCUSDT-1',
+                  ts: 1797597176,
+                  tsMs: 1797597176532,
+                  exchange: 'gate',
+                  symbol: 'BTCUSDT',
+                  side: 'short',
+                  price: 44277.5,
+                  qtyBase: 0.0238,
+                  qtyUsd: 1053.8,
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ ok: false, error: { code: 'NOT_FOUND', message: 'missing' } }),
+        { status: 404, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    const provider = new TradiyaCloudOrderflowProvider({
+      baseUrl: 'https://tradiya.rtc.ovh',
+      apiKey: 'test-key',
+      fetchFn: fetchMock,
+      debounceMs: 0,
+    });
+
+    const caps = await provider.getCapabilities();
+    expect(caps.version).toBe('0.1.0');
+    expect(caps.status).toBe('degraded');
+    expect(caps.serverTime).toBe(1797598000);
+    expect(caps.supportedExchanges).toEqual(['binance', 'okx']);
+    expect(caps.exchangeHealth).toEqual([
+      {
+        exchange: 'binance',
+        online: true,
+        marketTypes: ['perp'],
+        latencyMs: 20,
+        lastUpdateTs: undefined,
+        message: undefined,
+      },
+      {
+        exchange: 'okx',
+        online: false,
+        marketTypes: ['perp'],
+        latencyMs: 0,
+        lastUpdateTs: undefined,
+        message: 'degraded',
+      },
+    ]);
+    expect(caps.supportedSymbols).toEqual(['BTCUSDT', 'ETHUSDT']);
+    expect(caps.supportedIntervals).toEqual(['5m', '15m', '1h']);
+    expect(caps.quota).toEqual({
+      tier: 'free',
+      maxHistoryDays: 14,
+      rpmLimit: 120,
+      maxConcurrentStreams: 5,
+    });
+
+    const depth = await provider.getOrderbookDepth({ symbol: 'BTCUSDT', marketType: 'perp' });
+    expect(depth.timestamp).toBe(1797598107);
+    expect(depth.bands).toHaveLength(2);
+    expect(depth.bands[0]).toEqual({ pct: 0.5, bidUsd: 600, askUsd: 400, imbalance: 0.2 });
+    expect(depth.byExchange).toHaveLength(2);
+    expect(depth.byExchange[0].sharePct).toBeCloseTo(75, 4);
+    expect(depth.walls[0]).toMatchObject({
+      side: 'ask',
+      price: 45020,
+      usd: 20_000_000,
+      exchange: 'binance',
+      persistenceSec: 293,
+    });
+
+    const obHm = await provider.getOrderbookHeatmap({
+      symbol: 'BTCUSDT',
+      interval: '5m',
+      from: 1797590000,
+      to: 1797595000,
+    });
+    expect(obHm.binCount).toBe(169);
+    expect(obHm.priceMax).toBe(37780 + 169 * 80);
+    expect(obHm.columns).toEqual([
+      { time: 1797594300, bids: [[10, 500_000]], asks: [[90, 900_000]] },
+    ]);
+
+    const liqMap = await provider.getLiquidationMap({ symbol: 'BTCUSDT', window: '24h' });
+    expect(liqMap.timestamp).toBe(1797598087);
+    expect(liqMap.totalLongUsd).toBe(1_400_000);
+    expect(liqMap.totalShortUsd).toBe(700_000);
+    expect(liqMap.buckets[0]).toMatchObject({
+      price: 40260,
+      longUsd: 200_000,
+      shortUsd: 0,
+      cumLongUsd: 1_200_000,
+      longByLeverage: { x5: 0, x10: 200_000, x25: 0, x50: 0, x100: 0 },
+      shortByLeverage: { x5: 0, x10: 0, x25: 0, x50: 0, x100: 0 },
+    });
+    expect(liqMap.buckets[1]).toMatchObject({
+      price: 48660,
+      longUsd: 0,
+      shortUsd: 150_000,
+      cumShortUsd: 600_000,
+      shortByLeverage: { x5: 0, x10: 0, x25: 150_000, x50: 0, x100: 0 },
+    });
+
+    const liqHm = await provider.getLiquidationHeatmap({
+      symbol: 'BTCUSDT',
+      interval: '5m',
+      from: 1797590000,
+      to: 1797595000,
+      window: '24h',
+    });
+    expect(liqHm.binCount).toBe(176);
+    expect(liqHm.columns).toEqual([
+      { time: 1797594300, longCells: [[45, 190_000_000]], shortCells: [[90, 104_000_000]] },
+    ]);
+
+    const events = await provider.getLiquidationEvents({ symbol: 'BTCUSDT' });
+    expect(events).toEqual([
+      {
+        id: 'gate-BTCUSDT-1',
+        symbol: 'BTCUSDT',
+        exchange: 'gate',
+        side: 'short',
+        price: 44277.5,
+        usd: 1053.8,
+        quantity: 0.0238,
+        time: 1797597176,
+      },
+    ]);
+
+    // API error handling (401 / ok:false)
+    const errProvider = new TradiyaCloudOrderflowProvider({
+      baseUrl: 'https://tradiya.rtc.ovh',
+      debounceMs: 0,
+      fetchFn: vi.fn(async () =>
+        new Response(
+          JSON.stringify({ ok: false, error: { code: 'UNAUTHORIZED', message: 'invalid API key' } }),
+          { status: 401, statusText: 'Unauthorized', headers: { 'Content-Type': 'application/json' } },
+        ),
+      ) as unknown as typeof fetch,
+    });
+    await expect(errProvider.getCapabilities()).rejects.toThrow('[UNAUTHORIZED] invalid API key');
+
+    const okFalseProvider = new TradiyaCloudOrderflowProvider({
+      baseUrl: 'https://tradiya.rtc.ovh',
+      debounceMs: 0,
+      fetchFn: vi.fn(async () =>
+        new Response(
+          JSON.stringify({ ok: false, error: { code: 'RATE_LIMITED', message: 'slow down' } }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ) as unknown as typeof fetch,
+    });
+    await expect(okFalseProvider.getCapabilities()).rejects.toThrow('[RATE_LIMITED] slow down');
+  });
+
+  it('normalizes TradiyaBackend-style WebSocket frames (ts, longLiq/shortLiq, qtyUsd, stats)', async () => {
+    vi.useFakeTimers();
+
+    let instance: WebSocketLike | null = null;
+    const wsFactory = (url: string): WebSocketLike => {
+      let readyState = 1;
+      const ws: WebSocketLike = {
+        get readyState() {
+          return readyState;
+        },
+        onopen: null,
+        onmessage: null,
+        onerror: null,
+        onclose: null,
+        send() {},
+        close() {
+          readyState = 3;
+        },
+      };
+      instance = ws;
+      setTimeout(() => ws.onopen?.({}), 5);
+      void url;
+      return ws;
+    };
+
+    const provider = new TradiyaCloudOrderflowProvider({
+      baseUrl: 'https://tradiya.rtc.ovh',
+      wsFactory,
+    });
+
+    const received: OrderflowWsMessage[] = [];
+    const unsub = provider.subscribeStream(
+      [{ channel: 'ob_depth', symbol: 'BTCUSDT', marketType: 'perp' }],
+      (msg) => received.push(msg),
+    );
+    await vi.advanceTimersByTimeAsync(5);
+
+    instance!.onmessage?.({
+      data: JSON.stringify({
+        type: 'liq_heatmap_col',
+        symbol: 'BTCUSDT',
+        interval: '5m',
+        priceMin: 35700,
+        priceStep: 100,
+        numPriceBins: 176,
+        column: { ts: 1797595000, longLiq: [[10, 50_000]], shortLiq: [[80, 75_000]] },
+      }),
+    });
+
+    instance!.onmessage?.({
+      data: JSON.stringify({
+        type: 'liq_event',
+        symbol: 'BTCUSDT',
+        data: {
+          eventId: 'ev-99',
+          ts: 1797595001,
+          exchange: 'gate',
+          symbol: 'BTCUSDT',
+          side: 'long',
+          price: 44400,
+          qtyUsd: 120_000,
+        },
+      }),
+    });
+
+    expect(received).toHaveLength(2);
+    expect(received[0]).toEqual({
+      type: 'liq_heatmap_col',
+      symbol: 'BTCUSDT',
+      interval: '5m',
+      window: undefined,
+      priceMin: 35700,
+      priceStep: 100,
+      binCount: 176,
+      column: { time: 1797595000, longCells: [[10, 50_000]], shortCells: [[80, 75_000]] },
+    });
+    expect(received[1]).toEqual({
+      type: 'liq_event',
+      symbol: 'BTCUSDT',
+      data: {
+        id: 'ev-99',
+        symbol: 'BTCUSDT',
+        exchange: 'gate',
+        side: 'long',
+        price: 44400,
+        usd: 120_000,
+        quantity: undefined,
+        time: 1797595001,
+      },
+    });
+    unsub();
   });
 });

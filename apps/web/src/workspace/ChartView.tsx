@@ -680,6 +680,22 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
     engineRef.current?.setOrderflowOverlaySettings(overlay);
   }, [overlay]);
 
+  // Clear stale orderflow data whenever symbol or connection changes
+  useEffect(() => {
+    engineRef.current?.clearOrderflowData();
+    if (useWorkspaceStore.getState().activeChartId === chart.id) {
+      setActiveOrderbookDepth(null);
+      setActiveLiquidationEvents([]);
+    }
+  }, [
+    chart.id,
+    chart.symbol,
+    orderflowConnection.mode,
+    orderflowConnection.endpointUrl,
+    setActiveOrderbookDepth,
+    setActiveLiquidationEvents,
+  ]);
+
   // Manage orderflow data provider lifecycle
   useEffect(() => {
     const prev = orderflowProviderRef.current;
@@ -881,12 +897,29 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           );
         }
 
-        await Promise.all(tasks);
-        if (
-          !controller.signal.aborted &&
-          useWorkspaceStore.getState().activeChartId === chart.id
-        ) {
-          setOrderflowStatus('connected');
+        const results = await Promise.allSettled(tasks);
+        if (controller.signal.aborted) return;
+
+        let fulfilledCount = 0;
+        const errors: string[] = [];
+        for (const res of results) {
+          if (res.status === 'fulfilled') {
+            fulfilledCount++;
+          } else if (!isAbortError(res.reason)) {
+            errors.push(
+              res.reason instanceof Error
+                ? res.reason.message
+                : 'Orderflow request failed',
+            );
+          }
+        }
+
+        if (useWorkspaceStore.getState().activeChartId === chart.id) {
+          if (tasks.length === 0 || fulfilledCount > 0) {
+            setOrderflowStatus('connected');
+          } else if (errors.length > 0) {
+            setOrderflowStatus('error', errors[0]);
+          }
         }
       } catch (err) {
         if (controller.signal.aborted || isAbortError(err)) return;

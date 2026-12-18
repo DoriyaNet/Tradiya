@@ -319,6 +319,13 @@ export class WebGL2Backend implements IRendererBackend {
       return;
     }
 
+    if (typeof gl.getParameter === 'function' && gl.MAX_VERTEX_UNIFORM_VECTORS !== undefined) {
+      const maxUniformVecs = gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS);
+      if (typeof maxUniformVecs === 'number' && maxUniformVecs > 0 && maxUniformVecs < 258) {
+        return;
+      }
+    }
+
     const vs = compileShader(gl, gl.VERTEX_SHADER, INSTANCED_RECT_VS_SOURCE);
     const fs = compileShader(gl, gl.FRAGMENT_SHADER, INSTANCED_RECT_FS_SOURCE);
     if (!vs || !fs) {
@@ -789,7 +796,7 @@ export class WebGL2Backend implements IRendererBackend {
 
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP ?? 0x0005, 0, 4, safeCount);
 
-    gl.bindVertexArray(this.vao);
+    gl.bindVertexArray(null);
     gl.useProgram(this.program);
   }
 

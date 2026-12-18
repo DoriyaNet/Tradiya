@@ -33,44 +33,46 @@ export class LiquidationEventsOverlay {
     monoFontFamily?: string,
   ): void {
     const { width, height } = backend;
-    if (events.length === 0 || width <= 0 || height <= 0) return;
+    if (!Array.isArray(events) || events.length === 0 || width <= 0 || height <= 0) return;
 
     const minUsd = Math.max(0, minUsdThreshold);
     const labelFont = `600 10px ${monoFontFamily || DEFAULT_MONO_FONT}`;
 
     backend.save();
-    backend.clipRect(0, 0, width, height);
+    try {
+      backend.clipRect(0, 0, width, height);
 
-    for (let i = 0; i < events.length; i++) {
-      const ev = events[i];
-      if (ev.usd < minUsd || !(ev.usd > 0)) continue;
+      for (let i = 0; i < events.length; i++) {
+        const ev = events[i];
+        if (!ev || ev.usd < minUsd || !(ev.usd > 0)) continue;
 
-      const logVal = Math.log10(Math.max(1000, ev.usd));
-      const t = Math.max(0, Math.min(1, (logVal - 3.5) / 3.5));
-      const radius = 3 + t * 15;
+        const logVal = Math.log10(Math.max(1000, ev.usd));
+        const t = Math.max(0, Math.min(1, (logVal - 3.5) / 3.5));
+        const radius = 3 + t * 15;
 
-      const x = timeToPlotX(ev.time, store, timeScale, chartInterval, width);
-      if (x < -radius || x > width + radius) continue;
+        const x = timeToPlotX(ev.time, store, timeScale, chartInterval, width);
+        if (x < -radius || x > width + radius) continue;
 
-      const y = priceScale.priceToY(ev.price, height);
-      if (y < -radius || y > height + radius) continue;
+        const y = priceScale.priceToY(ev.price, height);
+        if (y < -radius || y > height + radius) continue;
 
-      const isLong = ev.side === 'long';
-      const fill = isLong ? LONG_FILL : SHORT_FILL;
-      const stroke = isLong ? LONG_STROKE : SHORT_STROKE;
+        const isLong = ev.side === 'long';
+        const fill = isLong ? LONG_FILL : SHORT_FILL;
+        const stroke = isLong ? LONG_STROKE : SHORT_STROKE;
 
-      backend.drawCircle(x, y, radius, fill, stroke, 1.2);
+        backend.drawCircle(x, y, radius, fill, stroke, 1.2);
 
-      if (radius >= 10) {
-        backend.drawText(formatCompactUsd(ev.usd), x, y, {
-          color: '#FFFFFF',
-          font: labelFont,
-          align: 'center',
-          baseline: 'middle',
-        });
+        if (radius >= 10) {
+          backend.drawText(formatCompactUsd(ev.usd), x, y, {
+            color: '#FFFFFF',
+            font: labelFont,
+            align: 'center',
+            baseline: 'middle',
+          });
+        }
       }
+    } finally {
+      backend.restore();
     }
-
-    backend.restore();
   }
 }

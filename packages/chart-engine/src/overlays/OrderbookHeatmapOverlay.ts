@@ -43,7 +43,15 @@ export class OrderbookHeatmapOverlay {
     settings: OrderflowOverlaySettings,
   ): void {
     const { width, height } = backend;
-    if (!matrix || matrix.columns.length === 0 || width <= 0 || height <= 0) return;
+    if (
+      !matrix ||
+      !Array.isArray(matrix.columns) ||
+      matrix.columns.length === 0 ||
+      width <= 0 ||
+      height <= 0
+    ) {
+      return;
+    }
 
     const bounds = getVisibleBinBounds(
       matrix.priceMin,
@@ -75,6 +83,7 @@ export class OrderbookHeatmapOverlay {
 
     for (let c = 0; c < columns.length; c++) {
       const col = columns[c];
+      if (!col) continue;
       const x0 = timeToPlotX(col.time, store, timeScale, chartInterval, width);
       const x1 = timeToPlotX(col.time + colStepSec, store, timeScale, chartInterval, width);
       const rectX = x0 < x1 ? x0 : x1;
@@ -82,19 +91,26 @@ export class OrderbookHeatmapOverlay {
 
       if (rectX + rectW < 0 || rectX > width) continue;
 
-      this.collectCells(col.bids, this.bidBatch, rectX, rectW, minVisBin, maxVisBin, height, minUsd, invLogDenom);
-      this.collectCells(col.asks, this.askBatch, rectX, rectW, minVisBin, maxVisBin, height, minUsd, invLogDenom);
+      if (Array.isArray(col.bids)) {
+        this.collectCells(col.bids, this.bidBatch, rectX, rectW, minVisBin, maxVisBin, height, minUsd, invLogDenom);
+      }
+      if (Array.isArray(col.asks)) {
+        this.collectCells(col.asks, this.askBatch, rectX, rectW, minVisBin, maxVisBin, height, minUsd, invLogDenom);
+      }
     }
 
     if (this.bidBatch.count === 0 && this.askBatch.count === 0) return;
 
     const alpha = Math.max(0.1, Math.min(0.95, settings.heatmapOpacity));
     backend.save();
-    backend.clipRect(0, 0, width, height);
-    backend.setGlobalAlpha(alpha);
-    flushRectBatch(backend, this.bidBatch, ORDERBOOK_BID_PALETTE);
-    flushRectBatch(backend, this.askBatch, ORDERBOOK_ASK_PALETTE);
-    backend.restore();
+    try {
+      backend.clipRect(0, 0, width, height);
+      backend.setGlobalAlpha(alpha);
+      flushRectBatch(backend, this.bidBatch, ORDERBOOK_BID_PALETTE);
+      flushRectBatch(backend, this.askBatch, ORDERBOOK_ASK_PALETTE);
+    } finally {
+      backend.restore();
+    }
   }
 
   lookupAt(
@@ -102,7 +118,14 @@ export class OrderbookHeatmapOverlay {
     price: number,
     matrix: OrderbookHeatmapMatrix | null,
   ): { bidUsd?: number; askUsd?: number; priceBin?: number } | null {
-    if (!matrix || matrix.columns.length === 0 || !(matrix.priceStep > 0)) return null;
+    if (
+      !matrix ||
+      !Array.isArray(matrix.columns) ||
+      matrix.columns.length === 0 ||
+      !(matrix.priceStep > 0)
+    ) {
+      return null;
+    }
 
     const binIdx = Math.floor((price - matrix.priceMin) / matrix.priceStep + 1e-9);
     if (binIdx < 0 || binIdx >= matrix.binCount) return null;
@@ -111,8 +134,8 @@ export class OrderbookHeatmapOverlay {
     if (colIdx < 0) return null;
 
     const col = matrix.columns[colIdx];
-    const bidUsd = findCellUsd(col.bids, binIdx);
-    const askUsd = findCellUsd(col.asks, binIdx);
+    const bidUsd = Array.isArray(col.bids) ? findCellUsd(col.bids, binIdx) : undefined;
+    const askUsd = Array.isArray(col.asks) ? findCellUsd(col.asks, binIdx) : undefined;
     if (bidUsd === undefined && askUsd === undefined) return null;
 
     return {

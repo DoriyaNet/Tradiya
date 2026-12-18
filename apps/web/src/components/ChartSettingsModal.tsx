@@ -1788,7 +1788,7 @@ export function ChartSettingsModal({
                                   : 'orderflow.connDegraded',
                               )}
                               {testLatencyMs !== null ? ` · ${testLatencyMs}ms` : ''}
-                              {` · v${testedCapabilities.version}`}
+                              {` · v${testedCapabilities.version ?? '—'}`}
                             </span>
                           )
                         )}
@@ -1818,7 +1818,10 @@ export function ChartSettingsModal({
                     >
                       <SectionTitle title={t(locale, 'orderflow.exchangeHealth')} />
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                        {testedCapabilities.exchangeHealth.map((item) => (
+                        {(Array.isArray(testedCapabilities.exchangeHealth)
+                          ? testedCapabilities.exchangeHealth
+                          : []
+                        ).map((item) => (
                           <div
                             key={item.exchange}
                             className="p-2.5 rounded-md flex flex-col gap-1"
@@ -1852,7 +1855,10 @@ export function ChartSettingsModal({
                               className="text-[11px] uppercase tracking-wide"
                               style={{ color: 'var(--tv-text-sec)' }}
                             >
-                              {item.marketTypes.join(' / ') || '—'}
+                              {(Array.isArray(item.marketTypes)
+                                ? item.marketTypes
+                                : []
+                              ).join(' / ') || '—'}
                             </span>
                           </div>
                         ))}
