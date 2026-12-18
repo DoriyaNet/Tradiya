@@ -2,6 +2,8 @@
 
 :root,
 [data-theme="dark"] {
+  --tv-font-ui: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --tv-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --tv-bg: #060709;
   --tv-surface: #0b0d12;
   --tv-hover: #131720;
@@ -63,9 +65,16 @@ body,
   overflow: hidden;
   background-color: var(--tv-gutter);
   color: var(--tv-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, "Segoe UI", sans-serif;
+  font-family: var(--tv-font-ui);
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }
 
 .tabular-nums {
@@ -272,5 +281,121 @@ body,
   40% {
     opacity: 1;
     transform: scale(1.15);
+  }
+}
+
+/* Smooth UI transition animations */
+@keyframes tv-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes tv-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tv-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tv-symbol-switch {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tv-drawer-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tv-drawer-right {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes tv-toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.tv-animate-backdrop {
+  animation: tv-backdrop-in 160ms ease-out both;
+}
+
+.tv-animate-modal {
+  animation: tv-modal-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.tv-animate-popover {
+  animation: tv-popover-in 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.tv-animate-symbol {
+  animation: tv-symbol-switch 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.tv-animate-drawer-up {
+  animation: tv-drawer-up 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.tv-animate-drawer-right {
+  animation: tv-drawer-right 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.tv-animate-toast {
+  animation: tv-toast-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-animate-backdrop,
+  .tv-animate-modal,
+  .tv-animate-popover,
+  .tv-animate-symbol,
+  .tv-animate-drawer-up,
+  .tv-animate-drawer-right,
+  .tv-animate-toast {
+    animation: none !important;
   }
 }

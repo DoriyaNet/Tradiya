@@ -103,7 +103,8 @@ export function DataWindowPanel() {
     <div className="flex-1 flex flex-col min-h-0 overflow-y-auto select-none">
       {/* Symbol + Interval Banner */}
       <div
-        className="px-3.5 py-3 flex items-center justify-between gap-2 shrink-0"
+        key={`${symbol}-${interval}`}
+        className="tv-animate-symbol px-3.5 py-3 flex items-center justify-between gap-2 shrink-0"
         style={{ borderBottom: '1px solid var(--tv-border)' }}
       >
         <div className="flex items-center gap-2.5 min-w-0">

@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type {
-  CandleColorScheme,
-  ChartAppearanceSettings,
-  DataSourceKind,
-  DateFormatKind,
-  GridMode,
-  HighLowLabelMode,
-  IndicatorAxisLabelMode,
-  LineDashStyle,
-  Locale,
-  PriceAxisSide,
-  RenderMetrics,
-  RendererBackendKind,
-  ScaleButtonsMode,
-  ThemeMode,
+import {
+  resolveFontStack,
+  type CandleColorScheme,
+  type ChartAppearanceSettings,
+  type DataSourceKind,
+  type DateFormatKind,
+  type FontFamilyPreset,
+  type GridMode,
+  type HighLowLabelMode,
+  type IndicatorAxisLabelMode,
+  type LineDashStyle,
+  type Locale,
+  type PriceAxisSide,
+  type RenderMetrics,
+  type RendererBackendKind,
+  type ScaleButtonsMode,
+  type ThemeMode,
 } from '@tradiya/shared';
 import { t } from '../i18n/translations';
 import {
@@ -290,12 +292,12 @@ export function ChartSettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
+      className="tv-animate-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
       onMouseDown={handleCancel}
     >
       <div
         onMouseDown={(e) => e.stopPropagation()}
-        className="tv-popover w-[760px] max-w-[94vw] h-[min(660px,86vh)] rounded-xl overflow-hidden flex flex-col"
+        className="tv-popover tv-animate-modal w-[760px] max-w-[94vw] h-[min(660px,86vh)] rounded-xl overflow-hidden flex flex-col"
       >
         {/* Header */}
         <div
@@ -345,7 +347,8 @@ export function ChartSettingsModal({
             })}
           </nav>
 
-          <div className="flex-1 min-h-0 px-7 py-5 overflow-y-auto flex flex-col gap-5">
+          <div className="flex-1 min-h-0 px-7 py-5 overflow-y-auto">
+            <div key={tab} className="tv-animate-symbol flex flex-col gap-5">
             {/* TAB 1: SYMBOL & CANDLES */}
             {tab === 'symbol' && (
               <>
@@ -882,6 +885,77 @@ export function ChartSettingsModal({
                     </select>
                   </SettingRow>
 
+                  {/* Font Family Picker (including offline bundled LXGW WenKai) */}
+                  <div className="flex flex-col gap-2">
+                    <span
+                      className="text-[13px] font-medium"
+                      style={{ color: 'var(--tv-text)' }}
+                    >
+                      {t(locale, 'settings.fontFamily')}
+                    </span>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          {
+                            id: 'lxgw-wenkai' as FontFamilyPreset,
+                            sample: isZh ? '霞鹜文楷 · 123.45' : 'LXGW WenKai · 123.45',
+                          },
+                          {
+                            id: 'system' as FontFamilyPreset,
+                            sample: isZh ? '系统默认 · 123.45' : 'System UI · 123.45',
+                          },
+                          {
+                            id: 'inter' as FontFamilyPreset,
+                            sample: 'Inter Sans · 123.45',
+                          },
+                          {
+                            id: 'jetbrains-mono' as FontFamilyPreset,
+                            sample: 'JetBrains · 123.45',
+                          },
+                          {
+                            id: 'yahei' as FontFamilyPreset,
+                            sample: isZh ? '微软雅黑 · 123.45' : 'YaHei UI · 123.45',
+                          },
+                          {
+                            id: 'serif' as FontFamilyPreset,
+                            sample: isZh ? '衬线宋体 · 123.45' : 'Serif · 123.45',
+                          },
+                        ] as const
+                      ).map((fp) => {
+                        const active = (appearance.fontFamily ?? 'system') === fp.id;
+                        const stack = resolveFontStack(fp.id);
+                        return (
+                          <button
+                            key={fp.id}
+                            type="button"
+                            onClick={() => onAppearanceChange({ fontFamily: fp.id })}
+                            className="px-2.5 py-2 rounded-md flex flex-col gap-0.5 text-left cursor-pointer transition-colors"
+                            style={{
+                              fontFamily: stack.ui,
+                              backgroundColor: active
+                                ? 'var(--tv-accent-soft)'
+                                : 'var(--tv-bg)',
+                              border: active
+                                ? '1px solid var(--tv-accent)'
+                                : '1px solid var(--tv-border)',
+                              color: 'var(--tv-text)',
+                            }}
+                          >
+                            <span className="text-[12.5px] font-semibold truncate">
+                              {t(locale, `settings.font.${fp.id}`)}
+                            </span>
+                            <span
+                              className="text-[11px] truncate"
+                              style={{ color: 'var(--tv-text-sec)' }}
+                            >
+                              {fp.sample}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-3 gap-2.5 mt-1">
                     {themeOptions.map((opt) => {
                       const active = theme === opt.mode;
@@ -1313,6 +1387,7 @@ export function ChartSettingsModal({
                 </div>
               </>
             )}
+            </div>
           </div>
         </div>
 

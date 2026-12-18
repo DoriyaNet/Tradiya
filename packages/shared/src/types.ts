@@ -530,6 +530,53 @@ export type IndicatorAxisLabelMode = 'name_value' | 'value' | 'none';
 
 export type DateFormatKind = 'yyyy-mm-dd' | 'yyyy/mm/dd' | 'locale';
 
+export type FontFamilyPreset =
+  | 'system'
+  | 'lxgw-wenkai'
+  | 'inter'
+  | 'jetbrains-mono'
+  | 'yahei'
+  | 'serif';
+
+export function resolveFontStack(preset: FontFamilyPreset = 'system'): {
+  ui: string;
+  mono: string;
+} {
+  switch (preset) {
+    case 'lxgw-wenkai':
+      return {
+        ui: '"LXGW WenKai Screen", "LXGW WenKai", "PingFang SC", "Microsoft YaHei", sans-serif',
+        mono: '"JetBrains Mono", "LXGW WenKai Screen", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      };
+    case 'inter':
+      return {
+        ui: '"Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif',
+        mono: '"JetBrains Mono", "Inter", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      };
+    case 'jetbrains-mono':
+      return {
+        ui: '"JetBrains Mono", "PingFang SC", "Microsoft YaHei", ui-monospace, monospace',
+        mono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      };
+    case 'yahei':
+      return {
+        ui: '"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", sans-serif',
+        mono: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Microsoft YaHei", monospace',
+      };
+    case 'serif':
+      return {
+        ui: '"LXGW WenKai Screen", "Source Han Serif SC", "Noto Serif SC", "Songti SC", Georgia, serif',
+        mono: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      };
+    case 'system':
+    default:
+      return {
+        ui: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
+        mono: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      };
+  }
+}
+
 export interface ChartAppearanceSettings {
   locale: Locale;
   showGrid: boolean;
@@ -580,6 +627,7 @@ export interface ChartAppearanceSettings {
   dateFormat?: DateFormatKind;
 
   // Canvas & Crosshair
+  fontFamily?: FontFamilyPreset;
   gridMode?: GridMode;
   gridStyle?: LineDashStyle;
   gridColor?: string;

@@ -221,7 +221,7 @@ export function BottomPanel() {
       {/* Bar Replay Floating Control Strip when active */}
       {replayState.active && (
         <div
-          className="h-11 px-3.5 flex items-center justify-between text-[13px]"
+          className="tv-animate-drawer-up h-11 px-3.5 flex items-center justify-between text-[13px]"
           style={{
             backgroundColor: 'var(--tv-surface)',
             borderTop: '1px solid var(--tv-accent)',
@@ -309,7 +309,7 @@ export function BottomPanel() {
       {/* Expanded Bottom Drawer */}
       {bottomTab !== null && (
         <div
-          className="relative flex flex-col shrink-0"
+          className="tv-animate-drawer-up relative flex flex-col shrink-0"
           style={{
             height: `${bottomHeight}px`,
             backgroundColor: 'var(--tv-surface)',

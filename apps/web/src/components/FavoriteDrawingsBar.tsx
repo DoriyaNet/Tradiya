@@ -19,7 +19,7 @@ interface ToolMeta {
 const TOOL_META: Record<DrawingType, ToolMeta> = {
   trendline: {
     renderIcon: () => (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
         <circle cx="6" cy="17" r="2" />
         <circle cx="18" cy="7" r="2" />
         <path d="M7.6 15.7L16.4 8.3" />
@@ -28,7 +28,7 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
   },
   ray: {
     renderIcon: () => (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
         <circle cx="6" cy="17" r="2" />
         <path d="M7.6 15.7L20 5" />
       </svg>
@@ -36,7 +36,7 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
   },
   extended_line: {
     renderIcon: () => (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
         <path d="M3 19L21 5" />
         <circle cx="9" cy="14.3" r="1.6" fill="currentColor" />
         <circle cx="15" cy="9.7" r="1.6" fill="currentColor" />
@@ -45,7 +45,7 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
   },
   hline: {
     renderIcon: () => (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
         <path d="M3 12h18" />
         <circle cx="12" cy="12" r="2" fill="currentColor" />
       </svg>
@@ -53,7 +53,7 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
   },
   vline: {
     renderIcon: () => (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
         <path d="M12 3v18" />
         <circle cx="12" cy="12" r="2" fill="currentColor" />
       </svg>
@@ -61,42 +61,42 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
   },
   channel: {
     renderIcon: () => (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
         <path d="M4 15L18 5M6 19L20 9" />
       </svg>
     ),
   },
   fib_retracement: {
     renderIcon: () => (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
         <path d="M4 6h16M4 10h16M4 14h16M4 18h16" />
       </svg>
     ),
   },
   rect: {
     renderIcon: () => (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round">
         <rect x="4" y="6" width="16" height="12" rx="1" />
       </svg>
     ),
   },
   price_range: {
     renderIcon: () => (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
         <path d="M5 17V7h14v10M12 7v10m-3-3l3 3 3-3" />
       </svg>
     ),
   },
   text: {
     renderIcon: () => (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
         <path d="M5 6h14M12 6v13M9 19h6" />
       </svg>
     ),
   },
   arrow: {
     renderIcon: () => (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
         <path d="M5 19L19 5M11 5h8v8" />
       </svg>
     ),
@@ -172,7 +172,7 @@ export function FavoriteDrawingsBar({
   return (
     <div
       ref={barRef}
-      className="tv-popover fixed z-40 flex items-center gap-1 px-1.5 py-1 rounded-full select-none"
+      className="tv-popover tv-animate-popover fixed z-40 flex items-center gap-1 px-2 py-1.5 rounded-[6px] select-none"
       style={{ left: pos.x, top: pos.y }}
     >
       {/* Drag Handle */}
@@ -181,21 +181,21 @@ export function FavoriteDrawingsBar({
         onMouseDown={startDrag}
         title={dragTooltip}
         aria-label={dragTooltip}
-        className="flex items-center justify-center w-4 h-7 border-0 bg-transparent cursor-grab active:cursor-grabbing p-0"
+        className="flex items-center justify-center w-5 h-9 rounded-[4px] border-0 bg-transparent cursor-grab active:cursor-grabbing p-0"
         style={{ color: 'var(--tv-text-sec)' }}
       >
-        <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
-          <circle cx="3" cy="3" r="1.1" />
-          <circle cx="7" cy="3" r="1.1" />
-          <circle cx="3" cy="7" r="1.1" />
-          <circle cx="7" cy="7" r="1.1" />
-          <circle cx="3" cy="11" r="1.1" />
-          <circle cx="7" cy="11" r="1.1" />
+        <svg width="10" height="16" viewBox="0 0 10 14" fill="currentColor">
+          <circle cx="3" cy="3" r="1.15" />
+          <circle cx="7" cy="3" r="1.15" />
+          <circle cx="3" cy="7" r="1.15" />
+          <circle cx="7" cy="7" r="1.15" />
+          <circle cx="3" cy="11" r="1.15" />
+          <circle cx="7" cy="11" r="1.15" />
         </svg>
       </button>
 
       <div
-        className="w-[1px] h-4 mx-0.5"
+        className="w-[1px] h-6 mx-0.5"
         style={{ backgroundColor: 'var(--tv-border)' }}
       />
 
@@ -221,7 +221,7 @@ export function FavoriteDrawingsBar({
                 e.preventDefault();
                 onRemoveFavorite(tool);
               }}
-              className={`tv-btn w-8 h-8 p-0 rounded-full ${
+              className={`tv-btn w-[40px] h-[38px] p-0 rounded-[5px] ${
                 isActive ? 'is-active' : ''
               }`}
             >
@@ -235,7 +235,7 @@ export function FavoriteDrawingsBar({
                 e.stopPropagation();
                 onRemoveFavorite(tool);
               }}
-              className="hidden group-hover:flex items-center justify-center absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full border-0 text-[9px] leading-none cursor-pointer"
+              className="hidden group-hover:flex items-center justify-center absolute -top-1 -right-1 w-4 h-4 rounded-[4px] border-0 text-[10px] leading-none cursor-pointer"
               style={{
                 backgroundColor: 'var(--tv-hover)',
                 color: 'var(--tv-text-sec)',

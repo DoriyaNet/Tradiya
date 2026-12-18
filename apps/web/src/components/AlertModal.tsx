@@ -60,12 +60,12 @@ export function AlertModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
+      className="tv-animate-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
       onMouseDown={() => setOpen(false)}
     >
       <form
         onSubmit={handleSubmit}
-        className="tv-popover w-[480px] max-w-[94vw] max-h-[86vh] overflow-y-auto p-5 flex flex-col gap-4"
+        className="tv-popover tv-animate-modal w-[480px] max-w-[94vw] max-h-[86vh] overflow-y-auto p-5 flex flex-col gap-4"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">

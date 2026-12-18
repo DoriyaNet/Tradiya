@@ -100,7 +100,7 @@ export function ChartContextMenu({
       ref={menuRef}
       role="menu"
       onContextMenu={(e) => e.preventDefault()}
-      className="tv-popover fixed z-[60] w-[280px] py-1.5 px-1.5 flex flex-col gap-0.5 select-none"
+      className="tv-popover tv-animate-popover fixed z-[60] w-[280px] py-1.5 px-1.5 flex flex-col gap-0.5 select-none"
       style={{ left: pos.left, top: pos.top }}
     >
       {hasValidPrice && (

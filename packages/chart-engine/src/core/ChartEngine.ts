@@ -2,6 +2,7 @@ import {
   DARK_THEME,
   getThemeTokens,
   intervalToSeconds,
+  resolveFontStack,
   type AlertRule,
   type Bar,
   type CandleColorScheme,
@@ -202,6 +203,8 @@ export class ChartEngine implements InteractionHost {
   private showBidAskLines = false;
   private showDayOfWeek = false;
   private dateFormat: DateFormatKind = 'locale';
+  private uiFontFamily = resolveFontStack('system').ui;
+  private monoFontFamily = resolveFontStack('system').mono;
   private customBgColor = '';
   private customCandleUpColor = '';
   private customCandleDownColor = '';
@@ -532,6 +535,20 @@ export class ChartEngine implements InteractionHost {
     this.showBidAskLines = Boolean(appearance.showBidAskLines);
     this.showDayOfWeek = Boolean(appearance.showDayOfWeek);
     this.dateFormat = appearance.dateFormat ?? 'locale';
+
+    const nextFontStack = resolveFontStack(appearance.fontFamily ?? 'system');
+    const fontChanged =
+      nextFontStack.ui !== this.uiFontFamily ||
+      nextFontStack.mono !== this.monoFontFamily;
+    this.uiFontFamily = nextFontStack.ui;
+    this.monoFontFamily = nextFontStack.mono;
+    if (fontChanged && typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!this.destroyed) {
+          this.requestRender('full');
+        }
+      });
+    }
 
     if (appearance.rightOffsetBars !== undefined) {
       this.timeScale.defaultRightOffset = appearance.rightOffsetBars;
@@ -1671,7 +1688,7 @@ export class ChartEngine implements InteractionHost {
           height * 0.5,
           {
             color: this.theme.textPrimary,
-            font: `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`,
+            font: `700 ${fontSize}px ${this.uiFontFamily}`,
             align: 'center',
             baseline: 'middle',
           },
@@ -1749,6 +1766,7 @@ export class ChartEngine implements InteractionHost {
           tags,
           pane.priceScale,
           this.axisFontSize,
+          this.uiFontFamily,
         );
       }
 
@@ -1869,6 +1887,8 @@ export class ChartEngine implements InteractionHost {
         highLowMode: this.highLowLabelMode,
         indicatorLabelMode: this.indicatorAxisLabelMode,
         showBidAsk: pane.isMain && this.showBidAskLines,
+        fontFamily: this.uiFontFamily,
+        monoFontFamily: this.monoFontFamily,
       });
       if (paneTags.length > 0) {
         tagsByPane.set(pane.id, paneTags);
@@ -1892,6 +1912,7 @@ export class ChartEngine implements InteractionHost {
       timezoneOffsetHours: this.timezoneOffsetHours,
       dateFormat: this.dateFormat,
       showDayOfWeek: this.showDayOfWeek,
+      monoFontFamily: this.monoFontFamily,
     });
   }
 }

@@ -179,11 +179,11 @@ export function IndicatorModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
+      className="tv-animate-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
       onMouseDown={() => setOpen(false)}
     >
       <div
-        className="tv-popover w-[680px] max-w-[94vw] max-h-[82vh] overflow-hidden flex flex-col"
+        className="tv-popover tv-animate-modal w-[680px] max-w-[94vw] max-h-[82vh] overflow-hidden flex flex-col"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div

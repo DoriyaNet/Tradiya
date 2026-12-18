@@ -211,7 +211,7 @@ export function LeftDrawingBar() {
           {lineMenuOpen && (
             <div
               ref={lineMenuRef}
-              className="tv-popover fixed p-1.5 w-52 z-50 flex flex-col gap-0.5"
+              className="tv-popover tv-animate-popover fixed p-1.5 w-52 z-50 flex flex-col gap-0.5"
               style={{ top: lineMenuPos.top, left: lineMenuPos.left }}
               onMouseLeave={() => setLineMenuOpen(false)}
             >

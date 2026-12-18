@@ -1,26 +1,35 @@
 import { create } from 'zustand';
-import type {
-  AlertRule,
-  AlertTriggerEvent,
-  Bar,
-  ChartAppearanceSettings,
-  ChartPaneWorkspaceState,
-  ChartStyle,
-  DataSourceKind,
-  DrawingObject,
-  DrawingType,
-  IndicatorConfig,
-  Interval,
-  LayoutMode,
-  MagnetMode,
-  PaperAccount,
-  PriceScaleMode,
-  RenderMetrics,
-  SyncOptions,
-  ThemeMode,
-  Ticker24h,
-  WorkspaceSnapshot,
+import {
+  resolveFontStack,
+  type AlertRule,
+  type AlertTriggerEvent,
+  type Bar,
+  type ChartAppearanceSettings,
+  type ChartPaneWorkspaceState,
+  type ChartStyle,
+  type DataSourceKind,
+  type DrawingObject,
+  type DrawingType,
+  type FontFamilyPreset,
+  type IndicatorConfig,
+  type Interval,
+  type LayoutMode,
+  type MagnetMode,
+  type PaperAccount,
+  type PriceScaleMode,
+  type RenderMetrics,
+  type SyncOptions,
+  type ThemeMode,
+  type Ticker24h,
+  type WorkspaceSnapshot,
 } from '@tradiya/shared';
+
+function applyDocumentFont(preset: FontFamilyPreset = 'system'): void {
+  if (typeof document === 'undefined') return;
+  const stack = resolveFontStack(preset);
+  document.documentElement.style.setProperty('--tv-font-ui', stack.ui);
+  document.documentElement.style.setProperty('--tv-font-mono', stack.mono);
+}
 import {
   HybridDatafeed,
   ReplayDatafeedProxy,
@@ -132,6 +141,7 @@ const DEFAULT_APPEARANCE: ChartAppearanceSettings = {
   dateFormat: 'yyyy-mm-dd',
 
   // Canvas & Crosshair
+  fontFamily: 'system',
   gridMode: 'both',
   gridStyle: 'solid',
   gridColor: '',
@@ -464,6 +474,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         }
         hybridDatafeed.setSource(saved.dataSource ?? 'mock');
         document.documentElement.setAttribute('data-theme', saved.theme ?? 'dark');
+        applyDocumentFont(mergedAppearance.fontFamily);
         set({
           hydrated: true,
           theme: saved.theme ?? 'dark',
@@ -482,6 +493,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         });
       } else {
         document.documentElement.setAttribute('data-theme', 'dark');
+        applyDocumentFont(DEFAULT_APPEARANCE.fontFamily);
         set({
           hydrated: true,
           alerts: alertEngine.getRules(),
@@ -491,6 +503,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       }
     } catch {
       document.documentElement.setAttribute('data-theme', 'dark');
+      applyDocumentFont(DEFAULT_APPEARANCE.fontFamily);
       set({ hydrated: true });
     }
   },
@@ -552,6 +565,9 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     if (patch.proxyUrl !== undefined) {
       activeProxyFetch = createTauriProxyFetch(patch.proxyUrl);
     }
+    if (patch.fontFamily !== undefined) {
+      applyDocumentFont(next.fontFamily);
+    }
     set({ appearance: next });
     void get().persistSnapshot();
   },
@@ -559,13 +575,13 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   resetAppearance: () => {
     const currentLocale = get().appearance.locale;
     const currentProxy = get().appearance.proxyUrl;
-    set({
-      appearance: {
-        ...DEFAULT_APPEARANCE,
-        locale: currentLocale,
-        proxyUrl: currentProxy,
-      },
-    });
+    const next = {
+      ...DEFAULT_APPEARANCE,
+      locale: currentLocale,
+      proxyUrl: currentProxy,
+    };
+    applyDocumentFont(next.fontFamily);
+    set({ appearance: next });
     void get().persistSnapshot();
   },
 

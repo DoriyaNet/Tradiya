@@ -230,7 +230,9 @@ export function TopBar() {
           title={t(locale, 'topbar.symbolSearch')}
         >
           <IconSearch size={17} />
-          <span>{activeChart.symbol}</span>
+          <span key={activeChart.symbol} className="tv-animate-symbol inline-block">
+            {activeChart.symbol}
+          </span>
         </button>
 
         <div className="tv-divider-v" />
@@ -260,7 +262,7 @@ export function TopBar() {
 
           {openMenu === 'intervals' && (
             <div
-              className="tv-popover fixed p-2 w-44 z-50 grid grid-cols-2 gap-1"
+              className="tv-popover tv-animate-popover fixed p-2 w-44 z-50 grid grid-cols-2 gap-1"
               style={{ top: menuPos.top, left: menuPos.left }}
             >
               {ALL_INTERVALS.map((iv) => (
@@ -298,7 +300,7 @@ export function TopBar() {
 
           {openMenu === 'style' && (
             <div
-              className="tv-popover fixed p-1.5 w-44 z-50 flex flex-col gap-0.5"
+              className="tv-popover tv-animate-popover fixed p-1.5 w-44 z-50 flex flex-col gap-0.5"
               style={{ top: menuPos.top, left: menuPos.left }}
             >
               {CHART_STYLE_OPTIONS.map((opt) => (
@@ -426,7 +428,7 @@ export function TopBar() {
             </button>
 
             {openMenu === 'source' && (
-              <div className="tv-popover absolute top-[38px] right-0 p-1.5 w-60 z-50 flex flex-col gap-0.5">
+              <div className="tv-popover tv-animate-popover absolute top-[38px] right-0 p-1.5 w-60 z-50 flex flex-col gap-0.5">
                 {(['mock', 'binance', 'okx'] as DataSourceKind[]).map((srcId) => (
                   <button
                     key={srcId}
@@ -461,7 +463,7 @@ export function TopBar() {
             </button>
 
             {openMenu === 'layout' && (
-              <div className="tv-popover absolute top-[38px] right-0 p-2.5 w-64 z-50 flex flex-col gap-2">
+              <div className="tv-popover tv-animate-popover absolute top-[38px] right-0 p-2.5 w-64 z-50 flex flex-col gap-2">
                 <div className="text-[12px] font-semibold px-1" style={{ color: 'var(--tv-text-sec)' }}>
                   {t(locale, 'topbar.layout')}
                 </div>

@@ -651,14 +651,22 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
       onMouseDown={() => setActiveChartId(chart.id)}
     >
       {/* Canvas Mount Host */}
-      <div ref={containerRef} className="w-full h-full relative" />
+      <div
+        ref={containerRef}
+        className={`w-full h-full relative transition-opacity duration-200 ${
+          loading ? 'opacity-55' : 'opacity-100'
+        }`}
+      />
 
       {/* Main Pane Top-Left Floating OHLCV + Main Indicators Legend */}
       <div
         className={`pointer-events-none absolute top-2 ${legendLeftOffset} ${legendRightOffset} z-10 flex flex-col gap-1`}
       >
         {(showSymbolTitle || (legendBar && (showOhlcValues || showBarChangeValues || showVolumeInLegend))) && (
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] leading-tight">
+          <div
+            key={`${chart.symbol}-${chart.interval}`}
+            className="tv-animate-symbol flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] leading-tight"
+          >
             {showSymbolTitle && (
               <>
                 <span className="font-bold text-[15px] tracking-tight" style={{ color: 'var(--tv-text)' }}>
@@ -936,7 +944,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
       {/* Floating Selected Drawing Toolbar */}
       {selectedDrawing && (
         <div
-          className="tv-popover absolute top-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1.5"
+          className="tv-popover tv-animate-popover absolute top-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1.5"
           onMouseDown={(e) => e.stopPropagation()}
         >
           <span className="text-[12px] font-medium px-1" style={{ color: 'var(--tv-text-sec)' }}>

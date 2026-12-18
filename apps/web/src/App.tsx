@@ -219,7 +219,7 @@ export function App() {
             <div
               key={tItem.id}
               onClick={() => dismissToast(tItem.id)}
-              className="tv-popover pointer-events-auto px-3.5 py-2.5 w-76 cursor-pointer"
+              className="tv-popover tv-animate-toast pointer-events-auto px-3.5 py-2.5 w-76 cursor-pointer"
               style={{
                 borderLeft: `3px solid ${
                   tItem.kind === 'alert'

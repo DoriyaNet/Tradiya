@@ -197,7 +197,7 @@ export function RightPanel() {
       {/* Resizable Drawer */}
       {rightTab !== null && (
         <div
-          className="relative h-full flex flex-col shrink-0"
+          className="tv-animate-drawer-right relative h-full flex flex-col shrink-0"
           style={{
             width: `${rightWidth}px`,
             backgroundColor: 'var(--tv-surface)',
@@ -232,7 +232,7 @@ export function RightPanel() {
 
           {/* Watchlist + Symbol Details Card */}
           {rightTab === 'watchlist' && (
-            <div className="flex-1 flex flex-col min-h-0">
+            <div key="watchlist" className="tv-animate-symbol flex-1 flex flex-col min-h-0">
               {/* 4-Column Table Header */}
               <div
                 className="grid grid-cols-[minmax(108px,1.4fr)_minmax(76px,1fr)_minmax(60px,0.85fr)_minmax(64px,0.85fr)] gap-1.5 px-3 py-2.5 text-[12px] font-medium shrink-0"
@@ -367,7 +367,7 @@ export function RightPanel() {
 
           {/* Alerts Content */}
           {rightTab === 'alerts' && (
-            <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-3 gap-2.5">
+            <div key="alerts" className="tv-animate-symbol flex-1 flex flex-col min-h-0 overflow-y-auto p-3 gap-2.5">
               <button
                 type="button"
                 onClick={() => setAlertModalOpen(true)}
@@ -476,11 +476,15 @@ export function RightPanel() {
           )}
 
           {/* Data Window Content */}
-          {rightTab === 'dataWindow' && <DataWindowPanel />}
+          {rightTab === 'dataWindow' && (
+            <div key="dataWindow" className="tv-animate-symbol flex-1 flex flex-col min-h-0">
+              <DataWindowPanel />
+            </div>
+          )}
 
           {/* Object Tree Content */}
           {rightTab === 'objects' && (
-            <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-3 gap-2">
+            <div key="objects" className="tv-animate-symbol flex-1 flex flex-col min-h-0 overflow-y-auto p-3 gap-2">
               <div
                 className="text-[12px] font-semibold"
                 style={{ color: 'var(--tv-text-sec)' }}

@@ -198,7 +198,8 @@ export function SymbolDetailsCard({
 
   return (
     <div
-      className="h-full overflow-y-auto px-4 py-3.5 flex flex-col justify-between gap-3 select-none"
+      key={symbol}
+      className="tv-animate-symbol h-full overflow-y-auto px-4 py-3.5 flex flex-col justify-between gap-3 select-none"
       style={{ backgroundColor: 'var(--tv-surface)' }}
     >
       {/* Top Symbol Identity Header */}

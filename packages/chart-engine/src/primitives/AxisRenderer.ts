@@ -48,6 +48,8 @@ export interface PriceAxisRenderOptions {
   highLowMode?: HighLowLabelMode;
   indicatorLabelMode?: IndicatorAxisLabelMode;
   showBidAsk?: boolean;
+  fontFamily?: string;
+  monoFontFamily?: string;
 }
 
 export interface TimeAxisRenderOptions {
@@ -64,6 +66,7 @@ export interface TimeAxisRenderOptions {
   timezoneOffsetHours?: number;
   dateFormat?: DateFormatKind;
   showDayOfWeek?: boolean;
+  monoFontFamily?: string;
 }
 
 interface OccupiedRange {
@@ -112,6 +115,7 @@ function resolveFitFontSize(
   width: number,
   requestedSize: number | undefined,
   samples: string[],
+  monoStack: string,
 ): number {
   const maxAllowedW = Math.max(24, width - 8);
   const startSize =
@@ -120,7 +124,7 @@ function resolveFitFontSize(
       : clampVal(Math.round(width * 0.165), 10, 13);
 
   for (let sz = startSize; sz >= 9; sz -= 0.5) {
-    const testFont = `600 ${sz}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+    const testFont = `600 ${sz}px ${monoStack}`;
     let fits = true;
     for (let i = 0; i < samples.length; i++) {
       if (backend.measureText(samples[i], testFont) > maxAllowedW) {
@@ -183,13 +187,26 @@ export class AxisRenderer {
       }
     }
 
-    const fontSize = resolveFitFontSize(backend, width, opts.fontSize, fitSamples);
+    const uiStack =
+      opts.fontFamily ||
+      '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    const monoStack =
+      opts.monoFontFamily ||
+      'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+
+    const fontSize = resolveFitFontSize(
+      backend,
+      width,
+      opts.fontSize,
+      fitSamples,
+      monoStack,
+    );
     const smSize = Math.max(8.5, fontSize - 0.5);
-    const axisFont = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-    const axisFontBold = `600 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-    const pillFontSm = `600 ${smSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-    const badgeFont = `600 ${Math.max(9.5, fontSize - 0.5)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-    const countdownFont = `${Math.max(9, fontSize - 1)}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+    const axisFont = `${fontSize}px ${monoStack}`;
+    const axisFontBold = `600 ${fontSize}px ${monoStack}`;
+    const pillFontSm = `600 ${smSize}px ${monoStack}`;
+    const badgeFont = `600 ${Math.max(9.5, fontSize - 0.5)}px ${uiStack}`;
+    const countdownFont = `${Math.max(9, fontSize - 1)}px ${monoStack}`;
 
     backend.clear(theme.surface);
 
@@ -447,6 +464,7 @@ export class AxisRenderer {
     tags: readonly ExternalAxisTag[],
     priceScale: PriceScale,
     fontSize?: number,
+    fontFamily?: string,
   ): void {
     if (side === 'none' || tags.length === 0) return;
     const { width, height } = backend;
@@ -454,7 +472,9 @@ export class AxisRenderer {
 
     const resolvedSize =
       fontSize && fontSize > 0 ? clampVal(fontSize - 1, 9, 13) : 11;
-    const tagFont = `600 ${resolvedSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+    const uiStack =
+      fontFamily || '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    const tagFont = `600 ${resolvedSize}px ${uiStack}`;
 
     // Optional horizontal guide lines (e.g. High/Low line or Bid/Ask lines)
     for (let i = 0; i < tags.length; i++) {
@@ -491,8 +511,11 @@ export class AxisRenderer {
     const { theme, ticks, chartWidth } = opts;
     const fontSize =
       opts.fontSize && opts.fontSize > 0 ? clampVal(Math.round(opts.fontSize), 9, 16) : 12;
-    const axisFont = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
-    const axisFontBold = `600 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+    const monoStack =
+      opts.monoFontFamily ||
+      'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+    const axisFont = `${fontSize}px ${monoStack}`;
+    const axisFontBold = `600 ${fontSize}px ${monoStack}`;
     backend.clear(theme.surface);
 
     // Top border

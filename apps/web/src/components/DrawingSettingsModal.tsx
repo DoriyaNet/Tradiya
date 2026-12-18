@@ -108,13 +108,13 @@ export function DrawingSettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
+      className="tv-animate-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
       onMouseDown={onClose}
     >
       <form
         onSubmit={handleSubmit}
         onMouseDown={(e) => e.stopPropagation()}
-        className="tv-popover w-[520px] max-w-[94vw] max-h-[84vh] overflow-hidden flex flex-col"
+        className="tv-popover tv-animate-modal w-[520px] max-w-[94vw] max-h-[84vh] overflow-hidden flex flex-col"
       >
         {/* Header */}
         <div
