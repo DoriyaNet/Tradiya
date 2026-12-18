@@ -14,6 +14,7 @@ const baseProps = (size: number, className?: string) => ({
   strokeWidth: 1.4,
   strokeLinecap: 'round' as const,
   strokeLinejoin: 'round' as const,
+  style: { flexShrink: 0 },
   className,
 });
 
@@ -257,10 +258,10 @@ export function IconChevronDown({ size = 12, className }: IconProps): ReactEleme
   );
 }
 
-export function IconClose({ size = 14, className }: IconProps): ReactElement {
+export function IconClose({ size = 16, className }: IconProps): ReactElement {
   return (
-    <svg {...baseProps(size, className)}>
-      <path d="M6 6l12 12M18 6L6 18" />
+    <svg {...baseProps(size, className)} strokeWidth={1.75}>
+      <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />
     </svg>
   );
 }
@@ -449,6 +450,26 @@ export function IconWindowClose({ size = 12, className }: IconProps): ReactEleme
       className={className}
     >
       <path d="M2 2l8 8M10 2L2 10" />
+    </svg>
+  );
+}
+
+export function IconPanelLeftOpen({ size = 18, className }: IconProps): ReactElement {
+  return (
+    <svg {...baseProps(size, className)}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16" />
+      <path d="M13 9l3 3-3 3" />
+    </svg>
+  );
+}
+
+export function IconPanelLeftClose({ size = 18, className }: IconProps): ReactElement {
+  return (
+    <svg {...baseProps(size, className)}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16" />
+      <path d="M16 9l-3 3 3 3" />
     </svg>
   );
 }

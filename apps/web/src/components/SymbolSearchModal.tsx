@@ -111,15 +111,15 @@ export function SymbolSearchModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-16 bg-black/50"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
       onMouseDown={() => setOpen(false)}
     >
       <div
-        className="tv-popover w-[580px] max-w-[92vw] overflow-hidden flex flex-col"
+        className="tv-popover w-[680px] max-w-[94vw] max-h-[82vh] overflow-hidden flex flex-col"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div
-          className="h-12 px-4 flex items-center gap-2.5"
+          className="h-12 px-4 flex items-center gap-2.5 shrink-0"
           style={{ borderBottom: '1px solid var(--tv-border)' }}
         >
           <IconSearch size={18} />
@@ -148,11 +148,11 @@ export function SymbolSearchModal() {
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="tv-btn h-8 w-8 p-0"
+            className="tv-modal-close"
             aria-label={t(locale, 'common.close')}
             title={t(locale, 'common.close')}
           >
-            <IconClose size={15} />
+            <IconClose size={18} />
           </button>
         </div>
 
@@ -177,7 +177,7 @@ export function SymbolSearchModal() {
           </div>
         )}
 
-        <div className="max-h-[440px] overflow-y-auto">
+        <div className="flex-1 min-h-0 overflow-y-auto">
           {filtered.length === 0 && !showQuickRow && !loading ? (
             <div
               className="px-4 py-8 text-center text-[13px]"

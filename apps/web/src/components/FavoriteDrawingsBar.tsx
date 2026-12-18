@@ -13,17 +13,13 @@ export interface FavoriteDrawingsBarProps {
 }
 
 interface ToolMeta {
-  shortEn: string;
-  shortZh: string;
   renderIcon: () => ReactElement;
 }
 
 const TOOL_META: Record<DrawingType, ToolMeta> = {
   trendline: {
-    shortEn: 'TL',
-    shortZh: '趋势',
     renderIcon: () => (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
         <circle cx="6" cy="17" r="2" />
         <circle cx="18" cy="7" r="2" />
         <path d="M7.6 15.7L16.4 8.3" />
@@ -31,20 +27,16 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
     ),
   },
   ray: {
-    shortEn: 'Ray',
-    shortZh: '射线',
     renderIcon: () => (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
         <circle cx="6" cy="17" r="2" />
         <path d="M7.6 15.7L20 5" />
       </svg>
     ),
   },
   extended_line: {
-    shortEn: 'Ext',
-    shortZh: '延长',
     renderIcon: () => (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
         <path d="M3 19L21 5" />
         <circle cx="9" cy="14.3" r="1.6" fill="currentColor" />
         <circle cx="15" cy="9.7" r="1.6" fill="currentColor" />
@@ -52,75 +44,59 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
     ),
   },
   hline: {
-    shortEn: 'HLine',
-    shortZh: '水平',
     renderIcon: () => (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
         <path d="M3 12h18" />
         <circle cx="12" cy="12" r="2" fill="currentColor" />
       </svg>
     ),
   },
   vline: {
-    shortEn: 'VLine',
-    shortZh: '垂直',
     renderIcon: () => (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
         <path d="M12 3v18" />
         <circle cx="12" cy="12" r="2" fill="currentColor" />
       </svg>
     ),
   },
   channel: {
-    shortEn: 'Ch',
-    shortZh: '通道',
     renderIcon: () => (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
         <path d="M4 15L18 5M6 19L20 9" />
       </svg>
     ),
   },
   fib_retracement: {
-    shortEn: 'Fib',
-    shortZh: '斐波',
     renderIcon: () => (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
-        <path d="M4 6h16M4 12h16M4 18h16" />
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
+        <path d="M4 6h16M4 10h16M4 14h16M4 18h16" />
       </svg>
     ),
   },
   rect: {
-    shortEn: 'Rect',
-    shortZh: '矩形',
     renderIcon: () => (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round">
         <rect x="4" y="6" width="16" height="12" rx="1" />
       </svg>
     ),
   },
   price_range: {
-    shortEn: 'Rng',
-    shortZh: '测距',
     renderIcon: () => (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
         <path d="M5 17V7h14v10M12 7v10m-3-3l3 3 3-3" />
       </svg>
     ),
   },
   text: {
-    shortEn: 'Txt',
-    shortZh: '文字',
     renderIcon: () => (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round">
         <path d="M5 6h14M12 6v13M9 19h6" />
       </svg>
     ),
   },
   arrow: {
-    shortEn: 'Arr',
-    shortZh: '箭头',
     renderIcon: () => (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
         <path d="M5 19L19 5M11 5h8v8" />
       </svg>
     ),
@@ -196,7 +172,7 @@ export function FavoriteDrawingsBar({
   return (
     <div
       ref={barRef}
-      className="tv-popover fixed z-40 flex items-center gap-0.5 px-1.5 py-1 rounded-full select-none"
+      className="tv-popover fixed z-40 flex items-center gap-1 px-1.5 py-1 rounded-full select-none"
       style={{ left: pos.x, top: pos.y }}
     >
       {/* Drag Handle */}
@@ -205,7 +181,7 @@ export function FavoriteDrawingsBar({
         onMouseDown={startDrag}
         title={dragTooltip}
         aria-label={dragTooltip}
-        className="flex items-center justify-center w-4 h-6 border-0 bg-transparent cursor-grab active:cursor-grabbing p-0"
+        className="flex items-center justify-center w-4 h-7 border-0 bg-transparent cursor-grab active:cursor-grabbing p-0"
         style={{ color: 'var(--tv-text-sec)' }}
       >
         <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
@@ -234,6 +210,7 @@ export function FavoriteDrawingsBar({
           <div key={tool} className="relative group flex items-center">
             <button
               type="button"
+              aria-label={fullTitle}
               title={
                 isZh
                   ? `${fullTitle}（右键取消收藏）`
@@ -244,12 +221,11 @@ export function FavoriteDrawingsBar({
                 e.preventDefault();
                 onRemoveFavorite(tool);
               }}
-              className={`tv-btn h-7 px-2.5 text-[12px] rounded-full ${
+              className={`tv-btn w-8 h-8 p-0 rounded-full ${
                 isActive ? 'is-active' : ''
               }`}
             >
               {meta.renderIcon()}
-              <span>{isZh ? meta.shortZh : meta.shortEn}</span>
             </button>
             <button
               type="button"

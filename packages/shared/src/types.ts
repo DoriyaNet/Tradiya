@@ -518,6 +518,18 @@ export type RendererBackendKind = 'canvas2d' | 'webgl2';
 
 export type CandleColorScheme = 'international' | 'asian';
 
+export type LineDashStyle = 'solid' | 'dashed' | 'dotted';
+
+export type GridMode = 'both' | 'vertical' | 'horizontal' | 'none';
+
+export type ScaleButtonsMode = 'always' | 'hover' | 'never';
+
+export type HighLowLabelMode = 'name_value' | 'name_value_line' | 'value' | 'none';
+
+export type IndicatorAxisLabelMode = 'name_value' | 'value' | 'none';
+
+export type DateFormatKind = 'yyyy-mm-dd' | 'yyyy/mm/dd' | 'locale';
+
 export interface ChartAppearanceSettings {
   locale: Locale;
   showGrid: boolean;
@@ -529,6 +541,61 @@ export interface ChartAppearanceSettings {
   candleColorScheme: CandleColorScheme;
   rendererBackend: RendererBackendKind;
   proxyUrl: string;
+
+  // Symbol & Candles
+  candleUpColor?: string;
+  candleDownColor?: string;
+  showCandleWick?: boolean;
+  wickUpColor?: string;
+  wickDownColor?: string;
+  showCandleBorder?: boolean;
+  borderUpColor?: string;
+  borderDownColor?: string;
+  showLastPriceLine?: boolean;
+  lastPriceLineStyle?: LineDashStyle;
+  timezoneOffsetHours?: number;
+
+  // Status line
+  showSymbolTitle?: boolean;
+  showOhlcValues?: boolean;
+  showBarChangeValues?: boolean;
+  showVolumeInLegend?: boolean;
+  showIndicatorTitles?: boolean;
+  showIndicatorValues?: boolean;
+
+  // Scales & lines
+  showLastPriceLabel?: boolean;
+  showQuoteCurrencyBadge?: boolean;
+  priceScaleInverted?: boolean;
+  axisFontSize?: number;
+  topMarginPct?: number;
+  bottomMarginPct?: number;
+  rightOffsetBars?: number;
+  scaleButtonsMode?: ScaleButtonsMode;
+  noOverlappingLabels?: boolean;
+  highLowLabelMode?: HighLowLabelMode;
+  indicatorAxisLabelMode?: IndicatorAxisLabelMode;
+  showBidAskLines?: boolean;
+  showDayOfWeek?: boolean;
+  dateFormat?: DateFormatKind;
+
+  // Canvas & Crosshair
+  gridMode?: GridMode;
+  gridStyle?: LineDashStyle;
+  gridColor?: string;
+  customBgColor?: string;
+  crosshairVisible?: boolean;
+  crosshairStyle?: LineDashStyle;
+  crosshairWidth?: number;
+  crosshairColor?: string;
+  watermarkOpacity?: number;
+  showPaneScaleButtons?: boolean;
+
+  // Trading
+  showPositionsOnChart?: boolean;
+  showOrdersOnChart?: boolean;
+  showAlertsOnChart?: boolean;
+  showQuickBuySellButtons?: boolean;
 }
 
 export interface PaneRectInfo {

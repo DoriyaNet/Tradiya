@@ -72,91 +72,166 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-.tv-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--tv-text);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  transition: background-color 80ms ease, color 80ms ease;
-}
+@layer components {
+  .tv-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--tv-text);
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition: background-color 80ms ease, color 80ms ease;
+  }
 
-.tv-btn:hover:not(:disabled) {
-  background-color: var(--tv-hover);
-}
+  .tv-btn:hover:not(:disabled) {
+    background-color: var(--tv-hover);
+  }
 
-.tv-btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
+  .tv-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
 
-.tv-btn.is-active {
-  color: var(--tv-accent);
-  background-color: var(--tv-accent-soft);
-}
+  .tv-btn.is-active {
+    color: var(--tv-accent);
+    background-color: var(--tv-accent-soft);
+  }
 
-.tv-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 42px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--tv-text-sec);
-  cursor: pointer;
-  transition: background-color 80ms ease, color 80ms ease;
-}
+  .tv-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 42px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--tv-text-sec);
+    cursor: pointer;
+    transition: background-color 80ms ease, color 80ms ease;
+  }
 
-.tv-icon-btn:hover {
-  background-color: var(--tv-hover);
-  color: var(--tv-text);
-}
+  .tv-icon-btn:hover {
+    background-color: var(--tv-hover);
+    color: var(--tv-text);
+  }
 
-.tv-icon-btn.is-active {
-  color: var(--tv-accent);
-  background-color: var(--tv-accent-soft);
-}
+  .tv-icon-btn.is-active {
+    color: var(--tv-accent);
+    background-color: var(--tv-accent-soft);
+  }
 
-.tv-divider-v {
-  width: 1px;
-  height: 22px;
-  background-color: var(--tv-border);
-  margin: 0 5px;
-  flex-shrink: 0;
-}
+  .tv-modal-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    flex-shrink: 0;
+    background: transparent;
+    color: var(--tv-text-sec);
+    cursor: pointer;
+    transition: background-color 80ms ease, color 80ms ease;
+  }
 
-.tv-popover {
-  background-color: var(--tv-surface);
-  border: 1px solid var(--tv-border);
-  border-radius: 6px;
-  box-shadow: var(--tv-modal-shadow);
-  color: var(--tv-text);
-}
+  .tv-modal-close:hover {
+    background-color: var(--tv-hover);
+    color: var(--tv-text);
+  }
 
-.tv-input {
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--tv-border);
-  border-radius: 5px;
-  background-color: var(--tv-bg);
-  color: var(--tv-text);
-  font-size: 13px;
-  outline: none;
-}
+  .tv-divider-v {
+    width: 1px;
+    height: 22px;
+    background-color: var(--tv-border);
+    margin: 0 5px;
+    flex-shrink: 0;
+  }
 
-.tv-input:focus {
-  border-color: var(--tv-accent);
+  .tv-popover {
+    background-color: var(--tv-surface);
+    border: 1px solid var(--tv-border);
+    border-radius: 6px;
+    box-shadow: var(--tv-modal-shadow);
+    color: var(--tv-text);
+  }
+
+  .tv-input {
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--tv-border);
+    border-radius: 5px;
+    background-color: var(--tv-bg);
+    color: var(--tv-text);
+    font-size: 13px;
+    outline: none;
+  }
+
+  .tv-input:focus {
+    border-color: var(--tv-accent);
+  }
+
+  /* Windows custom caption controls */
+  .tv-win-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 46px;
+    height: 100%;
+    border: 0;
+    background: transparent;
+    color: var(--tv-text-sec);
+    cursor: pointer;
+    transition: background-color 90ms ease, color 90ms ease;
+  }
+
+  .tv-win-btn:hover {
+    background-color: var(--tv-hover);
+    color: var(--tv-text);
+  }
+
+  .tv-win-btn-close:hover {
+    background-color: #e81123;
+    color: #ffffff;
+  }
+
+  .tv-loading-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 20px;
+    padding: 0 2px;
+  }
+
+  .tv-loading-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background-color: var(--tv-text-sec);
+    animation: tv-dot-pulse 1.2s ease-in-out infinite both;
+  }
+
+  .tv-loading-dot:nth-child(1) {
+    animation-delay: 0s;
+  }
+
+  .tv-loading-dot:nth-child(2) {
+    animation-delay: 0.16s;
+  }
+
+  .tv-loading-dot:nth-child(3) {
+    animation-delay: 0.32s;
+  }
 }
 
 /* Custom crisp thin scrollbar */
@@ -186,30 +261,6 @@ body,
   scrollbar-width: none;
 }
 
-/* Windows custom caption controls */
-.tv-win-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 46px;
-  height: 100%;
-  border: 0;
-  background: transparent;
-  color: var(--tv-text-sec);
-  cursor: pointer;
-  transition: background-color 90ms ease, color 90ms ease;
-}
-
-.tv-win-btn:hover {
-  background-color: var(--tv-hover);
-  color: var(--tv-text);
-}
-
-.tv-win-btn-close:hover {
-  background-color: #e81123;
-  color: #ffffff;
-}
-
 /* TradingView-style 3-dot pulsing loading indicator */
 @keyframes tv-dot-pulse {
   0%,
@@ -222,32 +273,4 @@ body,
     opacity: 1;
     transform: scale(1.15);
   }
-}
-
-.tv-loading-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 20px;
-  padding: 0 2px;
-}
-
-.tv-loading-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 9999px;
-  background-color: var(--tv-text-sec);
-  animation: tv-dot-pulse 1.2s ease-in-out infinite both;
-}
-
-.tv-loading-dot:nth-child(1) {
-  animation-delay: 0s;
-}
-
-.tv-loading-dot:nth-child(2) {
-  animation-delay: 0.16s;
-}
-
-.tv-loading-dot:nth-child(3) {
-  animation-delay: 0.32s;
 }

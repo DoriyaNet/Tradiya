@@ -18,6 +18,12 @@ export interface TradingHitRegion {
   price: number;
 }
 
+export interface TradingOverlayVisibility {
+  showPositions?: boolean;
+  showOrders?: boolean;
+  showAlerts?: boolean;
+}
+
 const PILL_FONT = '600 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
 
 export class TradingOverlay {
@@ -55,13 +61,15 @@ export class TradingOverlay {
     orders: readonly PaperOrder[],
     alerts: readonly AlertRule[],
     activeSymbol: string,
+    visibility: TradingOverlayVisibility = {},
   ): void {
     this.hitRegions = [];
     const { width, height } = backend;
     if (width <= 0 || height <= 0) return;
 
     // 1. Alerts
-    for (let i = 0; i < alerts.length; i++) {
+    if (visibility.showAlerts !== false) {
+      for (let i = 0; i < alerts.length; i++) {
       const alert = alerts[i];
       if (!alert.active) continue;
       if (activeSymbol && alert.symbol !== activeSymbol) continue;
@@ -87,8 +95,10 @@ export class TradingOverlay {
         baseline: 'middle',
       });
     }
+    }
 
     // 2. Positions
+    if (visibility.showPositions !== false) {
     for (let i = 0; i < positions.length; i++) {
       const pos = positions[i];
       if (activeSymbol && pos.symbol !== activeSymbol) continue;
@@ -182,8 +192,10 @@ export class TradingOverlay {
         );
       }
     }
+    }
 
     // 3. Open Orders
+    if (visibility.showOrders !== false) {
     for (let i = 0; i < orders.length; i++) {
       const order = orders[i];
       if (order.status !== 'open') continue;
@@ -234,6 +246,7 @@ export class TradingOverlay {
           theme.downColor,
         );
       }
+    }
     }
   }
 

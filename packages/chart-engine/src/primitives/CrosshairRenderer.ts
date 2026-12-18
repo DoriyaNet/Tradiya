@@ -1,5 +1,12 @@
-import type { ChartTheme } from '@tradiya/shared';
+import type { ChartTheme, LineDashStyle } from '@tradiya/shared';
 import type { IRendererBackend } from '../renderer/IRendererBackend';
+
+export interface CrosshairRenderOptions {
+  visible?: boolean;
+  style?: LineDashStyle;
+  width?: number;
+  color?: string;
+}
 
 export interface CrosshairState {
   x: number;
@@ -33,20 +40,31 @@ export class CrosshairRenderer {
     theme: ChartTheme,
     measurement?: MeasurementState | null,
     zoomBox?: ZoomBoxRect | null,
+    opts: CrosshairRenderOptions = {},
   ): void {
     const { width, height } = backend;
     if (width <= 0 || height <= 0) return;
 
-    if (state.visible) {
+    if (state.visible && opts.visible !== false) {
+      const lineStyle = opts.style ?? 'dashed';
+      const lineWidth = opts.width ?? 1;
+      const lineColor = opts.color || theme.crosshair;
+
       backend.save();
-      backend.setLineDash([4, 4]);
+      if (lineStyle === 'dashed') {
+        backend.setLineDash([4, 4]);
+      } else if (lineStyle === 'dotted') {
+        backend.setLineDash([1.5, 3]);
+      } else {
+        backend.setLineDash([]);
+      }
 
       if (state.x >= 0 && state.x <= width) {
-        backend.drawLine(state.x, 0, state.x, height, theme.crosshair, 1);
+        backend.drawLine(state.x, 0, state.x, height, lineColor, lineWidth);
       }
 
       if (state.y !== null && state.y >= 0 && state.y <= height) {
-        backend.drawLine(0, state.y, width, state.y, theme.crosshair, 1);
+        backend.drawLine(0, state.y, width, state.y, lineColor, lineWidth);
       }
 
       backend.restore();

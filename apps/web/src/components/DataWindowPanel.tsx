@@ -8,11 +8,11 @@ import {
   formatSymbolPrice,
 } from './SymbolDetailsCard';
 
-function formatBarTime(epochSec: number | null): string {
+function formatBarTime(epochSec: number | null, timezoneOffsetHours: number): string {
   if (epochSec === null || !Number.isFinite(epochSec)) return '—';
-  const d = new Date(epochSec * 1000);
+  const d = new Date(epochSec * 1000 + timezoneOffsetHours * 3600 * 1000);
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
 
 function formatIndicatorValue(val: number | null): string {
@@ -32,6 +32,7 @@ function formatIndicatorValue(val: number | null): string {
 export function DataWindowPanel() {
   const activeCrosshairData = useWorkspaceStore((s) => s.activeCrosshairData);
   const locale = useWorkspaceStore((s) => s.appearance.locale);
+  const timezoneOffsetHours = useWorkspaceStore((s) => s.appearance.timezoneOffsetHours ?? 8);
 
   if (!activeCrosshairData || !activeCrosshairData.bar) {
     return (
@@ -65,7 +66,7 @@ export function DataWindowPanel() {
   }> = [
     {
       label: t(locale, 'dw.time'),
-      value: formatBarTime(time ?? bar.time),
+      value: formatBarTime(time ?? bar.time, timezoneOffsetHours),
     },
     {
       label: t(locale, 'dw.open'),

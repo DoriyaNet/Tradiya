@@ -284,6 +284,10 @@ describe('TimeScale', () => {
     expect(TimeScale.formatCrosshairTime(sampleTime, '1d', 'zh-CN')).toBe('2026年12月18日');
     expect(TimeScale.formatCrosshairTime(sampleTime, '15m', 'en-US')).toBe('2026-12-18 10:30');
     expect(TimeScale.formatCrosshairTime(sampleTime, '1d', 'en-US')).toBe('2026-12-18');
+    expect(TimeScale.formatCrosshairTime(sampleTime, '15m', 'en-US', 8)).toBe('2026-12-18 18:30');
+    expect(TimeScale.formatCrosshairTime(sampleTime, '15m', 'zh-CN', 8)).toBe('2026年12月18日 18:30');
+    expect(TimeScale.formatCrosshairTime(sampleTime, '15m', 'zh-CN', 8, 'yyyy-mm-dd', true)).toBe('周五 2026-12-18 18:30');
+    expect(TimeScale.formatCrosshairTime(sampleTime, '1d', 'en-US', 0, 'yyyy/mm/dd', true)).toBe('Fri 2026/12/18');
   });
 });
 
@@ -311,6 +315,16 @@ describe('PriceScale', () => {
     const idxScale = new PriceScale('indexed100');
     idxScale.basePrice = 200;
     expect(idxScale.formatPrice(250, 0.01)).toBe('125.00');
+
+    // Inverted scale round-trip
+    const inv = new PriceScale('normal');
+    inv.inverted = true;
+    inv.updateAutoRange(80, 160);
+    expect(inv.priceToY(80, height)).toBeLessThan(inv.priceToY(160, height));
+    for (const p of [80, 100, 125, 160]) {
+      const y = inv.priceToY(p, height);
+      expect(inv.yToPrice(y, height)).toBeCloseTo(p, 6);
+    }
   });
 
   it('generates clean Nice Numbers ticks and supports zoomAtY & panByY', () => {
@@ -1151,15 +1165,22 @@ describe('ChartEngine M4-M6 features', () => {
 
     const panes = engine.getPanes();
     const mainAxisTexts = drawnTexts.get(panes[0].priceAxisCanvas as unknown as MockNode) ?? [];
+    const mainTopTexts = drawnTexts.get(panes[0].topCanvas as unknown as MockNode) ?? [];
     expect(mainAxisTexts).toContain('0.5623');
     expect(mainAxisTexts.some((t) => /^\d\.\d{4}$/.test(t))).toBe(true);
     expect(mainAxisTexts).not.toContain('0');
     expect(mainAxisTexts).not.toContain('1');
+    // High/Low name badges sit outside the price axis on topCanvas, not crammed inside the scale
+    expect(mainAxisTexts.some((t) => t.includes('最高') || t.includes('最低'))).toBe(false);
+    expect(mainTopTexts).toContain('最高价');
+    expect(mainTopTexts).toContain('最低价');
 
-    // Volume sub-pane renders compact M/K labels instead of raw 50000000
+    // Volume sub-pane renders compact M/K labels instead of raw 50000000, and 'VOL' badge on topCanvas
     const volAxisTexts = drawnTexts.get(panes[1].priceAxisCanvas as unknown as MockNode) ?? [];
+    const volTopTexts = drawnTexts.get(panes[1].topCanvas as unknown as MockNode) ?? [];
     expect(volAxisTexts.some((t) => t.endsWith('M'))).toBe(true);
     expect(volAxisTexts.some((t) => /^\d{7,}$/.test(t))).toBe(false);
+    expect(volTopTexts).toContain('VOL');
 
     // 2. PEPEUSDT with fallback pricescale=100, minMove=1 auto-refines precision
     const pepeBars: Bar[] = Array.from({ length: 30 }, (_, i) => {

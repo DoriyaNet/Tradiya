@@ -93,6 +93,61 @@ const DEFAULT_APPEARANCE: ChartAppearanceSettings = {
   candleColorScheme: 'international',
   rendererBackend: 'canvas2d',
   proxyUrl: '',
+
+  // Symbol & Candles
+  candleUpColor: '',
+  candleDownColor: '',
+  showCandleWick: true,
+  wickUpColor: '',
+  wickDownColor: '',
+  showCandleBorder: true,
+  borderUpColor: '',
+  borderDownColor: '',
+  showLastPriceLine: true,
+  lastPriceLineStyle: 'dashed',
+  timezoneOffsetHours: 8,
+
+  // Status line
+  showSymbolTitle: true,
+  showOhlcValues: true,
+  showBarChangeValues: true,
+  showVolumeInLegend: true,
+  showIndicatorTitles: true,
+  showIndicatorValues: true,
+
+  // Scales & lines
+  showLastPriceLabel: true,
+  showQuoteCurrencyBadge: true,
+  priceScaleInverted: false,
+  axisFontSize: 0,
+  topMarginPct: 10,
+  bottomMarginPct: 10,
+  rightOffsetBars: 10,
+  scaleButtonsMode: 'hover',
+  noOverlappingLabels: true,
+  highLowLabelMode: 'name_value',
+  indicatorAxisLabelMode: 'name_value',
+  showBidAskLines: false,
+  showDayOfWeek: true,
+  dateFormat: 'yyyy-mm-dd',
+
+  // Canvas & Crosshair
+  gridMode: 'both',
+  gridStyle: 'solid',
+  gridColor: '',
+  customBgColor: '',
+  crosshairVisible: true,
+  crosshairStyle: 'dashed',
+  crosshairWidth: 1,
+  crosshairColor: '',
+  watermarkOpacity: 0.06,
+  showPaneScaleButtons: true,
+
+  // Trading
+  showPositionsOnChart: true,
+  showOrdersOnChart: true,
+  showAlertsOnChart: true,
+  showQuickBuySellButtons: false,
 };
 
 function createDefaultIndicators(): IndicatorConfig[] {
@@ -203,6 +258,7 @@ export interface WorkspaceStoreState {
   activeTool: DrawingType | null;
   zoomBoxMode: boolean;
   showFavoritesBar: boolean;
+  leftBarExpanded: boolean;
   magnetMode: MagnetMode;
   hideAllDrawings: boolean;
   lockAllDrawings: boolean;
@@ -245,6 +301,7 @@ export interface WorkspaceStoreState {
   setActiveChartId: (id: string) => void;
   updateChartState: (id: string, patch: Partial<ChartPaneWorkspaceState>) => void;
   updateAppearance: (patch: Partial<ChartAppearanceSettings>) => void;
+  resetAppearance: () => void;
   setActiveSymbol: (symbol: string) => void;
   setActiveInterval: (interval: Interval) => void;
   setActiveChartStyle: (style: ChartStyle) => void;
@@ -275,6 +332,7 @@ export interface WorkspaceStoreState {
   setActiveTool: (tool: DrawingType | null) => void;
   setZoomBoxMode: (active: boolean) => void;
   setShowFavoritesBar: (show: boolean) => void;
+  toggleLeftBarExpanded: () => void;
   setActiveCrosshairData: (data: ActiveCrosshairData | null) => void;
   setMagnetMode: (mode: MagnetMode) => void;
   setHideAllDrawings: (hidden: boolean) => void;
@@ -347,6 +405,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   activeTool: null,
   zoomBoxMode: false,
   showFavoritesBar: true,
+  leftBarExpanded: false,
   magnetMode: 'off',
   hideAllDrawings: false,
   lockAllDrawings: false,
@@ -497,6 +556,19 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     void get().persistSnapshot();
   },
 
+  resetAppearance: () => {
+    const currentLocale = get().appearance.locale;
+    const currentProxy = get().appearance.proxyUrl;
+    set({
+      appearance: {
+        ...DEFAULT_APPEARANCE,
+        locale: currentLocale,
+        proxyUrl: currentProxy,
+      },
+    });
+    void get().persistSnapshot();
+  },
+
   setActiveSymbol: (symbol) => {
     const s = get();
     const nextCharts = s.charts.map((c) => {
@@ -636,6 +708,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       activeTool: zoomBoxMode ? null : s.activeTool,
     })),
   setShowFavoritesBar: (showFavoritesBar) => set({ showFavoritesBar }),
+  toggleLeftBarExpanded: () => set((s) => ({ leftBarExpanded: !s.leftBarExpanded })),
   setActiveCrosshairData: (activeCrosshairData) => set({ activeCrosshairData }),
   setMagnetMode: (magnetMode) => set({ magnetMode }),
   setHideAllDrawings: (hideAllDrawings) => set({ hideAllDrawings }),

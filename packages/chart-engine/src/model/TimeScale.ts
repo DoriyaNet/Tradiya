@@ -1,4 +1,4 @@
-import type { Interval, Locale, TimeRangePreset } from '@tradiya/shared';
+import type { DateFormatKind, Interval, Locale, TimeRangePreset } from '@tradiya/shared';
 import { intervalToSeconds } from '@tradiya/shared';
 import type { ColumnarBarStore } from './ColumnarBarStore';
 
@@ -52,6 +52,7 @@ function pad2(n: number): string {
 export class TimeScale {
   private _barSpacing: number;
   private _rightOffset: number;
+  private _defaultRightOffset: number = DEFAULT_RIGHT_OFFSET;
   private _baseIndex = 0;
 
   constructor(
@@ -60,6 +61,16 @@ export class TimeScale {
   ) {
     this._barSpacing = clamp(barSpacing, MIN_BAR_SPACING, MAX_BAR_SPACING);
     this._rightOffset = rightOffset;
+  }
+
+  get defaultRightOffset(): number {
+    return this._defaultRightOffset;
+  }
+
+  set defaultRightOffset(val: number) {
+    if (Number.isFinite(val)) {
+      this._defaultRightOffset = clamp(val, 0, 100);
+    }
   }
 
   get barSpacing(): number {
@@ -112,7 +123,7 @@ export class TimeScale {
    */
   resetScale(): void {
     this._barSpacing = DEFAULT_BAR_SPACING;
-    this._rightOffset = DEFAULT_RIGHT_OFFSET;
+    this._rightOffset = this._defaultRightOffset;
   }
 
   /**
@@ -247,7 +258,7 @@ export class TimeScale {
   }
 
   scrollToRealTime(): void {
-    this._rightOffset = DEFAULT_RIGHT_OFFSET;
+    this._rightOffset = this._defaultRightOffset;
   }
 
   setVisibleLogicalRange(from: number, to: number, width: number): void {
@@ -303,6 +314,7 @@ export class TimeScale {
     width: number,
     interval: Interval,
     locale: Locale = 'zh-CN',
+    timezoneOffsetHours: number = 0,
   ): TimeTickMark[] {
     const len = store.length;
     if (len === 0 || width <= 0) return [];
@@ -317,6 +329,7 @@ export class TimeScale {
 
     const isDailyOrHigher = interval === '1d' || interval === '1w';
     const isZh = locale === 'zh-CN';
+    const tzShiftMs = timezoneOffsetHours * 3600 * 1000;
 
     let prevYear = -1;
     let prevMonth = -1;
@@ -324,7 +337,7 @@ export class TimeScale {
     let prevHour = -1;
 
     if (startIdx > 0) {
-      const prevD = new Date(times[startIdx - 1] * 1000);
+      const prevD = new Date(times[startIdx - 1] * 1000 + tzShiftMs);
       prevYear = prevD.getUTCFullYear();
       prevMonth = prevD.getUTCMonth();
       prevDate = prevD.getUTCDate();
@@ -335,7 +348,7 @@ export class TimeScale {
       const t = times[i];
       const x = this.indexToX(i, width);
       if (x < 12 || x > width - 12) {
-        const dSkip = new Date(t * 1000);
+        const dSkip = new Date(t * 1000 + tzShiftMs);
         prevYear = dSkip.getUTCFullYear();
         prevMonth = dSkip.getUTCMonth();
         prevDate = dSkip.getUTCDate();
@@ -343,7 +356,7 @@ export class TimeScale {
         continue;
       }
 
-      const d = new Date(t * 1000);
+      const d = new Date(t * 1000 + tzShiftMs);
       const year = d.getUTCFullYear();
       const month = d.getUTCMonth();
       const date = d.getUTCDate();
@@ -428,26 +441,45 @@ export class TimeScale {
     timeSeconds: number,
     interval: Interval,
     locale: Locale = 'zh-CN',
+    timezoneOffsetHours: number = 0,
+    dateFormat: DateFormatKind = 'locale',
+    showDayOfWeek: boolean = false,
   ): string {
-    const d = new Date(timeSeconds * 1000);
+    const d = new Date(timeSeconds * 1000 + timezoneOffsetHours * 3600 * 1000);
     const yyyy = d.getUTCFullYear();
     const monthNum = d.getUTCMonth() + 1;
     const dayNum = d.getUTCDate();
-    if (locale === 'zh-CN') {
-      if (interval === '1d' || interval === '1w') {
-        return `${yyyy}年${monthNum}月${dayNum}日`;
-      }
-      const hh = pad2(d.getUTCHours());
-      const min = pad2(d.getUTCMinutes());
-      return `${yyyy}年${monthNum}月${dayNum}日 ${hh}:${min}`;
-    }
     const mm = pad2(monthNum);
     const dd = pad2(dayNum);
-    if (interval === '1d' || interval === '1w') {
-      return `${yyyy}-${mm}-${dd}`;
-    }
+
+    const weekdayZh = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    const weekdayEn = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const dayPrefix = showDayOfWeek
+      ? `${locale === 'zh-CN' ? weekdayZh[d.getUTCDay()] : weekdayEn[d.getUTCDay()]} `
+      : '';
+
     const hh = pad2(d.getUTCHours());
     const min = pad2(d.getUTCMinutes());
-    return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
+    const isDaily = interval === '1d' || interval === '1w';
+
+    if (dateFormat === 'yyyy-mm-dd') {
+      return isDaily
+        ? `${dayPrefix}${yyyy}-${mm}-${dd}`
+        : `${dayPrefix}${yyyy}-${mm}-${dd} ${hh}:${min}`;
+    }
+    if (dateFormat === 'yyyy/mm/dd') {
+      return isDaily
+        ? `${dayPrefix}${yyyy}/${mm}/${dd}`
+        : `${dayPrefix}${yyyy}/${mm}/${dd} ${hh}:${min}`;
+    }
+
+    if (locale === 'zh-CN') {
+      return isDaily
+        ? `${dayPrefix}${yyyy}年${monthNum}月${dayNum}日`
+        : `${dayPrefix}${yyyy}年${monthNum}月${dayNum}日 ${hh}:${min}`;
+    }
+    return isDaily
+      ? `${dayPrefix}${yyyy}-${mm}-${dd}`
+      : `${dayPrefix}${yyyy}-${mm}-${dd} ${hh}:${min}`;
   }
 }

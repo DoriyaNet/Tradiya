@@ -1,10 +1,23 @@
-import type { ChartStyle, ChartTheme, Interval } from '@tradiya/shared';
+import type { ChartStyle, ChartTheme, Interval, LineDashStyle } from '@tradiya/shared';
 import { intervalToSeconds } from '@tradiya/shared';
 import type { IRendererBackend } from '../renderer/IRendererBackend';
 import { Canvas2DBackend } from '../renderer/Canvas2DBackend';
 import type { ColumnarBarStore } from '../model/ColumnarBarStore';
 import type { TimeScale } from '../model/TimeScale';
 import type { PriceScale } from '../model/PriceScale';
+
+export interface SeriesRenderOptions {
+  upColor?: string;
+  downColor?: string;
+  showCandleWick?: boolean;
+  wickUpColor?: string;
+  wickDownColor?: string;
+  showCandleBorder?: boolean;
+  borderUpColor?: string;
+  borderDownColor?: string;
+  showLastPriceLine?: boolean;
+  lastPriceLineStyle?: LineDashStyle;
+}
 
 export function formatBarCountdown(
   interval: Interval,
@@ -55,6 +68,7 @@ export class SeriesRenderer {
     priceScale: PriceScale,
     chartStyle: ChartStyle,
     theme: ChartTheme,
+    opts: SeriesRenderOptions = {},
   ): void {
     const len = store.length;
     if (len === 0) return;
@@ -64,6 +78,15 @@ export class SeriesRenderer {
 
     const { from, to } = timeScale.getVisibleBarRange(width, len);
     if (from > to) return;
+
+    const upColor = opts.upColor ?? theme.upColor;
+    const downColor = opts.downColor ?? theme.downColor;
+    const wickUpColor = opts.wickUpColor ?? upColor;
+    const wickDownColor = opts.wickDownColor ?? downColor;
+    const borderUpColor = opts.borderUpColor ?? upColor;
+    const borderDownColor = opts.borderDownColor ?? downColor;
+    const showWick = opts.showCandleWick ?? true;
+    const showBorder = opts.showCandleBorder ?? true;
 
     let opens = store.opens;
     let highs = store.highs;
@@ -96,7 +119,7 @@ export class SeriesRenderer {
         );
       }
       backend.drawPolyLine(points, theme.accent, 1.75);
-      this.renderLivePriceLine(backend, store, priceScale, theme);
+      this.renderLivePriceLine(backend, store, priceScale, theme, opts);
       return;
     }
 
@@ -112,9 +135,10 @@ export class SeriesRenderer {
         closes,
         from,
         to,
-        theme,
+        upColor,
+        downColor,
       );
-      this.renderLivePriceLine(backend, store, priceScale, theme);
+      this.renderLivePriceLine(backend, store, priceScale, theme, opts);
       return;
     }
 
@@ -139,9 +163,9 @@ export class SeriesRenderer {
       }
 
       const lw = timeScale.barSpacing > 6 ? 1.5 : 1;
-      backend.drawLineSegments(upSegs, theme.upColor, lw);
-      backend.drawLineSegments(downSegs, theme.downColor, lw);
-      this.renderLivePriceLine(backend, store, priceScale, theme);
+      backend.drawLineSegments(upSegs, upColor, lw);
+      backend.drawLineSegments(downSegs, downColor, lw);
+      this.renderLivePriceLine(backend, store, priceScale, theme, opts);
       return;
     }
 
@@ -166,26 +190,35 @@ export class SeriesRenderer {
           : isUpBar
         : isUpBar;
 
-      const color = isUpTrend ? theme.upColor : theme.downColor;
+      const fillColor = isUpTrend ? upColor : downColor;
+      const borderColor = isUpTrend ? borderUpColor : borderDownColor;
       const bodyTop = Math.min(yO, yC);
       const bodyBottom = Math.max(yO, yC);
       const bodyHeight = Math.max(1 / dpr, bodyBottom - bodyTop);
 
       if (isHollowStyle && isUpBar) {
-        // Hollow candle: wick stops at body edges so interior stays clean
-        if (yH < bodyTop) (isUpTrend ? upWicks : downWicks).push(geom.centerX, yH, geom.centerX, bodyTop);
-        if (yL > bodyBottom) (isUpTrend ? upWicks : downWicks).push(geom.centerX, bodyBottom, geom.centerX, yL);
-        backend.drawRect(geom.x, bodyTop, geom.width, bodyHeight, color, 1);
+        if (showWick) {
+          if (yH < bodyTop) (isUpTrend ? upWicks : downWicks).push(geom.centerX, yH, geom.centerX, bodyTop);
+          if (yL > bodyBottom) (isUpTrend ? upWicks : downWicks).push(geom.centerX, bodyBottom, geom.centerX, yL);
+        }
+        backend.drawRect(geom.x, bodyTop, geom.width, bodyHeight, borderColor, 1);
       } else {
-        (isUpTrend ? upWicks : downWicks).push(geom.centerX, yH, geom.centerX, yL);
-        backend.fillRect(geom.x, bodyTop, geom.width, bodyHeight, color);
+        if (showWick) {
+          (isUpTrend ? upWicks : downWicks).push(geom.centerX, yH, geom.centerX, yL);
+        }
+        backend.fillRect(geom.x, bodyTop, geom.width, bodyHeight, fillColor);
+        if (showBorder && geom.width >= 3 && borderColor.toLowerCase() !== fillColor.toLowerCase()) {
+          backend.drawRect(geom.x, bodyTop, geom.width, bodyHeight, borderColor, 1);
+        }
       }
     }
 
-    backend.drawLineSegments(upWicks, theme.upColor, 1);
-    backend.drawLineSegments(downWicks, theme.downColor, 1);
+    if (showWick) {
+      backend.drawLineSegments(upWicks, wickUpColor, 1);
+      backend.drawLineSegments(downWicks, wickDownColor, 1);
+    }
 
-    this.renderLivePriceLine(backend, store, priceScale, theme);
+    this.renderLivePriceLine(backend, store, priceScale, theme, opts);
   }
 
   private renderLODColumns(
@@ -198,7 +231,8 @@ export class SeriesRenderer {
     closes: Float64Array,
     from: number,
     to: number,
-    theme: ChartTheme,
+    upColor: string,
+    downColor: string,
   ): void {
     const { width, height } = backend;
     const upSegs: number[] = [];
@@ -234,8 +268,8 @@ export class SeriesRenderer {
     }
     flushColumn();
 
-    backend.drawLineSegments(upSegs, theme.upColor, 1);
-    backend.drawLineSegments(downSegs, theme.downColor, 1);
+    backend.drawLineSegments(upSegs, upColor, 1);
+    backend.drawLineSegments(downSegs, downColor, 1);
   }
 
   private renderLivePriceLine(
@@ -243,7 +277,9 @@ export class SeriesRenderer {
     store: ColumnarBarStore,
     priceScale: PriceScale,
     theme: ChartTheme,
+    opts: SeriesRenderOptions = {},
   ): void {
+    if (opts.showLastPriceLine === false) return;
     const len = store.length;
     if (len === 0) return;
 
@@ -253,9 +289,19 @@ export class SeriesRenderer {
     const y = priceScale.priceToY(lastClose, backend.height);
     if (y < -4 || y > backend.height + 4) return;
 
-    const color = lastClose >= lastOpen ? theme.upColor : theme.downColor;
+    const upColor = opts.upColor ?? theme.upColor;
+    const downColor = opts.downColor ?? theme.downColor;
+    const color = lastClose >= lastOpen ? upColor : downColor;
+    const lineStyle = opts.lastPriceLineStyle ?? 'dashed';
+
     backend.save();
-    backend.setLineDash([4, 4]);
+    if (lineStyle === 'dashed') {
+      backend.setLineDash([4, 4]);
+    } else if (lineStyle === 'dotted') {
+      backend.setLineDash([1.5, 3]);
+    } else {
+      backend.setLineDash([]);
+    }
     backend.drawLine(0, y, backend.width, y, color, 1);
     backend.restore();
   }

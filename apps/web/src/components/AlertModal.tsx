@@ -60,12 +60,12 @@ export function AlertModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-16 bg-black/50"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
       onMouseDown={() => setOpen(false)}
     >
       <form
         onSubmit={handleSubmit}
-        className="tv-popover w-[440px] max-w-[92vw] p-5 flex flex-col gap-4"
+        className="tv-popover w-[480px] max-w-[94vw] max-h-[86vh] overflow-y-auto p-5 flex flex-col gap-4"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
@@ -77,11 +77,11 @@ export function AlertModal() {
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="tv-btn h-8 w-8 p-0"
+            className="tv-modal-close"
             aria-label={t(locale, 'common.close')}
             title={t(locale, 'common.close')}
           >
-            <IconClose size={15} />
+            <IconClose size={18} />
           </button>
         </div>
 

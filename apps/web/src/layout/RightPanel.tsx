@@ -223,9 +223,9 @@ export function RightPanel() {
                 type="button"
                 onClick={() => setRightTab(rightTab)}
                 title={t(locale, 'common.close')}
-                className="tv-btn h-7 w-7 p-0"
+                className="tv-modal-close !w-8 !h-8"
               >
-                <IconClose size={15} />
+                <IconClose size={16} />
               </button>
             </div>
           )}

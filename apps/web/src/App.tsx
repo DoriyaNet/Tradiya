@@ -41,6 +41,7 @@ export function App() {
   const setTheme = useWorkspaceStore((s) => s.setTheme);
   const setDataSource = useWorkspaceStore((s) => s.setDataSource);
   const updateAppearance = useWorkspaceStore((s) => s.updateAppearance);
+  const resetAppearance = useWorkspaceStore((s) => s.resetAppearance);
   const setSettingsModalOpen = useWorkspaceStore((s) => s.setSettingsModalOpen);
   const trigger50kBenchmark = useWorkspaceStore((s) => s.trigger50kBenchmark);
   const setEditingIndicator = useWorkspaceStore((s) => s.setEditingIndicator);
@@ -167,6 +168,7 @@ export function App() {
         metrics={renderMetrics}
         onThemeChange={setTheme}
         onAppearanceChange={updateAppearance}
+        onResetAppearance={resetAppearance}
         onDataSourceChange={setDataSource}
         onRun50kBenchmark={() => {
           trigger50kBenchmark();

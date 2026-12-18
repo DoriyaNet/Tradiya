@@ -24,12 +24,13 @@ import {
   IconTrading,
 } from '../components/Icons';
 
-function formatUtc8Clock(): string {
-  const now = new Date(Date.now() + 8 * 3600 * 1000);
+function formatTzClock(offsetHours: number): string {
+  const now = new Date(Date.now() + offsetHours * 3600 * 1000);
   const hh = String(now.getUTCHours()).padStart(2, '0');
   const mm = String(now.getUTCMinutes()).padStart(2, '0');
   const ss = String(now.getUTCSeconds()).padStart(2, '0');
-  return `${hh}:${mm}:${ss} UTC+8`;
+  const sign = offsetHours >= 0 ? '+' : '';
+  return `${hh}:${mm}:${ss} UTC${sign}${offsetHours}`;
 }
 
 export function BottomPanel() {
@@ -63,7 +64,8 @@ export function BottomPanel() {
   const [scriptStatus, setScriptStatus] = useState<string>('');
   const [runningScript, setRunningScript] = useState(false);
   const [activeRange, setActiveRange] = useState<TimeRangePreset | null>(null);
-  const [clockText, setClockText] = useState<string>(() => formatUtc8Clock());
+  const timezoneOffsetHours = appearance.timezoneOffsetHours ?? 8;
+  const [clockText, setClockText] = useState<string>(() => formatTzClock(timezoneOffsetHours));
   const gutterRef = useRef<HTMLDivElement | null>(null);
 
   // Paper trading form state
@@ -81,11 +83,12 @@ export function BottomPanel() {
   }, [setReplayState]);
 
   useEffect(() => {
+    setClockText(formatTzClock(timezoneOffsetHours));
     const timer = setInterval(() => {
-      setClockText(formatUtc8Clock());
+      setClockText(formatTzClock(timezoneOffsetHours));
     }, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [timezoneOffsetHours]);
 
   const handleRunScript = async () => {
     if (!activeScript) return;
@@ -371,9 +374,9 @@ export function BottomPanel() {
                   <button
                     type="button"
                     onClick={() => setBottomTab(null)}
-                    className="tv-btn h-7 w-7 p-0"
+                    className="tv-modal-close !w-8 !h-8"
                   >
-                    <IconClose size={15} />
+                    <IconClose size={16} />
                   </button>
                 </div>
               </div>
@@ -488,9 +491,9 @@ export function BottomPanel() {
                   <button
                     type="button"
                     onClick={() => setBottomTab(null)}
-                    className="tv-btn h-7 w-7 p-0"
+                    className="tv-modal-close !w-8 !h-8"
                   >
-                    <IconClose size={15} />
+                    <IconClose size={16} />
                   </button>
                 </div>
               </div>

@@ -5,14 +5,20 @@ import {
   type AlertRule,
   type Bar,
   type CandleColorScheme,
+  type ChartAppearanceSettings,
   type ChartStyle,
   type ChartTheme,
+  type DateFormatKind,
   type DrawingObject,
   type DrawingStyle,
   type DrawingType,
+  type GridMode,
+  type HighLowLabelMode,
+  type IndicatorAxisLabelMode,
   type IndicatorComputeResult,
   type IndicatorConfig,
   type Interval,
+  type LineDashStyle,
   type Locale,
   type MagnetMode,
   type PaneRectInfo,
@@ -30,18 +36,30 @@ import { ColumnarBarStore } from '../model/ColumnarBarStore';
 import { TimeScale, type LogicalRange, type TimeTickMark } from '../model/TimeScale';
 import { createCanvasBackend } from '../renderer/Canvas2DBackend';
 import type { IRendererBackend } from '../renderer/IRendererBackend';
-import { GridRenderer } from '../primitives/GridRenderer';
-import { SeriesRenderer, formatBarCountdown } from '../primitives/SeriesRenderer';
-import { AxisRenderer, type IndicatorAxisLabel } from '../primitives/AxisRenderer';
+import { GridRenderer, type GridRenderOptions } from '../primitives/GridRenderer';
+import {
+  SeriesRenderer,
+  formatBarCountdown,
+  type SeriesRenderOptions,
+} from '../primitives/SeriesRenderer';
+import {
+  AxisRenderer,
+  type ExternalAxisTag,
+  type IndicatorAxisLabel,
+} from '../primitives/AxisRenderer';
 import {
   CrosshairRenderer,
+  type CrosshairRenderOptions,
   type MeasurementState,
   type ZoomBoxRect,
 } from '../primitives/CrosshairRenderer';
 import { IndicatorEngine } from '../indicators/IndicatorEngine';
 import { DrawingManager } from '../drawings/DrawingManager';
 import { DrawingRenderer } from '../drawings/DrawingRenderer';
-import { TradingOverlay } from '../overlays/TradingOverlay';
+import {
+  TradingOverlay,
+  type TradingOverlayVisibility,
+} from '../overlays/TradingOverlay';
 import {
   InteractionController,
   type ContextMenuPayload,
@@ -148,6 +166,7 @@ export class ChartEngine implements InteractionHost {
   private interval: Interval = '15m';
   private locale: Locale = 'zh-CN';
   private theme: ChartTheme = DARK_THEME;
+  private baseTheme: ChartTheme = DARK_THEME;
   private chartStyle: ChartStyle = 'candles';
   private priceAxisSide: PriceAxisSide = 'right';
   private showGrid = true;
@@ -159,6 +178,35 @@ export class ChartEngine implements InteractionHost {
   private rendererBackend: RendererBackendKind = 'canvas2d';
   private hideAllDrawings = false;
   private lockAllDrawings = false;
+
+  private seriesOptions: SeriesRenderOptions = {};
+  private gridOptions: GridRenderOptions = { mode: 'both', style: 'solid' };
+  private crosshairOptions: CrosshairRenderOptions = {
+    visible: true,
+    style: 'dashed',
+    width: 1,
+  };
+  private tradingVisibility: TradingOverlayVisibility = {
+    showPositions: true,
+    showOrders: true,
+    showAlerts: true,
+  };
+  private timezoneOffsetHours = 0;
+  private watermarkOpacity = 0.06;
+  private axisFontSize = 0;
+  private showLastPriceLabel = true;
+  private showQuoteCurrencyBadge = true;
+  private noOverlappingLabels = true;
+  private highLowLabelMode: HighLowLabelMode = 'name_value';
+  private indicatorAxisLabelMode: IndicatorAxisLabelMode = 'name_value';
+  private showBidAskLines = false;
+  private showDayOfWeek = false;
+  private dateFormat: DateFormatKind = 'locale';
+  private customBgColor = '';
+  private customCandleUpColor = '';
+  private customCandleDownColor = '';
+  private customGridColor = '';
+  private customCrosshairColor = '';
 
   private zoomBoxMode = false;
   private zoomBoxRect: ZoomBoxRect | null = null;
@@ -204,8 +252,10 @@ export class ChartEngine implements InteractionHost {
     if (options.theme) {
       const baseTheme =
         typeof options.theme === 'string' ? getThemeTokens(options.theme) : options.theme;
+      this.baseTheme = baseTheme;
       this.theme = this.applyCandleColorScheme(baseTheme);
     } else {
+      this.baseTheme = DARK_THEME;
       this.theme = this.applyCandleColorScheme(DARK_THEME);
     }
     if (options.chartStyle) this.chartStyle = options.chartStyle;
@@ -310,7 +360,8 @@ export class ChartEngine implements InteractionHost {
     if (typeof setInterval === 'function' && typeof window !== 'undefined') {
       this.countdownTimer = setInterval(() => {
         if (!this.destroyed && this.showCountdown && this.store.length > 0) {
-          this.renderPriceAxes();
+          const tagsByPane = this.renderPriceAxes();
+          this.renderTopOverlays(tagsByPane);
         }
       }, 1000);
     }
@@ -375,6 +426,7 @@ export class ChartEngine implements InteractionHost {
   setTheme(theme: ChartTheme | ThemeMode): void {
     if (this.destroyed || this.panes.length === 0) return;
     const baseTheme = typeof theme === 'string' ? getThemeTokens(theme) : theme;
+    this.baseTheme = baseTheme;
     this.theme = this.applyCandleColorScheme(baseTheme);
     this.rootEl.style.backgroundColor = this.theme.bg;
     this.timeAxisSpacerEl.style.backgroundColor = this.theme.surface;
@@ -383,6 +435,129 @@ export class ChartEngine implements InteractionHost {
     for (let i = 0; i < this.dividers.length; i++) {
       this.dividers[i].style.backgroundColor = this.theme.border;
     }
+    this.recomputeIndicators();
+    this.requestRender('full');
+  }
+
+  applyAppearanceSettings(appearance: Partial<ChartAppearanceSettings>): void {
+    if (this.destroyed || this.panes.length === 0) return;
+
+    if (appearance.locale !== undefined) this.locale = appearance.locale;
+    if (appearance.showGrid !== undefined) this.showGrid = appearance.showGrid;
+    if (appearance.showWatermark !== undefined) this.showWatermark = appearance.showWatermark;
+    if (appearance.showCountdown !== undefined) this.showCountdown = appearance.showCountdown;
+    if (appearance.showHighLowLabels !== undefined) {
+      this.showHighLowLabels = appearance.showHighLowLabels;
+    }
+    if (appearance.showIndicatorAxisLabels !== undefined) {
+      this.showIndicatorAxisLabels = appearance.showIndicatorAxisLabels;
+    }
+    if (appearance.candleColorScheme !== undefined) {
+      this.candleColorScheme = appearance.candleColorScheme;
+    }
+    if (appearance.priceAxisSide !== undefined && appearance.priceAxisSide !== this.priceAxisSide) {
+      this.priceAxisSide = appearance.priceAxisSide;
+      for (let i = 0; i < this.panes.length; i++) {
+        this.panes[i].setAxisSide(this.priceAxisSide);
+      }
+      this.syncTimeAxisRowOrder();
+      this.layoutPanes();
+    }
+    if (
+      appearance.rendererBackend !== undefined &&
+      appearance.rendererBackend !== this.rendererBackend
+    ) {
+      this.rendererBackend = appearance.rendererBackend;
+      for (let i = 0; i < this.panes.length; i++) {
+        this.panes[i].setBackendKind(this.rendererBackend);
+      }
+    }
+
+    this.customBgColor = appearance.customBgColor ?? '';
+    this.customCandleUpColor = appearance.candleUpColor ?? '';
+    this.customCandleDownColor = appearance.candleDownColor ?? '';
+    this.customGridColor = appearance.gridColor ?? '';
+    this.customCrosshairColor = appearance.crosshairColor ?? '';
+
+    this.seriesOptions = {
+      upColor: this.customCandleUpColor || undefined,
+      downColor: this.customCandleDownColor || undefined,
+      showCandleWick: appearance.showCandleWick ?? true,
+      wickUpColor: appearance.wickUpColor || undefined,
+      wickDownColor: appearance.wickDownColor || undefined,
+      showCandleBorder: appearance.showCandleBorder ?? true,
+      borderUpColor: appearance.borderUpColor || undefined,
+      borderDownColor: appearance.borderDownColor || undefined,
+      showLastPriceLine: appearance.showLastPriceLine ?? true,
+      lastPriceLineStyle: appearance.lastPriceLineStyle ?? 'dashed',
+    };
+
+    const gridMode: GridMode =
+      appearance.showGrid === false
+        ? 'none'
+        : (appearance.gridMode ?? 'both');
+    this.gridOptions = {
+      mode: gridMode,
+      style: (appearance.gridStyle ?? 'solid') as LineDashStyle,
+      color: this.customGridColor || undefined,
+    };
+
+    this.crosshairOptions = {
+      visible: appearance.crosshairVisible ?? true,
+      style: (appearance.crosshairStyle ?? 'dashed') as LineDashStyle,
+      width: appearance.crosshairWidth ?? 1,
+      color: this.customCrosshairColor || undefined,
+    };
+
+    this.tradingVisibility = {
+      showPositions: appearance.showPositionsOnChart ?? true,
+      showOrders: appearance.showOrdersOnChart ?? true,
+      showAlerts: appearance.showAlertsOnChart ?? true,
+    };
+
+    this.timezoneOffsetHours = appearance.timezoneOffsetHours ?? 0;
+    this.watermarkOpacity = appearance.watermarkOpacity ?? 0.06;
+    this.axisFontSize = appearance.axisFontSize ?? 0;
+    this.showLastPriceLabel = appearance.showLastPriceLabel ?? true;
+    this.showQuoteCurrencyBadge = appearance.showQuoteCurrencyBadge ?? true;
+    this.noOverlappingLabels = appearance.noOverlappingLabels ?? true;
+    this.highLowLabelMode =
+      appearance.showHighLowLabels === false
+        ? 'none'
+        : (appearance.highLowLabelMode ?? 'name_value');
+    this.indicatorAxisLabelMode =
+      appearance.showIndicatorAxisLabels === false
+        ? 'none'
+        : (appearance.indicatorAxisLabelMode ?? 'name_value');
+    this.showBidAskLines = Boolean(appearance.showBidAskLines);
+    this.showDayOfWeek = Boolean(appearance.showDayOfWeek);
+    this.dateFormat = appearance.dateFormat ?? 'locale';
+
+    if (appearance.rightOffsetBars !== undefined) {
+      this.timeScale.defaultRightOffset = appearance.rightOffsetBars;
+    }
+
+    const inverted = Boolean(appearance.priceScaleInverted);
+    const topMargin =
+      appearance.topMarginPct !== undefined
+        ? Math.max(0.01, Math.min(0.4, appearance.topMarginPct / 100))
+        : undefined;
+    const bottomMargin =
+      appearance.bottomMarginPct !== undefined
+        ? Math.max(0.01, Math.min(0.4, appearance.bottomMarginPct / 100))
+        : undefined;
+
+    for (let i = 0; i < this.panes.length; i++) {
+      const ps = this.panes[i].priceScale;
+      if (this.panes[i].isMain) {
+        ps.inverted = inverted;
+      }
+      if (topMargin !== undefined) ps.topMargin = topMargin;
+      if (bottomMargin !== undefined) ps.bottomMargin = bottomMargin;
+    }
+
+    this.theme = this.applyCandleColorScheme(this.baseTheme);
+    this.rootEl.style.backgroundColor = this.theme.bg;
     this.recomputeIndicators();
     this.requestRender('full');
   }
@@ -1125,12 +1300,15 @@ export class ChartEngine implements InteractionHost {
   // =========================================================================
 
   private applyCandleColorScheme(baseTheme: ChartTheme): ChartTheme {
-    const upColor = this.candleColorScheme === 'asian' ? '#F23645' : '#089981';
-    const downColor = this.candleColorScheme === 'asian' ? '#089981' : '#F23645';
+    const schemeUp = this.candleColorScheme === 'asian' ? '#F23645' : '#089981';
+    const schemeDown = this.candleColorScheme === 'asian' ? '#089981' : '#F23645';
     return {
       ...baseTheme,
-      upColor,
-      downColor,
+      bg: this.customBgColor || baseTheme.bg,
+      grid: this.customGridColor || baseTheme.grid,
+      crosshair: this.customCrosshairColor || baseTheme.crosshair,
+      upColor: this.customCandleUpColor || schemeUp,
+      downColor: this.customCandleDownColor || schemeDown,
     };
   }
 
@@ -1392,14 +1570,15 @@ export class ChartEngine implements InteractionHost {
       plotW,
       this.interval,
       this.locale,
+      this.timezoneOffsetHours,
     );
 
     if (level === 'full' || level === 'layout') {
       this.renderMainCanvases(timeTicks);
     }
 
-    this.renderTopOverlays();
-    this.renderPriceAxes();
+    const externalTagsByPane = this.renderPriceAxes();
+    this.renderTopOverlays(externalTagsByPane);
     this.renderTimeAxis(timeTicks);
 
     if (level === 'full' || level === 'layout') {
@@ -1472,14 +1651,20 @@ export class ChartEngine implements InteractionHost {
       const priceTicks = priceScale.generateTicks(height, minMove);
 
       pane.mainBackend.clear(this.theme.bg);
-      if (this.showGrid) {
-        this.gridRenderer.render(pane.mainBackend, this.theme, timeTicks, priceTicks);
+      if (this.showGrid && this.gridOptions.mode !== 'none') {
+        this.gridRenderer.render(
+          pane.mainBackend,
+          this.theme,
+          timeTicks,
+          priceTicks,
+          this.gridOptions,
+        );
       }
 
-      if (pane.isMain && this.showWatermark) {
+      if (pane.isMain && this.showWatermark && this.watermarkOpacity > 0) {
         const fontSize = Math.max(22, Math.min(54, Math.round(Math.min(plotWidth, height) * 0.12)));
         pane.mainBackend.save();
-        pane.mainBackend.setGlobalAlpha(0.06);
+        pane.mainBackend.setGlobalAlpha(this.watermarkOpacity);
         pane.mainBackend.drawText(
           `${this.symbolInfo.symbol} · ${this.interval}`,
           plotWidth * 0.5,
@@ -1502,6 +1687,7 @@ export class ChartEngine implements InteractionHost {
           priceScale,
           this.chartStyle,
           this.theme,
+          this.seriesOptions,
         );
       }
 
@@ -1523,6 +1709,7 @@ export class ChartEngine implements InteractionHost {
           this.orders,
           this.alerts,
           this.symbolInfo.symbol,
+          this.tradingVisibility,
         );
       }
 
@@ -1546,11 +1733,24 @@ export class ChartEngine implements InteractionHost {
     }
   }
 
-  private renderTopOverlays(): void {
+  private renderTopOverlays(
+    externalTagsByPane?: Map<string, ExternalAxisTag[]>,
+  ): void {
     for (let i = 0; i < this.panes.length; i++) {
       const pane = this.panes[i];
       pane.topBackend.clear();
       if (pane.collapsed) continue;
+
+      const tags = externalTagsByPane?.get(pane.id);
+      if (tags && tags.length > 0) {
+        this.axisRenderer.renderExternalAxisTags(
+          pane.topBackend,
+          this.priceAxisSide,
+          tags,
+          pane.priceScale,
+          this.axisFontSize,
+        );
+      }
 
       if (this.draftDrawing && this.draftDrawing.paneId === pane.id) {
         const minMove = this.getPaneMinMove(pane);
@@ -1581,12 +1781,14 @@ export class ChartEngine implements InteractionHost {
         this.theme,
         pane.id === this.crosshairPaneId ? this.measurement : null,
         pane.id === this.zoomBoxPaneId ? this.zoomBoxRect : null,
+        this.crosshairOptions,
       );
     }
   }
 
-  private renderPriceAxes(): void {
-    if (this.priceAxisSide === 'none') return;
+  private renderPriceAxes(): Map<string, ExternalAxisTag[]> {
+    const tagsByPane = new Map<string, ExternalAxisTag[]>();
+    if (this.priceAxisSide === 'none') return tagsByPane;
     const len = this.store.length;
     const hasLast = len > 0;
     const lastClose = hasLast ? this.store.closes[len - 1] : undefined;
@@ -1611,7 +1813,7 @@ export class ChartEngine implements InteractionHost {
 
       let highPrice: number | null = null;
       let lowPrice: number | null = null;
-      if (pane.isMain && this.showHighLowLabels && hasLast) {
+      if (pane.isMain && this.showHighLowLabels && this.highLowLabelMode !== 'none' && hasLast) {
         const { from, to } = this.timeScale.getVisibleBarRange(pane.plotWidth, len);
         if (from <= to) {
           const mm = this.store.getRangeMinMax(from, to);
@@ -1623,7 +1825,7 @@ export class ChartEngine implements InteractionHost {
       }
 
       const indicatorLabels: IndicatorAxisLabel[] = [];
-      if (this.showIndicatorAxisLabels && hasLast) {
+      if (this.showIndicatorAxisLabels && this.indicatorAxisLabelMode !== 'none' && hasLast) {
         for (let r = 0; r < pane.indicatorResults.length; r++) {
           const res = pane.indicatorResults[r];
           for (let lv = 0; lv < res.lastValues.length; lv++) {
@@ -1639,7 +1841,7 @@ export class ChartEngine implements InteractionHost {
         }
       }
 
-      this.axisRenderer.renderPriceAxis(pane.priceAxisBackend, {
+      const paneTags = this.axisRenderer.renderPriceAxis(pane.priceAxisBackend, {
         side: this.priceAxisSide,
         ticks,
         priceScale: pane.priceScale,
@@ -1653,13 +1855,26 @@ export class ChartEngine implements InteractionHost {
         crosshairPrice: crosshairP,
         theme: this.theme,
         locale: this.locale,
-        quoteAsset: pane.isMain ? this.symbolInfo.quoteAsset : undefined,
+        quoteAsset:
+          pane.isMain && this.showQuoteCurrencyBadge
+            ? this.symbolInfo.quoteAsset
+            : undefined,
         highPrice,
         lowPrice,
         indicatorLabels,
         compactLargeValues,
+        fontSize: this.axisFontSize,
+        showLastPriceLabel: this.showLastPriceLabel,
+        noOverlappingLabels: this.noOverlappingLabels,
+        highLowMode: this.highLowLabelMode,
+        indicatorLabelMode: this.indicatorAxisLabelMode,
+        showBidAsk: pane.isMain && this.showBidAskLines,
       });
+      if (paneTags.length > 0) {
+        tagsByPane.set(pane.id, paneTags);
+      }
     }
+    return tagsByPane;
   }
 
   private renderTimeAxis(timeTicks: TimeTickMark[]): void {
@@ -1673,6 +1888,10 @@ export class ChartEngine implements InteractionHost {
       chartWidth: plotW,
       theme: this.theme,
       locale: this.locale,
+      fontSize: this.axisFontSize,
+      timezoneOffsetHours: this.timezoneOffsetHours,
+      dateFormat: this.dateFormat,
+      showDayOfWeek: this.showDayOfWeek,
     });
   }
 }

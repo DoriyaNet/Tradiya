@@ -61,6 +61,7 @@ export function decimalsFromMinMove(minMove: number): number {
 export class PriceScale {
   mode: PriceScaleMode = 'normal';
   autoScale = true;
+  inverted = false;
   topMargin = 0.1;
   bottomMargin = 0.1;
   minPrice = 0;
@@ -124,7 +125,9 @@ export class PriceScale {
     const span = vMax - vMin;
     if (!(span > 0) || !Number.isFinite(span)) return height * 0.5;
     const v = this.toInternal(price);
-    return ((vMax - v) / span) * height;
+    return this.inverted
+      ? ((v - vMin) / span) * height
+      : ((vMax - v) / span) * height;
   }
 
   yToPrice(y: number, height: number): number {
@@ -133,7 +136,9 @@ export class PriceScale {
     const vMax = this.toInternal(this.maxPrice);
     const span = vMax - vMin;
     if (!(span > 0) || !Number.isFinite(span)) return this.minPrice;
-    const v = vMax - (y / height) * span;
+    const v = this.inverted
+      ? vMin + (y / height) * span
+      : vMax - (y / height) * span;
     return this.fromInternal(v);
   }
 
@@ -165,11 +170,19 @@ export class PriceScale {
     if (!(span > 0) || !Number.isFinite(span)) return;
 
     const ratio = Math.min(1, Math.max(0, anchorY / height));
-    const anchorV = vMax - ratio * span;
     const newSpan = Math.max(1e-12, span / factor);
 
-    const newVMax = anchorV + ratio * newSpan;
-    const newVMin = anchorV - (1 - ratio) * newSpan;
+    let newVMin: number;
+    let newVMax: number;
+    if (this.inverted) {
+      const anchorV = vMin + ratio * span;
+      newVMin = anchorV - ratio * newSpan;
+      newVMax = anchorV + (1 - ratio) * newSpan;
+    } else {
+      const anchorV = vMax - ratio * span;
+      newVMax = anchorV + ratio * newSpan;
+      newVMin = anchorV - (1 - ratio) * newSpan;
+    }
 
     if (this.mode === 'logarithmic') {
       this.minPrice = Math.max(LOG_EPSILON, this.fromInternal(newVMin));
@@ -192,7 +205,7 @@ export class PriceScale {
     const span = vMax - vMin;
     if (!(span > 0) || !Number.isFinite(span)) return;
 
-    const delta = (dy / height) * span;
+    const delta = ((dy / height) * span) * (this.inverted ? -1 : 1);
     this.minPrice = this.fromInternal(vMin + delta);
     this.maxPrice = this.fromInternal(vMax + delta);
     this.autoScale = false;

@@ -108,17 +108,17 @@ export function DrawingSettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-14 bg-black/55"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
       onMouseDown={onClose}
     >
       <form
         onSubmit={handleSubmit}
         onMouseDown={(e) => e.stopPropagation()}
-        className="tv-popover w-[460px] max-w-[94vw] overflow-hidden flex flex-col"
+        className="tv-popover w-[520px] max-w-[94vw] max-h-[84vh] overflow-hidden flex flex-col"
       >
         {/* Header */}
         <div
-          className="h-12 px-5 flex items-center justify-between"
+          className="h-12 px-5 flex items-center justify-between shrink-0"
           style={{ borderBottom: '1px solid var(--tv-border)' }}
         >
           <span className="font-semibold text-[15px]">
@@ -127,16 +127,16 @@ export function DrawingSettingsModal({
           <button
             type="button"
             onClick={onClose}
-            className="tv-btn h-8 w-8 p-0"
+            className="tv-modal-close"
             aria-label={t(locale, 'common.close')}
             title={t(locale, 'common.close')}
           >
-            <IconClose size={15} />
+            <IconClose size={18} />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-5 flex flex-col gap-4 max-h-[68vh] overflow-y-auto">
+        <div className="p-5 flex flex-col gap-4 flex-1 min-h-0 overflow-y-auto">
           {/* Stroke Color */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">

@@ -170,14 +170,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
     engineRef.current = engine;
     chartInstanceRegistry.set(chart.id, engine);
 
-    engine.setShowGrid(appearance.showGrid);
-    engine.setShowWatermark(appearance.showWatermark);
-    engine.setShowHighLowLabels(appearance.showHighLowLabels);
-    engine.setShowIndicatorAxisLabels(appearance.showIndicatorAxisLabels);
-    engine.setCandleColorScheme(appearance.candleColorScheme);
-    if (appearance.rendererBackend !== 'canvas2d') {
-      engine.setRendererBackend(appearance.rendererBackend);
-    }
+    engine.applyAppearanceSettings(appearance);
 
     engine.setCallbacks({
       onCrosshairMove: (ev: CrosshairMoveEvent) => {
@@ -530,15 +523,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
-    engine.setLocale(appearance.locale);
-    engine.setShowGrid(appearance.showGrid);
-    engine.setShowWatermark(appearance.showWatermark);
-    engine.setShowCountdown(appearance.showCountdown);
-    engine.setShowHighLowLabels(appearance.showHighLowLabels);
-    engine.setShowIndicatorAxisLabels(appearance.showIndicatorAxisLabels);
-    engine.setPriceAxisSide(appearance.priceAxisSide);
-    engine.setCandleColorScheme(appearance.candleColorScheme);
-    engine.setRendererBackend(appearance.rendererBackend);
+    engine.applyAppearanceSettings(appearance);
   }, [appearance]);
 
   useEffect(() => {
@@ -620,9 +605,44 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
     return ind.name;
   };
 
+  const showSymbolTitle = appearance.showSymbolTitle ?? true;
+  const showOhlcValues = appearance.showOhlcValues ?? true;
+  const showBarChangeValues = appearance.showBarChangeValues ?? true;
+  const showVolumeInLegend = appearance.showVolumeInLegend ?? true;
+  const showIndicatorTitles = appearance.showIndicatorTitles ?? true;
+  const showIndicatorValues = appearance.showIndicatorValues ?? true;
+  const scaleButtonsMode =
+    appearance.showPaneScaleButtons === false
+      ? 'never'
+      : (appearance.scaleButtonsMode ?? 'hover');
+  const showQuickBuySell = appearance.showQuickBuySellButtons ?? false;
+
+  const handleQuickMarketOrder = (side: 'buy' | 'sell') => {
+    const px =
+      legendBar?.close ??
+      useWorkspaceStore.getState().lastPrices[chart.symbol] ??
+      0;
+    if (!Number.isFinite(px) || px <= 0) return;
+    paperEngine.placeOrder(
+      {
+        symbol: chart.symbol,
+        side,
+        type: 'market',
+        quantity: 0.1,
+      },
+      px,
+    );
+    syncPaperAccount();
+    pushToast(
+      locale === 'zh-CN' ? '快捷下单已成交' : 'Quick Order Filled',
+      `${side === 'buy' ? (locale === 'zh-CN' ? '买入' : 'Buy') : locale === 'zh-CN' ? '卖出' : 'Sell'} 0.1 ${chart.symbol} @ ${formatCompactPrice(px)}`,
+      'trade',
+    );
+  };
+
   return (
     <div
-      className="relative w-full h-full overflow-hidden flex flex-col"
+      className="group/chart relative w-full h-full overflow-hidden flex flex-col"
       style={{
         backgroundColor: 'var(--tv-bg)',
         outline: isActive ? '1px solid var(--tv-accent)' : '1px solid transparent',
@@ -637,65 +657,115 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
       <div
         className={`pointer-events-none absolute top-2 ${legendLeftOffset} ${legendRightOffset} z-10 flex flex-col gap-1`}
       >
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] leading-tight">
-          <span className="font-bold text-[15px] tracking-tight" style={{ color: 'var(--tv-text)' }}>
-            {chart.symbol}
-          </span>
-          <span className="text-[13px] font-medium" style={{ color: 'var(--tv-text-sec)' }}>
-            · {formatIntervalLabel(chart.interval, locale)}
-          </span>
-          <span
-            className="text-[11px] px-1.5 py-0.5 rounded"
-            style={{
-              color: 'var(--tv-text-sec)',
-              border: '1px solid var(--tv-border)',
-            }}
-          >
-            {replayState.active && replayState.symbol === chart.symbol
-              ? t(locale, 'replay.title')
-              : t(locale, `topbar.sourceLabel.${dataSource}`)}
-          </span>
+        {(showSymbolTitle || (legendBar && (showOhlcValues || showBarChangeValues || showVolumeInLegend))) && (
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] leading-tight">
+            {showSymbolTitle && (
+              <>
+                <span className="font-bold text-[15px] tracking-tight" style={{ color: 'var(--tv-text)' }}>
+                  {chart.symbol}
+                </span>
+                <span className="text-[13px] font-medium" style={{ color: 'var(--tv-text-sec)' }}>
+                  · {formatIntervalLabel(chart.interval, locale)}
+                </span>
+                <span
+                  className="text-[11px] px-1.5 py-0.5 rounded"
+                  style={{
+                    color: 'var(--tv-text-sec)',
+                    border: '1px solid var(--tv-border)',
+                  }}
+                >
+                  {replayState.active && replayState.symbol === chart.symbol
+                    ? t(locale, 'replay.title')
+                    : t(locale, `topbar.sourceLabel.${dataSource}`)}
+                </span>
+              </>
+            )}
 
-          {legendBar && (
-            <div className="flex items-center gap-2 tabular-nums text-[12.5px]">
-              <span style={{ color: 'var(--tv-text-sec)' }}>
-                {t(locale, 'chart.openShort')}=
-                <span style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}>
-                  {formatCompactPrice(legendBar.open)}
-                </span>
-              </span>
-              <span style={{ color: 'var(--tv-text-sec)' }}>
-                {t(locale, 'chart.highShort')}=
-                <span style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}>
-                  {formatCompactPrice(legendBar.high)}
-                </span>
-              </span>
-              <span style={{ color: 'var(--tv-text-sec)' }}>
-                {t(locale, 'chart.lowShort')}=
-                <span style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}>
-                  {formatCompactPrice(legendBar.low)}
-                </span>
-              </span>
-              <span style={{ color: 'var(--tv-text-sec)' }}>
-                {t(locale, 'chart.closeShort')}=
-                <span style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}>
-                  {formatCompactPrice(legendBar.close)}
-                </span>
-              </span>
-              <span style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}>
-                {change >= 0 ? '+' : ''}
-                {formatCompactPrice(change)} ({changePct >= 0 ? '+' : ''}
-                {changePct.toFixed(2)}%)
-              </span>
-              <span style={{ color: 'var(--tv-text-sec)' }}>
-                {t(locale, 'chart.volShort')}{' '}
-                <span style={{ color: 'var(--tv-text)' }}>
-                  {formatCompactVol(legendBar.volume)}
-                </span>
-              </span>
-            </div>
-          )}
-        </div>
+            {legendBar && (showOhlcValues || showBarChangeValues || showVolumeInLegend) && (
+              <div className="flex flex-wrap items-center gap-2 tabular-nums text-[12.5px]">
+                {showOhlcValues && (
+                  <>
+                    <span style={{ color: 'var(--tv-text-sec)' }}>
+                      {t(locale, 'chart.openShort')}=
+                      <span style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}>
+                        {formatCompactPrice(legendBar.open)}
+                      </span>
+                    </span>
+                    <span style={{ color: 'var(--tv-text-sec)' }}>
+                      {t(locale, 'chart.highShort')}=
+                      <span style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}>
+                        {formatCompactPrice(legendBar.high)}
+                      </span>
+                    </span>
+                    <span style={{ color: 'var(--tv-text-sec)' }}>
+                      {t(locale, 'chart.lowShort')}=
+                      <span style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}>
+                        {formatCompactPrice(legendBar.low)}
+                      </span>
+                    </span>
+                    <span style={{ color: 'var(--tv-text-sec)' }}>
+                      {t(locale, 'chart.closeShort')}=
+                      <span style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}>
+                        {formatCompactPrice(legendBar.close)}
+                      </span>
+                    </span>
+                  </>
+                )}
+                {showBarChangeValues && (
+                  <span style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}>
+                    {change >= 0 ? '+' : ''}
+                    {formatCompactPrice(change)} ({changePct >= 0 ? '+' : ''}
+                    {changePct.toFixed(2)}%)
+                  </span>
+                )}
+                {showVolumeInLegend && (
+                  <span style={{ color: 'var(--tv-text-sec)' }}>
+                    {t(locale, 'chart.volShort')}{' '}
+                    <span style={{ color: 'var(--tv-text)' }}>
+                      {formatCompactVol(legendBar.volume)}
+                    </span>
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Quick Buy / Sell Floating Buttons */}
+        {showQuickBuySell && legendBar && (
+          <div className="pointer-events-auto inline-flex items-center gap-1.5 my-0.5 w-fit">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleQuickMarketOrder('sell');
+              }}
+              className="px-2.5 py-1 rounded text-[11.5px] font-semibold tabular-nums border cursor-pointer transition-colors"
+              style={{
+                backgroundColor: 'rgba(242, 54, 69, 0.14)',
+                borderColor: 'rgba(242, 54, 69, 0.45)',
+                color: 'var(--tv-down)',
+              }}
+            >
+              {t(locale, 'details.sellOne')} {formatCompactPrice(legendBar.close * 0.9998)}
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleQuickMarketOrder('buy');
+              }}
+              className="px-2.5 py-1 rounded text-[11.5px] font-semibold tabular-nums border cursor-pointer transition-colors"
+              style={{
+                backgroundColor: 'rgba(8, 153, 129, 0.14)',
+                borderColor: 'rgba(8, 153, 129, 0.45)',
+                color: 'var(--tv-up)',
+              }}
+            >
+              {t(locale, 'details.buyOne')} {formatCompactPrice(legendBar.close * 1.0002)}
+            </button>
+          </div>
+        )}
 
         {/* Main-pane indicator rows or TradingView-style 3-dot loader */}
         {loading ? (
@@ -709,6 +779,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
             <span className="tv-loading-dot" />
           </div>
         ) : (
+          (showIndicatorTitles || showIndicatorValues) &&
           mainIndicators.map((ind) => {
             const computed = legendInds.find((v) => v.id === ind.id);
             return (
@@ -716,16 +787,19 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                 key={ind.id}
                 className="pointer-events-auto inline-flex items-center gap-2 w-fit px-1.5 py-0.5 rounded text-[12.5px] leading-none"
               >
-                <span
-                  className="font-medium"
-                  style={{
-                    color: ind.visible ? 'var(--tv-text)' : 'var(--tv-text-sec)',
-                    opacity: ind.visible ? 1 : 0.55,
-                  }}
-                >
-                  {displayIndName(ind)}
-                </span>
-                {ind.visible &&
+                {showIndicatorTitles && (
+                  <span
+                    className="font-medium"
+                    style={{
+                      color: ind.visible ? 'var(--tv-text)' : 'var(--tv-text-sec)',
+                      opacity: ind.visible ? 1 : 0.55,
+                    }}
+                  >
+                    {displayIndName(ind)}
+                  </span>
+                )}
+                {showIndicatorValues &&
+                  ind.visible &&
                   computed?.values.map((v, idx) => (
                     <span key={idx} className="tabular-nums" style={{ color: v.color }}>
                       {v.value !== null && Number.isFinite(v.value)
@@ -777,38 +851,42 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
       </div>
 
       {/* Per-Sub-Pane Floating Legends rendered directly inside each sub-pane */}
-      {subPanes.map((paneRect) => {
-        const paneIndicators = chart.indicators.filter(
-          (ind) => getIndicatorPaneId(ind) === paneRect.id,
-        );
-        if (paneIndicators.length === 0) return null;
+      {(showIndicatorTitles || showIndicatorValues) &&
+        subPanes.map((paneRect) => {
+          const paneIndicators = chart.indicators.filter(
+            (ind) => getIndicatorPaneId(ind) === paneRect.id,
+          );
+          if (paneIndicators.length === 0) return null;
 
-        return (
-          <div
-            key={paneRect.id}
-            style={{ top: `${paneRect.top + 4}px` }}
-            className={`pointer-events-none absolute ${legendLeftOffset} ${legendRightOffset} z-10 flex flex-col gap-0.5`}
-          >
-            {paneIndicators.map((ind) => {
-              const computed = legendInds.find((v) => v.id === ind.id);
-              return (
-                <div
-                  key={ind.id}
-                  className="pointer-events-auto inline-flex items-center gap-2 w-fit px-1.5 py-0.5 rounded text-[12.5px] leading-none"
-                >
-                  <span className="font-medium" style={{ color: 'var(--tv-text)' }}>
-                    {displayIndName(ind)}
-                  </span>
-                  {!paneRect.collapsed &&
-                    computed?.values.map((v, idx) => (
-                      <span key={idx} className="tabular-nums" style={{ color: v.color }}>
-                        {v.value !== null && Number.isFinite(v.value)
-                          ? Math.abs(v.value) >= 100
-                            ? v.value.toFixed(2)
-                            : v.value.toFixed(4)
-                          : '—'}
+          return (
+            <div
+              key={paneRect.id}
+              style={{ top: `${paneRect.top + 4}px` }}
+              className={`pointer-events-none absolute ${legendLeftOffset} ${legendRightOffset} z-10 flex flex-col gap-0.5`}
+            >
+              {paneIndicators.map((ind) => {
+                const computed = legendInds.find((v) => v.id === ind.id);
+                return (
+                  <div
+                    key={ind.id}
+                    className="pointer-events-auto inline-flex items-center gap-2 w-fit px-1.5 py-0.5 rounded text-[12.5px] leading-none"
+                  >
+                    {showIndicatorTitles && (
+                      <span className="font-medium" style={{ color: 'var(--tv-text)' }}>
+                        {displayIndName(ind)}
                       </span>
-                    ))}
+                    )}
+                    {showIndicatorValues &&
+                      !paneRect.collapsed &&
+                      computed?.values.map((v, idx) => (
+                        <span key={idx} className="tabular-nums" style={{ color: v.color }}>
+                          {v.value !== null && Number.isFinite(v.value)
+                            ? Math.abs(v.value) >= 100
+                              ? v.value.toFixed(2)
+                              : v.value.toFixed(4)
+                            : '—'}
+                        </span>
+                      ))}
                   <span className="inline-flex items-center gap-0.5 ml-1 opacity-75 hover:opacity-100">
                     <button
                       type="button"
@@ -956,12 +1034,17 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
       )}
 
       {/* Independent Per-Pane A (Auto) and L (Logarithmic) Quick Buttons */}
-      {paneRects
-        .filter((p) => !p.collapsed && p.height >= 40)
-        .map((paneRect) => (
+      {scaleButtonsMode !== 'never' &&
+        paneRects
+          .filter((p) => !p.collapsed && p.height >= 40)
+          .map((paneRect) => (
           <div
             key={`scale_${paneRect.id}`}
-            className="absolute z-10 flex items-center gap-0.5 rounded px-1 py-0.5"
+            className={`absolute z-10 flex items-center gap-0.5 rounded px-1 py-0.5 transition-opacity ${
+              scaleButtonsMode === 'hover'
+                ? 'opacity-0 group-hover/chart:opacity-100'
+                : 'opacity-100'
+            }`}
             style={{
               top: `${paneRect.top + paneRect.height - 26}px`,
               right:

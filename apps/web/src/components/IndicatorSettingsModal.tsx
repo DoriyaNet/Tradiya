@@ -336,17 +336,17 @@ export function IndicatorSettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-14 bg-black/55"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
       onMouseDown={onClose}
     >
       <form
         onSubmit={handleApply}
         onMouseDown={(e) => e.stopPropagation()}
-        className="tv-popover w-[480px] max-w-[94vw] overflow-hidden flex flex-col"
+        className="tv-popover w-[540px] max-w-[94vw] max-h-[84vh] overflow-hidden flex flex-col"
       >
         {/* Header */}
         <div
-          className="h-12 px-5 flex items-center justify-between"
+          className="h-12 px-5 flex items-center justify-between shrink-0"
           style={{ borderBottom: '1px solid var(--tv-border)' }}
         >
           <div className="flex items-center gap-2 min-w-0">
@@ -366,11 +366,11 @@ export function IndicatorSettingsModal({
           <button
             type="button"
             onClick={onClose}
-            className="tv-btn h-8 w-8 p-0"
+            className="tv-modal-close"
             aria-label={t(locale, 'common.close')}
             title={t(locale, 'common.close')}
           >
-            <IconClose size={15} />
+            <IconClose size={18} />
           </button>
         </div>
 
@@ -409,7 +409,7 @@ export function IndicatorSettingsModal({
         </div>
 
         {/* Body */}
-        <div className="p-5 flex flex-col gap-4 max-h-[65vh] overflow-y-auto">
+        <div className="p-5 flex flex-col gap-4 flex-1 min-h-0 overflow-y-auto">
           {tab === 'inputs' && !isPine && (
             <>
               {builtinFields.length === 0 ? (
