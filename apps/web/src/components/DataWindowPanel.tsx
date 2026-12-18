@@ -35,17 +35,17 @@ export function DataWindowPanel() {
 
   if (!activeCrosshairData || !activeCrosshairData.bar) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-4 text-center gap-2 select-none">
+      <div className="flex-1 flex flex-col items-center justify-center p-5 text-center gap-3 select-none">
         <div
-          className="w-9 h-9 rounded-full flex items-center justify-center"
+          className="w-11 h-11 rounded-full flex items-center justify-center"
           style={{
             backgroundColor: 'var(--tv-hover)',
             color: 'var(--tv-text-sec)',
           }}
         >
-          <IconDataWindow size={18} />
+          <IconDataWindow size={22} />
         </div>
-        <div className="text-[11px]" style={{ color: 'var(--tv-text-sec)' }}>
+        <div className="text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
           {t(locale, 'dw.empty')}
         </div>
       </div>
@@ -102,15 +102,15 @@ export function DataWindowPanel() {
     <div className="flex-1 flex flex-col min-h-0 overflow-y-auto select-none">
       {/* Symbol + Interval Banner */}
       <div
-        className="px-3 py-2 flex items-center justify-between gap-2 shrink-0"
+        className="px-3.5 py-3 flex items-center justify-between gap-2 shrink-0"
         style={{ borderBottom: '1px solid var(--tv-border)' }}
       >
-        <div className="flex items-center gap-2 min-w-0">
-          <CoinAvatar symbol={symbol} size={18} />
-          <span className="font-semibold text-[12px] truncate">{symbol}</span>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <CoinAvatar symbol={symbol} size={24} />
+          <span className="font-bold text-[15px] truncate">{symbol}</span>
         </div>
         <span
-          className="px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0"
+          className="px-2 py-0.5 rounded text-[12px] font-medium shrink-0"
           style={{
             backgroundColor: 'var(--tv-hover)',
             color: 'var(--tv-text-sec)',
@@ -121,16 +121,16 @@ export function DataWindowPanel() {
       </div>
 
       {/* OHLCV Rows */}
-      <div className="px-3 py-1.5 flex flex-col">
+      <div className="px-3.5 py-1.5 flex flex-col">
         {ohlcvRows.map((row) => (
           <div
             key={row.label}
-            className="h-6 flex items-center justify-between gap-2 text-[11px]"
+            className="h-9 flex items-center justify-between gap-2 text-[13px]"
             style={{ borderBottom: '1px solid var(--tv-border)' }}
           >
             <span style={{ color: 'var(--tv-text-sec)' }}>{row.label}</span>
             <span
-              className="font-medium tabular-nums text-right"
+              className="text-[13.5px] font-semibold tabular-nums text-right"
               style={{ color: row.color ?? 'var(--tv-text)' }}
             >
               {row.value}
@@ -141,26 +141,26 @@ export function DataWindowPanel() {
 
       {/* Active Indicators Section */}
       {indicatorValues.length > 0 && (
-        <div className="px-3 py-2 flex flex-col gap-2">
+        <div className="px-3.5 py-3 flex flex-col gap-2.5">
           <div
-            className="text-[10px] font-semibold uppercase tracking-wider"
+            className="text-[12px] font-semibold uppercase tracking-wider"
             style={{ color: 'var(--tv-text-sec)' }}
           >
             {t(locale, 'dw.indicators')}
           </div>
 
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-2.5">
             {indicatorValues.map((ind) => (
               <div
                 key={ind.id}
-                className="rounded p-2 flex flex-col gap-1"
+                className="rounded p-3 flex flex-col gap-1.5"
                 style={{
                   backgroundColor: 'var(--tv-bg)',
                   border: '1px solid var(--tv-border)',
                 }}
               >
                 <div
-                  className="text-[10px] font-semibold truncate"
+                  className="text-[12px] font-semibold truncate"
                   style={{ color: 'var(--tv-text-sec)' }}
                 >
                   {ind.name}
@@ -168,11 +168,11 @@ export function DataWindowPanel() {
                 {ind.values.map((plot, idx) => (
                   <div
                     key={`${ind.id}-${plot.title}-${idx}`}
-                    className="flex items-center justify-between gap-2 text-[11px]"
+                    className="flex items-center justify-between gap-2 text-[13px]"
                   >
-                    <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
                       <span
-                        className="w-2 h-2 rounded-full shrink-0"
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: plot.color }}
                       />
                       <span className="truncate" style={{ color: 'var(--tv-text)' }}>

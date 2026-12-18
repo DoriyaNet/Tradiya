@@ -610,8 +610,8 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   );
   const subPanes = paneRects.filter((p) => !p.isMain);
 
-  const legendLeftOffset = appearance.priceAxisSide === 'left' ? 'left-[66px]' : 'left-2.5';
-  const legendRightOffset = appearance.priceAxisSide === 'right' ? 'right-[68px]' : 'right-3';
+  const legendLeftOffset = appearance.priceAxisSide === 'left' ? 'left-[80px]' : 'left-3';
+  const legendRightOffset = appearance.priceAxisSide === 'right' ? 'right-[80px]' : 'right-3';
 
   const displayIndName = (ind: IndicatorConfig) => {
     if (locale === 'zh-CN' && ind.type === 'VOL' && ind.name === 'Volume') {
@@ -635,17 +635,17 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
 
       {/* Main Pane Top-Left Floating OHLCV + Main Indicators Legend */}
       <div
-        className={`pointer-events-none absolute top-1.5 ${legendLeftOffset} ${legendRightOffset} z-10 flex flex-col gap-0.5`}
+        className={`pointer-events-none absolute top-2 ${legendLeftOffset} ${legendRightOffset} z-10 flex flex-col gap-1`}
       >
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-tight">
-          <span className="font-semibold tracking-tight" style={{ color: 'var(--tv-text)' }}>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] leading-tight">
+          <span className="font-bold text-[15px] tracking-tight" style={{ color: 'var(--tv-text)' }}>
             {chart.symbol}
           </span>
-          <span className="text-[11px] font-medium" style={{ color: 'var(--tv-text-sec)' }}>
+          <span className="text-[13px] font-medium" style={{ color: 'var(--tv-text-sec)' }}>
             · {formatIntervalLabel(chart.interval, locale)}
           </span>
           <span
-            className="text-[10px] px-1 rounded"
+            className="text-[11px] px-1.5 py-0.5 rounded"
             style={{
               color: 'var(--tv-text-sec)',
               border: '1px solid var(--tv-border)',
@@ -657,7 +657,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           </span>
 
           {legendBar && (
-            <div className="flex items-center gap-1.5 tabular-nums text-[11px]">
+            <div className="flex items-center gap-2 tabular-nums text-[12.5px]">
               <span style={{ color: 'var(--tv-text-sec)' }}>
                 {t(locale, 'chart.openShort')}=
                 <span style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}>
@@ -697,71 +697,83 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           )}
         </div>
 
-        {/* Main-pane indicator rows */}
-        {mainIndicators.map((ind) => {
-          const computed = legendInds.find((v) => v.id === ind.id);
-          return (
-            <div
-              key={ind.id}
-              className="pointer-events-auto inline-flex items-center gap-1.5 w-fit px-1 py-0.5 rounded text-[11px] leading-none"
-            >
-              <span
-                className="font-medium"
-                style={{
-                  color: ind.visible ? 'var(--tv-text)' : 'var(--tv-text-sec)',
-                  opacity: ind.visible ? 1 : 0.55,
-                }}
+        {/* Main-pane indicator rows or TradingView-style 3-dot loader */}
+        {loading ? (
+          <div
+            className="tv-loading-dots"
+            role="status"
+            aria-label={t(locale, 'chart.loading')}
+          >
+            <span className="tv-loading-dot" />
+            <span className="tv-loading-dot" />
+            <span className="tv-loading-dot" />
+          </div>
+        ) : (
+          mainIndicators.map((ind) => {
+            const computed = legendInds.find((v) => v.id === ind.id);
+            return (
+              <div
+                key={ind.id}
+                className="pointer-events-auto inline-flex items-center gap-2 w-fit px-1.5 py-0.5 rounded text-[12.5px] leading-none"
               >
-                {displayIndName(ind)}
-              </span>
-              {ind.visible &&
-                computed?.values.map((v, idx) => (
-                  <span key={idx} className="tabular-nums" style={{ color: v.color }}>
-                    {v.value !== null && Number.isFinite(v.value)
-                      ? Math.abs(v.value) >= 100
-                        ? v.value.toFixed(2)
-                        : v.value.toFixed(4)
-                      : '—'}
-                  </span>
-                ))}
-              <span className="inline-flex items-center gap-0.5 ml-1 opacity-75 hover:opacity-100">
-                <button
-                  type="button"
-                  title={t(locale, ind.visible ? 'chart.hideInd' : 'chart.showInd')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleIndicatorVisibilityOnChart(chart.id, ind.id);
+                <span
+                  className="font-medium"
+                  style={{
+                    color: ind.visible ? 'var(--tv-text)' : 'var(--tv-text-sec)',
+                    opacity: ind.visible ? 1 : 0.55,
                   }}
-                  className="p-0.5 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
                 >
-                  {ind.visible ? <IconEye size={12} /> : <IconEyeOff size={12} />}
-                </button>
-                <button
-                  type="button"
-                  title={t(locale, 'chart.indSettings')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setEditingIndicator({ chartId: chart.id, indicatorId: ind.id });
-                  }}
-                  className="p-0.5 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
-                >
-                  <IconSettings size={11} />
-                </button>
-                <button
-                  type="button"
-                  title={t(locale, 'chart.removeInd')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    removeIndicatorFromChart(chart.id, ind.id);
-                  }}
-                  className="p-0.5 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
-                >
-                  <IconClose size={11} />
-                </button>
-              </span>
-            </div>
-          );
-        })}
+                  {displayIndName(ind)}
+                </span>
+                {ind.visible &&
+                  computed?.values.map((v, idx) => (
+                    <span key={idx} className="tabular-nums" style={{ color: v.color }}>
+                      {v.value !== null && Number.isFinite(v.value)
+                        ? Math.abs(v.value) >= 100
+                          ? v.value.toFixed(2)
+                          : v.value.toFixed(4)
+                        : '—'}
+                    </span>
+                  ))}
+                <span className="inline-flex items-center gap-0.5 ml-1 opacity-75 hover:opacity-100">
+                  <button
+                    type="button"
+                    title={t(locale, ind.visible ? 'chart.hideInd' : 'chart.showInd')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleIndicatorVisibilityOnChart(chart.id, ind.id);
+                    }}
+                    className="p-1 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
+                  >
+                    {ind.visible ? <IconEye size={14} /> : <IconEyeOff size={14} />}
+                  </button>
+                  <button
+                    type="button"
+                    title={t(locale, 'chart.indSettings')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditingIndicator({ chartId: chart.id, indicatorId: ind.id });
+                    }}
+                    className="p-1 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
+                  >
+                    <IconSettings size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    title={t(locale, 'chart.removeInd')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeIndicatorFromChart(chart.id, ind.id);
+                    }}
+                    className="p-1 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
+                  >
+                    <IconClose size={13} />
+                  </button>
+                </span>
+              </div>
+            );
+          })
+        )}
       </div>
 
       {/* Per-Sub-Pane Floating Legends rendered directly inside each sub-pane */}
@@ -774,7 +786,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
         return (
           <div
             key={paneRect.id}
-            style={{ top: `${paneRect.top + 3}px` }}
+            style={{ top: `${paneRect.top + 4}px` }}
             className={`pointer-events-none absolute ${legendLeftOffset} ${legendRightOffset} z-10 flex flex-col gap-0.5`}
           >
             {paneIndicators.map((ind) => {
@@ -782,7 +794,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
               return (
                 <div
                   key={ind.id}
-                  className="pointer-events-auto inline-flex items-center gap-1.5 w-fit px-1 py-0.5 rounded text-[11px] leading-none"
+                  className="pointer-events-auto inline-flex items-center gap-2 w-fit px-1.5 py-0.5 rounded text-[12.5px] leading-none"
                 >
                   <span className="font-medium" style={{ color: 'var(--tv-text)' }}>
                     {displayIndName(ind)}
@@ -805,12 +817,12 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                         e.stopPropagation();
                         engineRef.current?.collapsePane(paneRect.id);
                       }}
-                      className="p-0.5 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
+                      className="p-1 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
                     >
                       {paneRect.collapsed ? (
-                        <IconChevronUp size={11} />
+                        <IconChevronUp size={13} />
                       ) : (
-                        <IconChevronDown size={11} />
+                        <IconChevronDown size={13} />
                       )}
                     </button>
                     <button
@@ -820,9 +832,9 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                         e.stopPropagation();
                         setEditingIndicator({ chartId: chart.id, indicatorId: ind.id });
                       }}
-                      className="p-0.5 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
+                      className="p-1 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
                     >
-                      <IconSettings size={11} />
+                      <IconSettings size={13} />
                     </button>
                     <button
                       type="button"
@@ -831,9 +843,9 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                         e.stopPropagation();
                         removeIndicatorFromChart(chart.id, ind.id);
                       }}
-                      className="p-0.5 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
+                      className="p-1 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
                     >
-                      <IconClose size={11} />
+                      <IconClose size={13} />
                     </button>
                   </span>
                 </div>
@@ -846,10 +858,10 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
       {/* Floating Selected Drawing Toolbar */}
       {selectedDrawing && (
         <div
-          className="tv-popover absolute top-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-2 py-1"
+          className="tv-popover absolute top-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2.5 py-1.5"
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <span className="text-[11px] font-medium px-1" style={{ color: 'var(--tv-text-sec)' }}>
+          <span className="text-[12px] font-medium px-1" style={{ color: 'var(--tv-text-sec)' }}>
             {t(locale, `tool.${selectedDrawing.type}`)}
           </span>
           <div className="tv-divider-v" />
@@ -860,7 +872,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
               onClick={() =>
                 engineRef.current?.updateDrawingStyle(selectedDrawing.id, { color: c })
               }
-              className="w-3.5 h-3.5 rounded-full cursor-pointer border"
+              className="w-4 h-4 rounded-full cursor-pointer border"
               style={{
                 backgroundColor: c,
                 borderColor:
@@ -878,7 +890,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                   lineWidth: lw,
                 })
               }
-              className={`tv-btn h-6 px-1.5 text-[11px] ${
+              className={`tv-btn h-7 px-2 text-[12px] ${
                 selectedDrawing.style.lineWidth === lw ? 'is-active' : ''
               }`}
             >
@@ -896,30 +908,30 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                 drawingId: selectedDrawing.id,
               })
             }
-            className="tv-btn h-6 w-6 p-0"
+            className="tv-btn h-7 w-7 p-0"
           >
-            <IconSettings size={13} />
+            <IconSettings size={14} />
           </button>
           <button
             type="button"
             title={t(locale, selectedDrawing.locked ? 'chart.unlock' : 'chart.lock')}
             onClick={() => engineRef.current?.toggleDrawingLocked(selectedDrawing.id)}
-            className={`tv-btn h-6 w-6 p-0 ${selectedDrawing.locked ? 'is-active' : ''}`}
+            className={`tv-btn h-7 w-7 p-0 ${selectedDrawing.locked ? 'is-active' : ''}`}
           >
-            {selectedDrawing.locked ? <IconLock size={12} /> : <IconUnlock size={12} />}
+            {selectedDrawing.locked ? <IconLock size={14} /> : <IconUnlock size={14} />}
           </button>
           <button
             type="button"
             title={t(locale, 'chart.clone')}
             onClick={() => engineRef.current?.cloneDrawing(selectedDrawing.id)}
-            className="tv-btn h-6 w-6 p-0"
+            className="tv-btn h-7 w-7 p-0"
           >
-            <IconCopy size={12} />
+            <IconCopy size={14} />
           </button>
           <button
             type="button"
             onClick={() => engineRef.current?.deleteSelectedDrawing()}
-            className="tv-btn h-6 px-1.5 text-[11px]"
+            className="tv-btn h-7 px-2 text-[12px]"
             style={{ color: 'var(--tv-down)' }}
           >
             {t(locale, 'common.delete')}
@@ -933,13 +945,13 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           type="button"
           title={t(locale, 'chart.goRealtime')}
           onClick={() => engineRef.current?.scrollToRealTime()}
-          className="tv-popover absolute bottom-9 z-20 w-8 h-8 rounded-full flex items-center justify-center cursor-pointer hover:bg-[var(--tv-hover)]"
+          className="tv-popover absolute bottom-11 z-20 w-9 h-9 rounded-full flex items-center justify-center cursor-pointer hover:bg-[var(--tv-hover)]"
           style={{
-            right: appearance.priceAxisSide === 'right' ? '68px' : '16px',
+            right: appearance.priceAxisSide === 'right' ? '82px' : '18px',
             color: 'var(--tv-text)',
           }}
         >
-          <IconGoRealtime size={15} />
+          <IconGoRealtime size={17} />
         </button>
       )}
 
@@ -949,16 +961,16 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
         .map((paneRect) => (
           <div
             key={`scale_${paneRect.id}`}
-            className="absolute z-10 flex items-center gap-0.5 rounded px-0.5"
+            className="absolute z-10 flex items-center gap-0.5 rounded px-1 py-0.5"
             style={{
-              top: `${paneRect.top + paneRect.height - 22}px`,
+              top: `${paneRect.top + paneRect.height - 26}px`,
               right:
                 appearance.priceAxisSide === 'right'
-                  ? '66px'
+                  ? '78px'
                   : appearance.priceAxisSide === 'none'
-                    ? '6px'
+                    ? '8px'
                     : undefined,
-              left: appearance.priceAxisSide === 'left' ? '66px' : undefined,
+              left: appearance.priceAxisSide === 'left' ? '78px' : undefined,
               backgroundColor: 'var(--tv-surface)',
               border: '1px solid var(--tv-border)',
             }}
@@ -970,7 +982,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
               onClick={() => {
                 engineRef.current?.togglePaneAutoScale(paneRect.id);
               }}
-              className={`w-[18px] h-[17px] text-[10px] font-semibold rounded border-0 cursor-pointer bg-transparent flex items-center justify-center ${
+              className={`w-[22px] h-[20px] text-[11px] font-semibold rounded border-0 cursor-pointer bg-transparent flex items-center justify-center ${
                 paneRect.autoScale
                   ? 'text-[var(--tv-accent)]'
                   : 'text-[var(--tv-text-sec)] hover:text-[var(--tv-text)]'
@@ -989,7 +1001,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                   updateChartState(chart.id, { priceScaleMode: nextMode });
                 }
               }}
-              className={`w-[18px] h-[17px] text-[10px] font-semibold rounded border-0 cursor-pointer bg-transparent flex items-center justify-center ${
+              className={`w-[22px] h-[20px] text-[11px] font-semibold rounded border-0 cursor-pointer bg-transparent flex items-center justify-center ${
                 paneRect.priceScaleMode === 'logarithmic'
                   ? 'text-[var(--tv-accent)]'
                   : 'text-[var(--tv-text-sec)] hover:text-[var(--tv-text)]'
@@ -1006,8 +1018,8 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           className="absolute bottom-[4px] z-10 flex items-center justify-center"
           style={{
             backgroundColor: 'var(--tv-surface)',
-            width: '54px',
-            height: '20px',
+            width: '66px',
+            height: '24px',
             right: appearance.priceAxisSide === 'right' ? '4px' : undefined,
             left: appearance.priceAxisSide === 'left' ? '4px' : undefined,
           }}
@@ -1022,7 +1034,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                   chart.priceScaleMode === 'percentage' ? 'normal' : 'percentage',
               })
             }
-            className={`px-2 h-4 text-[10px] font-semibold rounded border-0 cursor-pointer bg-transparent ${
+            className={`px-2.5 h-5 text-[11px] font-semibold rounded border-0 cursor-pointer bg-transparent ${
               chart.priceScaleMode === 'percentage'
                 ? 'text-[var(--tv-accent)]'
                 : 'text-[var(--tv-text-sec)] hover:text-[var(--tv-text)]'
@@ -1084,15 +1096,6 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           onOpenSettings={() => setSettingsModalOpen(true)}
           onClose={() => setContextMenu(null)}
         />
-      )}
-
-      {loading && (
-        <div
-          className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs"
-          style={{ color: 'var(--tv-text-sec)' }}
-        >
-          {t(locale, 'chart.loading')} {chart.symbol}...
-        </div>
       )}
     </div>
   );

@@ -1,8 +1,9 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   chartInstanceRegistry,
   useWorkspaceStore,
 } from './stores/workspaceStore';
+import { isTauriEnvironment, isWindowMaximized } from './platform/bridge';
 import { TopBar } from './layout/TopBar';
 import { LeftDrawingBar } from './layout/LeftDrawingBar';
 import { WorkspaceGrid } from './workspace/WorkspaceGrid';
@@ -48,9 +49,32 @@ export function App() {
   const recomputePineIndicator = useWorkspaceStore((s) => s.recomputePineIndicator);
   const setEditingDrawing = useWorkspaceStore((s) => s.setEditingDrawing);
 
+  const isTauri = isTauriEnvironment();
+  const [isMaximized, setIsMaximized] = useState(false);
+
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
+
+  useEffect(() => {
+    if (!isTauri) return;
+    let rafId = 0;
+    const syncMaximized = () => {
+      void isWindowMaximized().then((val) => {
+        setIsMaximized(val);
+      });
+    };
+    syncMaximized();
+    const onResize = () => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(syncMaximized);
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      cancelAnimationFrame(rafId);
+    };
+  }, [isTauri]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -101,7 +125,11 @@ export function App() {
   return (
     <div
       className="w-full h-full flex flex-col overflow-hidden"
-      style={{ backgroundColor: 'var(--tv-gutter)', color: 'var(--tv-text)' }}
+      style={{
+        backgroundColor: 'var(--tv-gutter)',
+        color: 'var(--tv-text)',
+        border: isTauri && !isMaximized ? '1px solid var(--tv-border)' : undefined,
+      }}
     >
       <TopBar />
 
@@ -184,12 +212,12 @@ export function App() {
 
       {/* Toast Stack */}
       {toasts.length > 0 && (
-        <div className="fixed bottom-11 right-14 z-50 flex flex-col gap-1.5 pointer-events-none">
+        <div className="fixed bottom-12 right-16 z-50 flex flex-col gap-2 pointer-events-none">
           {toasts.map((tItem) => (
             <div
               key={tItem.id}
               onClick={() => dismissToast(tItem.id)}
-              className="tv-popover pointer-events-auto px-3 py-2 w-64 cursor-pointer"
+              className="tv-popover pointer-events-auto px-3.5 py-2.5 w-76 cursor-pointer"
               style={{
                 borderLeft: `3px solid ${
                   tItem.kind === 'alert'
@@ -200,8 +228,8 @@ export function App() {
                 }`,
               }}
             >
-              <div className="font-semibold text-[12px]">{tItem.title}</div>
-              <div className="text-[11px] mt-0.5" style={{ color: 'var(--tv-text-sec)' }}>
+              <div className="font-semibold text-[13.5px]">{tItem.title}</div>
+              <div className="text-[12.5px] mt-0.5" style={{ color: 'var(--tv-text-sec)' }}>
                 {tItem.body}
               </div>
             </div>

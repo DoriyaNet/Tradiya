@@ -177,26 +177,26 @@ export function BottomPanel() {
     <div className="shrink-0 flex flex-col select-none">
       {/* TradingView Time Range Quick Strip + UTC+8 Live Clock */}
       <div
-        className="h-[28px] shrink-0 px-2 flex items-center justify-between text-[11px]"
+        className="h-[34px] shrink-0 px-3 flex items-center justify-between text-[12.5px]"
         style={{
           backgroundColor: 'var(--tv-surface)',
           borderTop: '1px solid var(--tv-border)',
         }}
       >
-        <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
           {TIME_RANGE_PRESETS.map((preset) => (
             <button
               key={preset.id}
               type="button"
               onClick={() => handleRangePreset(preset.id)}
-              className={`tv-btn h-5 px-2 text-[11px] ${
+              className={`tv-btn h-7 px-2.5 text-[12.5px] ${
                 activeRange === preset.id ? 'is-active font-semibold' : ''
               }`}
             >
               {locale === 'zh-CN' ? preset.zh : preset.en}
             </button>
           ))}
-          <div className="tv-divider-v h-3.5" />
+          <div className="tv-divider-v h-4" />
           <button
             type="button"
             title={t(locale, 'ctx.resetView')}
@@ -204,13 +204,13 @@ export function BottomPanel() {
               setActiveRange(null);
               chartInstanceRegistry.get(activeChart.id)?.resetChartView();
             }}
-            className="tv-btn h-5 px-1.5"
+            className="tv-btn h-7 px-2"
           >
-            <IconReset size={13} />
+            <IconReset size={15} />
           </button>
         </div>
 
-        <div className="tabular-nums text-[11px] shrink-0 pl-2" style={{ color: 'var(--tv-text-sec)' }}>
+        <div className="tabular-nums text-[12.5px] shrink-0 pl-2" style={{ color: 'var(--tv-text-sec)' }}>
           {clockText}
         </div>
       </div>
@@ -218,21 +218,21 @@ export function BottomPanel() {
       {/* Bar Replay Floating Control Strip when active */}
       {replayState.active && (
         <div
-          className="h-9 px-3 flex items-center justify-between text-[12px]"
+          className="h-11 px-3.5 flex items-center justify-between text-[13px]"
           style={{
             backgroundColor: 'var(--tv-surface)',
             borderTop: '1px solid var(--tv-accent)',
           }}
         >
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <span className="font-semibold shrink-0" style={{ color: 'var(--tv-accent)' }}>
               {t(locale, 'replay.title')}
             </span>
-            <span className="tabular-nums text-[11px] shrink-0" style={{ color: 'var(--tv-text-sec)' }}>
+            <span className="tabular-nums text-[12.5px] shrink-0" style={{ color: 'var(--tv-text-sec)' }}>
               {replayState.symbol} ({replayState.currentIndex + 1} / {replayState.totalBars})
             </span>
             {replayState.currentBarTime && (
-              <span className="tabular-nums text-[11px] hidden md:inline shrink-0" style={{ color: 'var(--tv-text)' }}>
+              <span className="tabular-nums text-[12.5px] hidden md:inline shrink-0" style={{ color: 'var(--tv-text)' }}>
                 {new Date(replayState.currentBarTime * 1000).toISOString().slice(0, 16).replace('T', ' ')}
               </span>
             )}
@@ -249,42 +249,42 @@ export function BottomPanel() {
                     replayState.currentBarTime! + (nextIdx - replayState.currentIndex) * stepSec;
                   replayProxy.seek(nextTime);
                 }}
-                className="w-36 accent-[#2962FF] cursor-pointer hidden sm:block"
+                className="w-44 accent-[#2962FF] cursor-pointer hidden sm:block"
                 title={t(locale, 'replay.scrub')}
               />
             )}
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             {replayState.playing ? (
               <button
                 type="button"
                 onClick={() => replayProxy.pause()}
-                className="tv-btn is-active"
+                className="tv-btn h-8 text-[12.5px] is-active"
               >
-                <IconPause size={13} /> {t(locale, 'replay.pause')}
+                <IconPause size={14} /> {t(locale, 'replay.pause')}
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => replayProxy.play(replayState.speedMultiplier)}
-                className="tv-btn is-active"
+                className="tv-btn h-8 text-[12.5px] is-active"
               >
-                <IconPlay size={13} /> {t(locale, 'replay.play')}
+                <IconPlay size={14} /> {t(locale, 'replay.play')}
               </button>
             )}
             <button
               type="button"
               onClick={() => replayProxy.stepForward()}
-              className="tv-btn"
+              className="tv-btn h-8 text-[12.5px]"
             >
-              <IconStepForward size={13} /> {t(locale, 'replay.step')}
+              <IconStepForward size={14} /> {t(locale, 'replay.step')}
             </button>
             {[1, 2, 5].map((sp) => (
               <button
                 key={sp}
                 type="button"
                 onClick={() => replayProxy.play(sp)}
-                className={`tv-btn px-1.5 text-[11px] ${
+                className={`tv-btn h-8 px-2 text-[12.5px] ${
                   replayState.speedMultiplier === sp && replayState.playing ? 'is-active' : ''
                 }`}
               >
@@ -294,7 +294,7 @@ export function BottomPanel() {
             <button
               type="button"
               onClick={() => replayProxy.stopReplay()}
-              className="tv-btn text-[11px]"
+              className="tv-btn h-8 text-[12.5px]"
               style={{ color: 'var(--tv-down)' }}
             >
               {t(locale, 'replay.exit')}
@@ -316,21 +316,21 @@ export function BottomPanel() {
           {/* Top resize handle */}
           <div
             onMouseDown={startResize}
-            className="absolute top-0 left-0 w-full h-1 cursor-row-resize hover:bg-[var(--tv-accent)] z-10"
+            className="absolute top-0 left-0 w-full h-1.5 cursor-row-resize hover:bg-[var(--tv-accent)] z-10"
           />
 
           {/* Pine-Lite Script Editor */}
           {bottomTab === 'pine' && activeScript && (
             <div className="flex-1 flex flex-col min-h-0">
               <div
-                className="h-9 px-3 flex items-center justify-between shrink-0 gap-2"
+                className="h-11 px-3.5 flex items-center justify-between shrink-0 gap-2"
                 style={{ borderBottom: '1px solid var(--tv-border)' }}
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <select
                     value={activeScript.id}
                     onChange={(e) => setActiveScriptId(e.target.value)}
-                    className="tv-input h-6 text-[11px]"
+                    className="tv-input h-8 text-[12.5px]"
                   >
                     {scripts.map((sc) => (
                       <option key={sc.id} value={sc.id}>
@@ -341,13 +341,13 @@ export function BottomPanel() {
                   <button
                     type="button"
                     onClick={() => createNewScript()}
-                    className="tv-btn h-6 text-[11px]"
+                    className="tv-btn h-8 text-[12.5px]"
                   >
                     {t(locale, 'pine.new')}
                   </button>
                   {scriptStatus && (
                     <span
-                      className="text-[11px]"
+                      className="text-[12.5px]"
                       style={{
                         color:
                           diagnostics.length > 0 ? 'var(--tv-down)' : 'var(--tv-up)',
@@ -358,12 +358,12 @@ export function BottomPanel() {
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     disabled={runningScript}
                     onClick={handleRunScript}
-                    className="tv-btn h-6 px-3 text-[11px] font-semibold text-white"
+                    className="tv-btn h-8 px-3.5 text-[12.5px] font-semibold text-white"
                     style={{ backgroundColor: 'var(--tv-accent)' }}
                   >
                     {runningScript ? t(locale, 'pine.running') : t(locale, 'pine.addToChart')}
@@ -371,9 +371,9 @@ export function BottomPanel() {
                   <button
                     type="button"
                     onClick={() => setBottomTab(null)}
-                    className="tv-btn h-6 w-6 p-0"
+                    className="tv-btn h-7 w-7 p-0"
                   >
-                    <IconClose size={13} />
+                    <IconClose size={15} />
                   </button>
                 </div>
               </div>
@@ -381,7 +381,7 @@ export function BottomPanel() {
               <div className="flex-1 flex min-h-0">
                 <div
                   ref={gutterRef}
-                  className="w-10 py-2.5 pr-2 text-right font-mono text-[12px] leading-relaxed select-none overflow-hidden shrink-0 tabular-nums"
+                  className="w-12 py-3 pr-2.5 text-right font-mono text-[13px] leading-relaxed select-none overflow-hidden shrink-0 tabular-nums"
                   style={{
                     backgroundColor: 'var(--tv-surface)',
                     color: 'var(--tv-text-sec)',
@@ -408,7 +408,7 @@ export function BottomPanel() {
                   }}
                   spellCheck={false}
                   title={t(locale, 'pine.shortcutHint')}
-                  className="flex-1 h-full p-2.5 resize-none border-0 outline-none font-mono text-[12px] leading-relaxed"
+                  className="flex-1 h-full p-3 resize-none border-0 outline-none font-mono text-[13px] leading-relaxed"
                   style={{
                     backgroundColor: 'var(--tv-bg)',
                     color: 'var(--tv-text)',
@@ -416,17 +416,17 @@ export function BottomPanel() {
                 />
                 {diagnostics.length > 0 && (
                   <div
-                    className="w-72 p-2 overflow-y-auto text-[11px]"
+                    className="w-80 p-3 overflow-y-auto text-[12.5px]"
                     style={{
                       backgroundColor: 'var(--tv-surface)',
                       borderLeft: '1px solid var(--tv-border)',
                     }}
                   >
-                    <div className="font-semibold mb-1" style={{ color: 'var(--tv-down)' }}>
+                    <div className="font-semibold mb-1.5" style={{ color: 'var(--tv-down)' }}>
                       {t(locale, 'pine.diagnostics')}
                     </div>
                     {diagnostics.map((d, i) => (
-                      <div key={i} className="mb-1.5">
+                      <div key={i} className="mb-2">
                         <span className="font-mono" style={{ color: 'var(--tv-text-sec)' }}>
                           L{d.line}:{d.column}
                         </span>{' '}
@@ -443,11 +443,11 @@ export function BottomPanel() {
           {bottomTab === 'trading' && (
             <div className="flex-1 flex flex-col min-h-0">
               <div
-                className="h-9 px-3 flex items-center justify-between shrink-0"
+                className="h-11 px-3.5 flex items-center justify-between shrink-0"
                 style={{ borderBottom: '1px solid var(--tv-border)' }}
               >
-                <div className="flex items-center gap-4 text-[11px] tabular-nums">
-                  <span className="font-semibold text-[12px]">{t(locale, 'paper.title')}</span>
+                <div className="flex items-center gap-5 text-[13px] tabular-nums">
+                  <span className="font-semibold text-[14px]">{t(locale, 'paper.title')}</span>
                   <span>
                     {t(locale, 'paper.balance')}:{' '}
                     <strong>
@@ -474,23 +474,23 @@ export function BottomPanel() {
                   </span>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
                       paperEngine.reset(100_000);
                       syncPaperAccount();
                     }}
-                    className="tv-btn h-6 text-[11px]"
+                    className="tv-btn h-7 text-[12px]"
                   >
                     {t(locale, 'paper.reset')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setBottomTab(null)}
-                    className="tv-btn h-6 w-6 p-0"
+                    className="tv-btn h-7 w-7 p-0"
                   >
-                    <IconClose size={13} />
+                    <IconClose size={15} />
                   </button>
                 </div>
               </div>
@@ -498,14 +498,14 @@ export function BottomPanel() {
               <div className="flex-1 flex min-h-0">
                 {/* Order Ticket */}
                 <div
-                  className="w-64 shrink-0 p-2.5 flex flex-col gap-2 overflow-y-auto"
+                  className="w-80 shrink-0 p-3.5 flex flex-col gap-2.5 overflow-y-auto"
                   style={{ borderRight: '1px solid var(--tv-border)' }}
                 >
-                  <div className="grid grid-cols-2 gap-1">
+                  <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
                       onClick={() => setOrderSide('buy')}
-                      className="h-7 rounded border-0 font-semibold text-[11px] cursor-pointer text-white"
+                      className="h-9 rounded border-0 font-semibold text-[13px] cursor-pointer text-white"
                       style={{
                         backgroundColor:
                           orderSide === 'buy' ? 'var(--tv-up)' : 'var(--tv-hover)',
@@ -517,7 +517,7 @@ export function BottomPanel() {
                     <button
                       type="button"
                       onClick={() => setOrderSide('sell')}
-                      className="h-7 rounded border-0 font-semibold text-[11px] cursor-pointer text-white"
+                      className="h-9 rounded border-0 font-semibold text-[13px] cursor-pointer text-white"
                       style={{
                         backgroundColor:
                           orderSide === 'sell' ? 'var(--tv-down)' : 'var(--tv-hover)',
@@ -528,13 +528,13 @@ export function BottomPanel() {
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1">
+                  <div className="grid grid-cols-3 gap-1.5">
                     {(['market', 'limit', 'stop'] as OrderType[]).map((tp) => (
                       <button
                         key={tp}
                         type="button"
                         onClick={() => setOrderType(tp)}
-                        className={`tv-btn h-6 text-[11px] ${
+                        className={`tv-btn h-8 text-[12.5px] ${
                           orderType === tp ? 'is-active' : ''
                         }`}
                       >
@@ -543,18 +543,18 @@ export function BottomPanel() {
                     ))}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                    <label className="flex flex-col gap-0.5">
+                  <div className="grid grid-cols-2 gap-2 text-[12px]">
+                    <label className="flex flex-col gap-1">
                       <span style={{ color: 'var(--tv-text-sec)' }}>
                         {t(locale, 'paper.qty')} ({activeChart.symbol})
                       </span>
                       <input
                         value={qty}
                         onChange={(e) => setQty(e.target.value)}
-                        className="tv-input h-6 tabular-nums"
+                        className="tv-input h-8 text-[13px] tabular-nums"
                       />
                     </label>
-                    <label className="flex flex-col gap-0.5">
+                    <label className="flex flex-col gap-1">
                       <span style={{ color: 'var(--tv-text-sec)' }}>
                         {orderType === 'market'
                           ? t(locale, 'paper.marketPrice')
@@ -565,28 +565,28 @@ export function BottomPanel() {
                         value={orderType === 'market' ? markPrice.toFixed(2) : limitPrice}
                         onChange={(e) => setLimitPrice(e.target.value)}
                         placeholder={markPrice.toFixed(2)}
-                        className="tv-input h-6 tabular-nums"
+                        className="tv-input h-8 text-[13px] tabular-nums"
                       />
                     </label>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                    <label className="flex flex-col gap-0.5">
+                  <div className="grid grid-cols-2 gap-2 text-[12px]">
+                    <label className="flex flex-col gap-1">
                       <span style={{ color: 'var(--tv-text-sec)' }}>{t(locale, 'paper.tp')}</span>
                       <input
                         value={tpPrice}
                         onChange={(e) => setTpPrice(e.target.value)}
                         placeholder={t(locale, 'paper.optional')}
-                        className="tv-input h-6 tabular-nums"
+                        className="tv-input h-8 text-[13px] tabular-nums"
                       />
                     </label>
-                    <label className="flex flex-col gap-0.5">
+                    <label className="flex flex-col gap-1">
                       <span style={{ color: 'var(--tv-text-sec)' }}>{t(locale, 'paper.sl')}</span>
                       <input
                         value={slPrice}
                         onChange={(e) => setSlPrice(e.target.value)}
                         placeholder={t(locale, 'paper.optional')}
-                        className="tv-input h-6 tabular-nums"
+                        className="tv-input h-8 text-[13px] tabular-nums"
                       />
                     </label>
                   </div>
@@ -594,7 +594,7 @@ export function BottomPanel() {
                   <button
                     type="button"
                     onClick={handlePlaceOrder}
-                    className="h-7 rounded border-0 font-semibold text-[11px] text-white cursor-pointer mt-auto"
+                    className="h-9 rounded border-0 font-semibold text-[13px] text-white cursor-pointer mt-auto"
                     style={{
                       backgroundColor:
                         orderSide === 'buy' ? 'var(--tv-up)' : 'var(--tv-down)',
@@ -607,7 +607,7 @@ export function BottomPanel() {
                 {/* Positions / Orders / History */}
                 <div className="flex-1 flex flex-col min-w-0">
                   <div
-                    className="h-8 px-2 flex items-center gap-1"
+                    className="h-10 px-3 flex items-center gap-1.5"
                     style={{ borderBottom: '1px solid var(--tv-border)' }}
                   >
                     {(
@@ -621,7 +621,7 @@ export function BottomPanel() {
                         key={tb.id}
                         type="button"
                         onClick={() => setPaperTab(tb.id)}
-                        className={`tv-btn h-6 text-[11px] ${
+                        className={`tv-btn h-7 text-[12.5px] ${
                           paperTab === tb.id ? 'is-active' : ''
                         }`}
                       >
@@ -630,17 +630,17 @@ export function BottomPanel() {
                     ))}
                   </div>
 
-                  <div className="flex-1 overflow-auto p-2 text-[11px] tabular-nums">
+                  <div className="flex-1 overflow-auto p-3 text-[13px] tabular-nums">
                     {paperTab === 'positions' &&
                       (positions.length === 0 ? (
-                        <div className="py-4 text-center" style={{ color: 'var(--tv-text-sec)' }}>
+                        <div className="py-6 text-center text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
                           {t(locale, 'paper.noPositions')}
                         </div>
                       ) : (
                         <table className="w-full text-left border-collapse">
                           <thead>
                             <tr style={{ color: 'var(--tv-text-sec)' }}>
-                              <th className="py-1">{t(locale, 'paper.colSymbol')}</th>
+                              <th className="py-2">{t(locale, 'paper.colSymbol')}</th>
                               <th>{t(locale, 'paper.colSide')}</th>
                               <th>{t(locale, 'paper.colQty')}</th>
                               <th>{t(locale, 'paper.colEntry')}</th>
@@ -652,7 +652,7 @@ export function BottomPanel() {
                           <tbody>
                             {positions.map((pos) => (
                               <tr key={pos.symbol} style={{ borderTop: '1px solid var(--tv-border)' }}>
-                                <td className="py-1.5 font-semibold">{pos.symbol}</td>
+                                <td className="py-2.5 font-semibold">{pos.symbol}</td>
                                 <td
                                   style={{
                                     color: pos.side === 'long' ? 'var(--tv-up)' : 'var(--tv-down)',
@@ -682,7 +682,7 @@ export function BottomPanel() {
                                       );
                                       syncPaperAccount();
                                     }}
-                                    className="tv-btn h-6 text-[10px]"
+                                    className="tv-btn h-7 px-2.5 text-[12px]"
                                     style={{ color: 'var(--tv-down)' }}
                                   >
                                     {t(locale, 'paper.closePos')}
@@ -696,14 +696,14 @@ export function BottomPanel() {
 
                     {paperTab === 'orders' &&
                       (openOrders.length === 0 ? (
-                        <div className="py-4 text-center" style={{ color: 'var(--tv-text-sec)' }}>
+                        <div className="py-6 text-center text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
                           {t(locale, 'paper.noOrders')}
                         </div>
                       ) : (
                         <table className="w-full text-left border-collapse">
                           <thead>
                             <tr style={{ color: 'var(--tv-text-sec)' }}>
-                              <th className="py-1">{t(locale, 'paper.colSymbol')}</th>
+                              <th className="py-2">{t(locale, 'paper.colSymbol')}</th>
                               <th>{t(locale, 'paper.colType')}</th>
                               <th>{t(locale, 'paper.colSide')}</th>
                               <th>{t(locale, 'paper.colQty')}</th>
@@ -714,7 +714,7 @@ export function BottomPanel() {
                           <tbody>
                             {openOrders.map((ord) => (
                               <tr key={ord.id} style={{ borderTop: '1px solid var(--tv-border)' }}>
-                                <td className="py-1.5 font-semibold">{ord.symbol}</td>
+                                <td className="py-2.5 font-semibold">{ord.symbol}</td>
                                 <td className="uppercase">{ord.type}</td>
                                 <td
                                   style={{
@@ -732,7 +732,7 @@ export function BottomPanel() {
                                       paperEngine.cancelOrder(ord.id);
                                       syncPaperAccount();
                                     }}
-                                    className="tv-btn h-6 text-[10px]"
+                                    className="tv-btn h-7 px-2.5 text-[12px]"
                                   >
                                     {t(locale, 'paper.cancelOrder')}
                                   </button>
@@ -745,14 +745,14 @@ export function BottomPanel() {
 
                     {paperTab === 'history' &&
                       (paperAccount.trades.length === 0 ? (
-                        <div className="py-4 text-center" style={{ color: 'var(--tv-text-sec)' }}>
+                        <div className="py-6 text-center text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
                           {t(locale, 'paper.noTrades')}
                         </div>
                       ) : (
                         <table className="w-full text-left border-collapse">
                           <thead>
                             <tr style={{ color: 'var(--tv-text-sec)' }}>
-                              <th className="py-1">{t(locale, 'paper.colTime')}</th>
+                              <th className="py-2">{t(locale, 'paper.colTime')}</th>
                               <th>{t(locale, 'paper.colSymbol')}</th>
                               <th>{t(locale, 'paper.colSide')}</th>
                               <th>{t(locale, 'paper.colQty')}</th>
@@ -763,7 +763,7 @@ export function BottomPanel() {
                           <tbody>
                             {paperAccount.trades.slice(0, 50).map((tr) => (
                               <tr key={tr.id} style={{ borderTop: '1px solid var(--tv-border)' }}>
-                                <td className="py-1.5" style={{ color: 'var(--tv-text-sec)' }}>
+                                <td className="py-2.5" style={{ color: 'var(--tv-text-sec)' }}>
                                   {new Date(tr.timestamp).toLocaleTimeString()}
                                 </td>
                                 <td className="font-semibold">{tr.symbol}</td>
@@ -798,34 +798,34 @@ export function BottomPanel() {
         </div>
       )}
 
-      {/* Bottom 32px Status / Tab Strip */}
+      {/* Bottom 38px Status / Tab Strip */}
       <footer
-        className="h-[32px] shrink-0 px-2 flex items-center justify-between text-[12px]"
+        className="h-[38px] shrink-0 px-3 flex items-center justify-between text-[13px]"
         style={{
           backgroundColor: 'var(--tv-surface)',
           borderTop: '1px solid var(--tv-border)',
         }}
       >
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => setBottomTab('pine')}
-            className={`tv-btn h-6 text-[11px] ${bottomTab === 'pine' ? 'is-active' : ''}`}
+            className={`tv-btn h-7 px-2.5 text-[12.5px] ${bottomTab === 'pine' ? 'is-active' : ''}`}
           >
-            <IconCode size={14} />
+            <IconCode size={16} />
             <span>{t(locale, 'bottom.pineEditor')}</span>
           </button>
           <button
             type="button"
             onClick={() => setBottomTab('trading')}
-            className={`tv-btn h-6 text-[11px] ${bottomTab === 'trading' ? 'is-active' : ''}`}
+            className={`tv-btn h-7 px-2.5 text-[12.5px] ${bottomTab === 'trading' ? 'is-active' : ''}`}
           >
-            <IconTrading size={14} />
+            <IconTrading size={16} />
             <span>{t(locale, 'bottom.tradingPanel')}</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-3 text-[11px] tabular-nums" style={{ color: 'var(--tv-text-sec)' }}>
+        <div className="flex items-center gap-4 text-[12.5px] tabular-nums" style={{ color: 'var(--tv-text-sec)' }}>
           <span>
             {t(locale, 'bottom.equity')}:{' '}
             <span style={{ color: 'var(--tv-text)' }}>

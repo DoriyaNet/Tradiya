@@ -383,3 +383,72 @@ export function IconGoRealtime({ size = 15, className }: IconProps): ReactElemen
     </svg>
   );
 }
+
+export function IconWindowMinimize({ size = 12, className }: IconProps): ReactElement {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.15}
+      strokeLinecap="square"
+      className={className}
+    >
+      <path d="M1.5 6h9" />
+    </svg>
+  );
+}
+
+export function IconWindowMaximize({ size = 12, className }: IconProps): ReactElement {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.15}
+      strokeLinejoin="miter"
+      className={className}
+    >
+      <rect x="2" y="2" width="8" height="8" />
+    </svg>
+  );
+}
+
+export function IconWindowRestore({ size = 12, className }: IconProps): ReactElement {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.15}
+      strokeLinejoin="miter"
+      className={className}
+    >
+      <rect x="1.75" y="3.5" width="6.75" height="6.75" />
+      <path d="M3.5 3.5V1.75h6.75V8.5H8.5" />
+    </svg>
+  );
+}
+
+export function IconWindowClose({ size = 12, className }: IconProps): ReactElement {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.15}
+      strokeLinecap="square"
+      className={className}
+    >
+      <path d="M2 2l8 8M10 2L2 10" />
+    </svg>
+  );
+}

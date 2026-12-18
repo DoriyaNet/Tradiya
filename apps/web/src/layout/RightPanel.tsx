@@ -35,22 +35,22 @@ const RAIL_TABS: Array<{
   {
     id: 'watchlist',
     titleKey: 'right.watchlist',
-    renderIcon: () => <IconWatchlist size={20} />,
+    renderIcon: () => <IconWatchlist size={22} />,
   },
   {
     id: 'alerts',
     titleKey: 'right.alerts',
-    renderIcon: () => <IconAlert size={20} />,
+    renderIcon: () => <IconAlert size={22} />,
   },
   {
     id: 'dataWindow',
     titleKey: 'right.dataWindow',
-    renderIcon: () => <IconDataWindow size={20} />,
+    renderIcon: () => <IconDataWindow size={22} />,
   },
   {
     id: 'objects',
     titleKey: 'right.objects',
-    renderIcon: () => <IconLayers size={20} />,
+    renderIcon: () => <IconLayers size={22} />,
   },
 ];
 
@@ -83,7 +83,7 @@ export function RightPanel() {
   const pushToast = useWorkspaceStore((s) => s.pushToast);
 
   const [cryptoExpanded, setCryptoExpanded] = useState(true);
-  const [detailsHeight, setDetailsHeight] = useState(296);
+  const [detailsHeight, setDetailsHeight] = useState(340);
 
   const activeChart = charts.find((c) => c.id === activeChartId) ?? charts[0];
   const drawings = drawingsBySymbol[activeChart.symbol] ?? [];
@@ -134,7 +134,7 @@ export function RightPanel() {
     const startY = e.clientY;
     const startH = detailsHeight;
     const onMove = (ev: MouseEvent) => {
-      const next = Math.max(180, Math.min(440, startH + (startY - ev.clientY)));
+      const next = Math.max(240, Math.min(540, startH + (startY - ev.clientY)));
       setDetailsHeight(next);
     };
     const onUp = () => {
@@ -213,19 +213,19 @@ export function RightPanel() {
           {/* Drawer Header (shown for Alerts / Data Window / Object Tree; hidden for Watchlist) */}
           {rightTab !== 'watchlist' && (
             <div
-              className="h-9 px-3 flex items-center justify-between shrink-0"
+              className="h-11 px-3.5 flex items-center justify-between shrink-0"
               style={{ borderBottom: '1px solid var(--tv-border)' }}
             >
-              <span className="font-semibold text-[13px] tracking-tight">
+              <span className="font-semibold text-[14px] tracking-tight">
                 {drawerTitle}
               </span>
               <button
                 type="button"
                 onClick={() => setRightTab(rightTab)}
                 title={t(locale, 'common.close')}
-                className="tv-btn h-6 w-6 p-0"
+                className="tv-btn h-7 w-7 p-0"
               >
-                <IconClose size={13} />
+                <IconClose size={15} />
               </button>
             </div>
           )}
@@ -235,7 +235,7 @@ export function RightPanel() {
             <div className="flex-1 flex flex-col min-h-0">
               {/* 4-Column Table Header */}
               <div
-                className="grid grid-cols-[minmax(94px,1.35fr)_minmax(66px,1fr)_minmax(54px,0.8fr)_minmax(56px,0.8fr)] gap-1 px-2 py-2 text-[11px] font-medium shrink-0"
+                className="grid grid-cols-[minmax(108px,1.4fr)_minmax(76px,1fr)_minmax(60px,0.85fr)_minmax(64px,0.85fr)] gap-1.5 px-3 py-2.5 text-[12px] font-medium shrink-0"
                 style={{
                   color: 'var(--tv-text-sec)',
                   borderBottom: '1px solid var(--tv-border)',
@@ -253,18 +253,18 @@ export function RightPanel() {
                 <button
                   type="button"
                   onClick={() => setCryptoExpanded((v) => !v)}
-                  className="w-full px-2.5 py-1.5 flex items-center justify-between border-0 cursor-pointer text-[11px] font-semibold tracking-wide hover:bg-[var(--tv-hover)] transition-colors"
+                  className="w-full px-3 py-2 flex items-center justify-between border-0 cursor-pointer text-[12px] font-semibold tracking-wide hover:bg-[var(--tv-hover)] transition-colors"
                   style={{
                     backgroundColor: 'var(--tv-bg)',
                     color: 'var(--tv-text-sec)',
                     borderBottom: '1px solid var(--tv-border)',
                   }}
                 >
-                  <span className="flex items-center gap-1">
+                  <span className="flex items-center gap-1.5">
                     {cryptoExpanded ? (
-                      <IconChevronDown size={12} />
+                      <IconChevronDown size={13} />
                     ) : (
-                      <IconChevronUp size={12} />
+                      <IconChevronUp size={13} />
                     )}
                     <span>{t(locale, 'watchlist.group.crypto')}</span>
                   </span>
@@ -284,7 +284,7 @@ export function RightPanel() {
                       <div
                         key={sym}
                         onClick={() => setActiveSymbol(sym)}
-                        className="group relative grid grid-cols-[minmax(94px,1.35fr)_minmax(66px,1fr)_minmax(54px,0.8fr)_minmax(56px,0.8fr)] gap-1 items-center px-2 py-2 cursor-pointer text-[12px] tabular-nums hover:bg-[var(--tv-hover)] transition-colors"
+                        className="group relative grid grid-cols-[minmax(108px,1.4fr)_minmax(76px,1fr)_minmax(60px,0.85fr)_minmax(64px,0.85fr)] gap-1.5 items-center px-3 py-2.5 cursor-pointer text-[13px] tabular-nums hover:bg-[var(--tv-hover)] transition-colors"
                         style={{
                           backgroundColor: isSelected ? 'var(--tv-accent-soft)' : undefined,
                           boxShadow: isSelected
@@ -293,8 +293,8 @@ export function RightPanel() {
                           borderBottom: '1px solid var(--tv-border)',
                         }}
                       >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <CoinAvatar symbol={sym} size={20} />
+                        <div className="flex items-center gap-2 min-w-0">
+                          <CoinAvatar symbol={sym} size={24} />
                           <span className="font-semibold whitespace-nowrap" title={sym}>
                             {sym}
                           </span>
@@ -307,7 +307,7 @@ export function RightPanel() {
                             className="hidden group-hover:inline-flex text-[var(--tv-text-sec)] hover:text-[var(--tv-down)] border-0 bg-transparent cursor-pointer p-0 shrink-0"
                             title={t(locale, 'watchlist.remove')}
                           >
-                            <IconClose size={11} />
+                            <IconClose size={13} />
                           </button>
                         </div>
 
@@ -336,7 +336,7 @@ export function RightPanel() {
               {/* Draggable Horizontal Divider */}
               <div
                 onMouseDown={startDetailsResize}
-                className="h-1.5 shrink-0 cursor-row-resize flex items-center justify-center group hover:bg-[var(--tv-accent-soft)] transition-colors"
+                className="h-2 shrink-0 cursor-row-resize flex items-center justify-center group hover:bg-[var(--tv-accent-soft)] transition-colors"
                 style={{
                   borderTop: '1px solid var(--tv-border)',
                   borderBottom: '1px solid var(--tv-border)',
@@ -344,7 +344,7 @@ export function RightPanel() {
                 }}
               >
                 <span
-                  className="w-8 h-0.5 rounded-full group-hover:bg-[var(--tv-accent)] transition-colors"
+                  className="w-10 h-0.5 rounded-full group-hover:bg-[var(--tv-accent)] transition-colors"
                   style={{ backgroundColor: 'var(--tv-border)' }}
                 />
               </div>
@@ -367,34 +367,34 @@ export function RightPanel() {
 
           {/* Alerts Content */}
           {rightTab === 'alerts' && (
-            <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-2.5 gap-2">
+            <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-3 gap-2.5">
               <button
                 type="button"
                 onClick={() => setAlertModalOpen(true)}
-                className="tv-btn w-full is-active text-[11px]"
+                className="tv-btn w-full h-9 is-active text-[13px] font-semibold"
               >
                 {t(locale, 'alerts.createBtn')}
               </button>
 
               <div
-                className="text-[11px] font-semibold mt-1"
+                className="text-[12px] font-semibold mt-1"
                 style={{ color: 'var(--tv-text-sec)' }}
               >
                 {t(locale, 'alerts.activeRules')} ({alerts.length})
               </div>
               {alerts.length === 0 ? (
                 <div
-                  className="text-[11px] py-4 text-center"
+                  className="text-[12.5px] py-6 text-center"
                   style={{ color: 'var(--tv-text-sec)' }}
                 >
                   {t(locale, 'alerts.empty')}
                 </div>
               ) : (
-                <div className="flex flex-col gap-1.5">
+                <div className="flex flex-col gap-2">
                   {alerts.map((rule) => (
                     <div
                       key={rule.id}
-                      className="p-2 rounded flex items-center justify-between gap-2 text-[11px]"
+                      className="p-2.5 rounded flex items-center justify-between gap-2 text-[13px]"
                       style={{
                         backgroundColor: 'var(--tv-bg)',
                         border: '1px solid var(--tv-border)',
@@ -405,7 +405,7 @@ export function RightPanel() {
                           {rule.symbol} · {rule.interval}
                         </div>
                         <div
-                          className="tabular-nums truncate"
+                          className="text-[12px] tabular-nums truncate mt-0.5"
                           style={{ color: 'var(--tv-text-sec)' }}
                         >
                           {t(locale, `alerts.cond.${rule.condition}`)} {rule.targetValue}
@@ -415,7 +415,7 @@ export function RightPanel() {
                         <button
                           type="button"
                           onClick={() => toggleAlertRule(rule.id)}
-                          className={`tv-btn h-6 px-1.5 text-[10px] ${
+                          className={`tv-btn h-7 px-2 text-[12px] ${
                             rule.active ? 'is-active' : ''
                           }`}
                         >
@@ -431,9 +431,9 @@ export function RightPanel() {
                           type="button"
                           onClick={() => removeAlertRule(rule.id)}
                           title={t(locale, 'common.delete')}
-                          className="tv-btn h-6 w-6 p-0"
+                          className="tv-btn h-7 w-7 p-0"
                         >
-                          <IconTrash size={12} />
+                          <IconTrash size={14} />
                         </button>
                       </div>
                     </div>
@@ -444,16 +444,16 @@ export function RightPanel() {
               {alertHistory.length > 0 && (
                 <>
                   <div
-                    className="text-[11px] font-semibold mt-2"
+                    className="text-[12px] font-semibold mt-2"
                     style={{ color: 'var(--tv-text-sec)' }}
                   >
                     {t(locale, 'alerts.triggeredLog')}
                   </div>
-                  <div className="flex flex-col gap-1">
+                  <div className="flex flex-col gap-1.5">
                     {alertHistory.slice(0, 15).map((ev, i) => (
                       <div
                         key={i}
-                        className="p-1.5 rounded text-[11px] tabular-nums"
+                        className="p-2.5 rounded text-[12.5px] tabular-nums"
                         style={{
                           backgroundColor: 'var(--tv-bg)',
                           border: '1px solid var(--tv-border)',
@@ -462,7 +462,7 @@ export function RightPanel() {
                         <span className="font-semibold">{ev.symbol}</span> @{' '}
                         {formatSymbolPrice(ev.actualPrice)}
                         <div
-                          className="text-[10px]"
+                          className="text-[11.5px] mt-0.5"
                           style={{ color: 'var(--tv-text-sec)' }}
                         >
                           {new Date(ev.triggeredAt).toLocaleTimeString()}
@@ -480,9 +480,9 @@ export function RightPanel() {
 
           {/* Object Tree Content */}
           {rightTab === 'objects' && (
-            <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-2.5 gap-2">
+            <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-3 gap-2">
               <div
-                className="text-[11px] font-semibold"
+                className="text-[12px] font-semibold"
                 style={{ color: 'var(--tv-text-sec)' }}
               >
                 {t(locale, 'objects.indicators')} ({activeChart.indicators.length})
@@ -490,7 +490,7 @@ export function RightPanel() {
               {activeChart.indicators.map((ind) => (
                 <div
                   key={ind.id}
-                  className="px-2 py-1.5 rounded flex items-center justify-between text-[11px]"
+                  className="px-2.5 py-2 rounded flex items-center justify-between text-[13px]"
                   style={{
                     backgroundColor: 'var(--tv-bg)',
                     border: '1px solid var(--tv-border)',
@@ -506,31 +506,31 @@ export function RightPanel() {
                           ? t(locale, 'chart.hideInd')
                           : t(locale, 'chart.showInd')
                       }
-                      className="tv-btn h-6 w-6 p-0"
+                      className="tv-btn h-7 w-7 p-0"
                     >
-                      {ind.visible ? <IconEye size={12} /> : <IconEyeOff size={12} />}
+                      {ind.visible ? <IconEye size={14} /> : <IconEyeOff size={14} />}
                     </button>
                     <button
                       type="button"
                       onClick={() => removeIndicatorFromActive(ind.id)}
                       title={t(locale, 'chart.removeInd')}
-                      className="tv-btn h-6 w-6 p-0"
+                      className="tv-btn h-7 w-7 p-0"
                     >
-                      <IconTrash size={12} />
+                      <IconTrash size={14} />
                     </button>
                   </div>
                 </div>
               ))}
 
               <div
-                className="text-[11px] font-semibold mt-2"
+                className="text-[12px] font-semibold mt-2"
                 style={{ color: 'var(--tv-text-sec)' }}
               >
                 {t(locale, 'objects.drawingsOn')} · {activeChart.symbol} ({drawings.length})
               </div>
               {drawings.length === 0 ? (
                 <div
-                  className="text-[11px] py-2"
+                  className="text-[12.5px] py-3"
                   style={{ color: 'var(--tv-text-sec)' }}
                 >
                   {t(locale, 'objects.noDrawings')}
@@ -542,15 +542,15 @@ export function RightPanel() {
                     onClick={() =>
                       chartInstanceRegistry.get(activeChart.id)?.selectDrawing(d.id)
                     }
-                    className="px-2 py-1.5 rounded flex items-center justify-between text-[11px] cursor-pointer hover:bg-[var(--tv-hover)] transition-colors"
+                    className="px-2.5 py-2 rounded flex items-center justify-between text-[13px] cursor-pointer hover:bg-[var(--tv-hover)] transition-colors"
                     style={{
                       backgroundColor: 'var(--tv-bg)',
                       border: '1px solid var(--tv-border)',
                     }}
                   >
-                    <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
                       <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        className="w-3 h-3 rounded-full shrink-0"
                         style={{ backgroundColor: d.style.color }}
                       />
                       <span className="truncate">{t(locale, `tool.${d.type}`)}</span>
@@ -563,9 +563,9 @@ export function RightPanel() {
                         setDrawingsForSymbol(activeChart.symbol, next);
                       }}
                       title={t(locale, 'common.delete')}
-                      className="tv-btn h-6 w-6 p-0 shrink-0"
+                      className="tv-btn h-7 w-7 p-0 shrink-0"
                     >
-                      <IconTrash size={12} />
+                      <IconTrash size={14} />
                     </button>
                   </div>
                 ))
@@ -575,9 +575,9 @@ export function RightPanel() {
         </div>
       )}
 
-      {/* Right 44px Vertical Icon Rail */}
+      {/* Right 52px Vertical Icon Rail */}
       <aside
-        className="w-[44px] shrink-0 flex flex-col items-center py-2 px-0.5 gap-1.5"
+        className="w-[52px] shrink-0 flex flex-col items-center py-2 px-1 gap-1.5"
         style={{
           backgroundColor: 'var(--tv-surface)',
           borderLeft: '1px solid var(--tv-border)',
@@ -593,7 +593,7 @@ export function RightPanel() {
               title={title}
               aria-label={title}
               onClick={() => setRightTab(tab.id)}
-              className={`tv-icon-btn !w-[38px] !h-[38px] ${
+              className={`tv-icon-btn !w-[42px] !h-[42px] ${
                 isActive ? 'is-active' : ''
               }`}
             >

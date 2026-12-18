@@ -38,6 +38,10 @@ const ZH_CN: Record<string, string> = {
   'topbar.theme.light': '纯白',
   'topbar.themeTooltip': '切换配色（极夜黑 / 纯黑 / 纯白）',
   'topbar.screenshot': '保存图表截图',
+  'window.minimize': '最小化',
+  'window.maximize': '最大化',
+  'window.restore': '向下还原',
+  'window.close': '关闭',
 
   // Chart Styles
   'style.candles': 'K线图',
@@ -323,6 +327,10 @@ const EN_US: Record<string, string> = {
   'topbar.theme.light': 'White',
   'topbar.themeTooltip': 'Cycle Theme (Near-Black / OLED / Pure-White)',
   'topbar.screenshot': 'Take PNG Snapshot',
+  'window.minimize': 'Minimize',
+  'window.maximize': 'Maximize',
+  'window.restore': 'Restore',
+  'window.close': 'Close',
 
   'style.candles': 'Candles',
   'style.hollow': 'Hollow Candles',

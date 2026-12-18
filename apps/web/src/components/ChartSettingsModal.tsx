@@ -137,36 +137,36 @@ export function ChartSettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-14 bg-black/55"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-12 bg-black/55"
       onMouseDown={onClose}
     >
       <div
         onMouseDown={(e) => e.stopPropagation()}
-        className="tv-popover w-[560px] max-w-[95vw] overflow-hidden flex flex-col"
+        className="tv-popover w-[680px] max-w-[95vw] overflow-hidden flex flex-col"
       >
         {/* Header */}
         <div
-          className="h-11 px-4 flex items-center justify-between"
+          className="h-12 px-5 flex items-center justify-between"
           style={{ borderBottom: '1px solid var(--tv-border)' }}
         >
-          <span className="font-semibold text-[13px]">
+          <span className="font-semibold text-[15px]">
             {t(locale, 'settings.title')}
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="tv-btn h-7 w-7 p-0"
+            className="tv-btn h-8 w-8 p-0"
             aria-label={t(locale, 'common.close')}
             title={t(locale, 'common.close')}
           >
-            <IconClose size={14} />
+            <IconClose size={15} />
           </button>
         </div>
 
         {/* Body split: Tabs sidebar + content */}
-        <div className="flex min-h-[360px] max-h-[72vh]">
+        <div className="flex min-h-[420px] max-h-[78vh]">
           <nav
-            className="w-40 shrink-0 p-2 flex flex-col gap-1"
+            className="w-44 shrink-0 p-2.5 flex flex-col gap-1"
             style={{
               backgroundColor: 'var(--tv-bg)',
               borderRight: '1px solid var(--tv-border)',
@@ -183,7 +183,7 @@ export function ChartSettingsModal({
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`tv-btn justify-start px-2.5 w-full ${
+                className={`tv-btn justify-start px-3 w-full text-[13px] ${
                   tab === item.id ? 'is-active' : ''
                 }`}
               >
@@ -192,18 +192,18 @@ export function ChartSettingsModal({
             ))}
           </nav>
 
-          <div className="flex-1 p-4 overflow-y-auto flex flex-col gap-4">
+          <div className="flex-1 p-5 overflow-y-auto flex flex-col gap-5">
             {tab === 'appearance' && (
               <>
                 {/* Language Switcher */}
                 <div className="flex items-center justify-between gap-3">
                   <span
-                    className="text-[11px] font-semibold uppercase tracking-wide"
+                    className="text-[12px] font-semibold uppercase tracking-wide"
                     style={{ color: 'var(--tv-text-sec)' }}
                   >
                     {t(locale, 'settings.language')}
                   </span>
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1.5">
                     {(
                       [
                         { id: 'zh-CN' as Locale, label: '简体中文' },
@@ -214,7 +214,7 @@ export function ChartSettingsModal({
                         key={lang.id}
                         type="button"
                         onClick={() => onAppearanceChange({ locale: lang.id })}
-                        className={`tv-btn px-3 ${
+                        className={`tv-btn px-3.5 text-[13px] ${
                           locale === lang.id ? 'is-active' : ''
                         }`}
                         style={{ border: '1px solid var(--tv-border)' }}
@@ -226,14 +226,14 @@ export function ChartSettingsModal({
                 </div>
 
                 {/* Theme */}
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-2.5">
                   <span
-                    className="text-[11px] font-semibold uppercase tracking-wide"
+                    className="text-[12px] font-semibold uppercase tracking-wide"
                     style={{ color: 'var(--tv-text-sec)' }}
                   >
                     {t(locale, 'settings.theme')}
                   </span>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-3 gap-2.5">
                     {themeOptions.map((opt) => {
                       const active = theme === opt.mode;
                       return (
@@ -241,7 +241,7 @@ export function ChartSettingsModal({
                           key={opt.mode}
                           type="button"
                           onClick={() => onThemeChange(opt.mode)}
-                          className="p-2.5 rounded flex flex-col gap-1.5 text-left cursor-pointer transition-colors"
+                          className="p-3 rounded-md flex flex-col gap-1.5 text-left cursor-pointer transition-colors"
                           style={{
                             backgroundColor: active ? 'var(--tv-accent-soft)' : 'var(--tv-bg)',
                             border: active
@@ -252,15 +252,15 @@ export function ChartSettingsModal({
                         >
                           <div className="flex items-center gap-2">
                             <span
-                              className="w-3.5 h-3.5 rounded-full shrink-0"
+                              className="w-4 h-4 rounded-full shrink-0"
                               style={{
                                 backgroundColor: opt.swatch,
                                 border: '1px solid var(--tv-border)',
                               }}
                             />
-                            <span className="text-[12px] font-semibold">{opt.label}</span>
+                            <span className="text-[13.5px] font-semibold">{opt.label}</span>
                           </div>
-                          <span className="text-[10px] tabular-nums" style={{ color: 'var(--tv-text-sec)' }}>
+                          <span className="text-[11.5px] tabular-nums" style={{ color: 'var(--tv-text-sec)' }}>
                             {opt.desc}
                           </span>
                         </button>
@@ -270,14 +270,14 @@ export function ChartSettingsModal({
                 </div>
 
                 {/* Candle Color Scheme */}
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-2.5">
                   <span
-                    className="text-[11px] font-semibold uppercase tracking-wide"
+                    className="text-[12px] font-semibold uppercase tracking-wide"
                     style={{ color: 'var(--tv-text-sec)' }}
                   >
                     {t(locale, 'settings.candleScheme')}
                   </span>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-2.5">
                     {(
                       [
                         {
@@ -304,7 +304,7 @@ export function ChartSettingsModal({
                           onClick={() =>
                             onAppearanceChange({ candleColorScheme: scheme.id })
                           }
-                          className="p-2.5 rounded flex flex-col gap-1 text-left cursor-pointer"
+                          className="p-3 rounded-md flex flex-col gap-1.5 text-left cursor-pointer"
                           style={{
                             backgroundColor: active ? 'var(--tv-accent-soft)' : 'var(--tv-bg)',
                             border: active
@@ -314,19 +314,19 @@ export function ChartSettingsModal({
                           }}
                         >
                           <div className="flex items-center justify-between">
-                            <span className="text-[12px] font-semibold">{scheme.label}</span>
+                            <span className="text-[13.5px] font-semibold">{scheme.label}</span>
                             <span className="flex items-center gap-1">
                               <span
-                                className="w-2.5 h-3.5 rounded-[1px]"
+                                className="w-3 h-4 rounded-[1px]"
                                 style={{ backgroundColor: scheme.up }}
                               />
                               <span
-                                className="w-2.5 h-3.5 rounded-[1px]"
+                                className="w-3 h-4 rounded-[1px]"
                                 style={{ backgroundColor: scheme.down }}
                               />
                             </span>
                           </div>
-                          <span className="text-[10px]" style={{ color: 'var(--tv-text-sec)' }}>
+                          <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
                             {scheme.desc}
                           </span>
                         </button>
@@ -337,16 +337,16 @@ export function ChartSettingsModal({
 
                 {/* Price Axis Side */}
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                  <span className="text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
                     {t(locale, 'settings.axisSide')}
                   </span>
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1.5">
                     {axisSides.map((item) => (
                       <button
                         key={item.side}
                         type="button"
                         onClick={() => onAppearanceChange({ priceAxisSide: item.side })}
-                        className={`tv-btn px-3 ${
+                        className={`tv-btn px-3.5 text-[13px] ${
                           appearance.priceAxisSide === item.side ? 'is-active' : ''
                         }`}
                         style={{ border: '1px solid var(--tv-border)' }}
@@ -359,7 +359,7 @@ export function ChartSettingsModal({
 
                 {/* Visibility Toggles */}
                 <div
-                  className="flex flex-col gap-2.5 pt-3"
+                  className="flex flex-col gap-3 pt-3.5"
                   style={{ borderTop: '1px solid var(--tv-border)' }}
                 >
                   {visibilityToggles.map((item) => (
@@ -367,7 +367,7 @@ export function ChartSettingsModal({
                       key={item.key}
                       className="flex items-center justify-between cursor-pointer"
                     >
-                      <span className="text-[12px]">{item.label}</span>
+                      <span className="text-[13px]">{item.label}</span>
                       <input
                         type="checkbox"
                         checked={appearance[item.key]}
@@ -384,14 +384,14 @@ export function ChartSettingsModal({
 
             {tab === 'engine' && (
               <>
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-2.5">
                   <span
-                    className="text-[11px] font-semibold uppercase tracking-wide"
+                    className="text-[12px] font-semibold uppercase tracking-wide"
                     style={{ color: 'var(--tv-text-sec)' }}
                   >
                     {t(locale, 'settings.backend')}
                   </span>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-2.5">
                     {(
                       [
                         {
@@ -418,7 +418,7 @@ export function ChartSettingsModal({
                           onClick={() =>
                             onAppearanceChange({ rendererBackend: be.id })
                           }
-                          className="p-2.5 rounded flex flex-col gap-1 text-left cursor-pointer"
+                          className="p-3 rounded-md flex flex-col gap-1.5 text-left cursor-pointer"
                           style={{
                             backgroundColor: active ? 'var(--tv-accent-soft)' : 'var(--tv-bg)',
                             border: active
@@ -427,8 +427,8 @@ export function ChartSettingsModal({
                             color: 'var(--tv-text)',
                           }}
                         >
-                          <span className="text-[12px] font-semibold">{be.label}</span>
-                          <span className="text-[10px]" style={{ color: 'var(--tv-text-sec)' }}>
+                          <span className="text-[13.5px] font-semibold">{be.label}</span>
+                          <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
                             {be.desc}
                           </span>
                         </button>
@@ -439,7 +439,7 @@ export function ChartSettingsModal({
 
                 {/* Live Telemetry Card */}
                 <div
-                  className="p-3 rounded flex flex-col gap-2.5"
+                  className="p-3.5 rounded-md flex flex-col gap-3"
                   style={{
                     backgroundColor: 'var(--tv-bg)',
                     border: '1px solid var(--tv-border)',
@@ -447,13 +447,13 @@ export function ChartSettingsModal({
                 >
                   <div className="flex items-center justify-between">
                     <span
-                      className="text-[11px] font-semibold uppercase tracking-wide"
+                      className="text-[12px] font-semibold uppercase tracking-wide"
                       style={{ color: 'var(--tv-text-sec)' }}
                     >
                       {t(locale, 'settings.telemetry')}
                     </span>
                     <span
-                      className="text-[10px] px-1.5 py-0.5 rounded uppercase tabular-nums"
+                      className="text-[11.5px] px-2 py-0.5 rounded uppercase tabular-nums"
                       style={{
                         backgroundColor: 'var(--tv-accent-soft)',
                         color: 'var(--tv-accent)',
@@ -463,7 +463,7 @@ export function ChartSettingsModal({
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2.5 text-[12px]">
+                  <div className="grid grid-cols-2 gap-3 text-[13px]">
                     <div className="flex items-center justify-between">
                       <span style={{ color: 'var(--tv-text-sec)' }}>
                         {t(locale, 'settings.lastFrame')}
@@ -501,16 +501,16 @@ export function ChartSettingsModal({
                 </div>
 
                 {/* 50k Benchmark Button */}
-                <div className="flex flex-col gap-1.5">
+                <div className="flex flex-col gap-2">
                   <button
                     type="button"
                     onClick={onRun50kBenchmark}
-                    className="tv-btn h-9 px-4 font-semibold text-white justify-center"
+                    className="tv-btn h-10 px-4 text-[13.5px] font-semibold text-white justify-center"
                     style={{ backgroundColor: 'var(--tv-accent)' }}
                   >
                     {t(locale, 'settings.run50k')}
                   </button>
-                  <span className="text-[11px]" style={{ color: 'var(--tv-text-sec)' }}>
+                  <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
                     {isZh
                       ? '向列式 TypedArray 存储注入 50,000 根 OHLCV K线，压力测试平移、缩放与单帧渲染耗时。'
                       : 'Generates 50,000 OHLCV bars into the columnar TypedArray store to stress-test pan, zoom, and frame latency.'}
@@ -521,14 +521,14 @@ export function ChartSettingsModal({
 
             {tab === 'network' && (
               <>
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-2.5">
                   <span
-                    className="text-[11px] font-semibold uppercase tracking-wide"
+                    className="text-[12px] font-semibold uppercase tracking-wide"
                     style={{ color: 'var(--tv-text-sec)' }}
                   >
                     {isZh ? '行情数据源' : 'Market Data Source'}
                   </span>
-                  <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-col gap-2">
                     {dataSources.map((src) => {
                       const active = dataSource === src.kind;
                       return (
@@ -536,7 +536,7 @@ export function ChartSettingsModal({
                           key={src.kind}
                           type="button"
                           onClick={() => onDataSourceChange(src.kind)}
-                          className="p-2.5 rounded flex items-center justify-between text-left cursor-pointer"
+                          className="p-3 rounded-md flex items-center justify-between text-left cursor-pointer"
                           style={{
                             backgroundColor: active ? 'var(--tv-accent-soft)' : 'var(--tv-bg)',
                             border: active
@@ -545,15 +545,15 @@ export function ChartSettingsModal({
                             color: 'var(--tv-text)',
                           }}
                         >
-                          <div className="flex flex-col">
-                            <span className="text-[12px] font-semibold">{src.label}</span>
-                            <span className="text-[10px]" style={{ color: 'var(--tv-text-sec)' }}>
+                          <div className="flex flex-col gap-0.5">
+                            <span className="text-[13.5px] font-semibold">{src.label}</span>
+                            <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
                               {src.desc}
                             </span>
                           </div>
                           {active && (
                             <span
-                              className="text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0"
+                              className="text-[11.5px] font-semibold px-2 py-0.5 rounded shrink-0"
                               style={{ color: 'var(--tv-accent)' }}
                             >
                               {isZh ? '当前启用' : 'Active'}
@@ -566,11 +566,11 @@ export function ChartSettingsModal({
                 </div>
 
                 <div
-                  className="flex flex-col gap-1.5 pt-3"
+                  className="flex flex-col gap-2 pt-3.5"
                   style={{ borderTop: '1px solid var(--tv-border)' }}
                 >
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[12px] font-medium">
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[13px] font-medium">
                       {t(locale, 'settings.proxyUrl')}
                     </span>
                     <input
@@ -583,7 +583,7 @@ export function ChartSettingsModal({
                       className="tv-input tabular-nums"
                     />
                   </label>
-                  <span className="text-[11px]" style={{ color: 'var(--tv-text-sec)' }}>
+                  <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
                     {isZh
                       ? '用于 Tauri 桌面端原生 HTTP 代理转发 Binance / OKX REST 请求，留空则直连。'
                       : 'Used by the Tauri desktop native HTTP proxy for Binance/OKX REST requests. Leave blank for direct connection.'}
@@ -596,13 +596,13 @@ export function ChartSettingsModal({
 
         {/* Footer */}
         <div
-          className="px-4 py-2.5 flex items-center justify-end"
+          className="px-5 py-3 flex items-center justify-end"
           style={{ borderTop: '1px solid var(--tv-border)' }}
         >
           <button
             type="button"
             onClick={onClose}
-            className="tv-btn px-4 font-semibold text-white"
+            className="tv-btn px-5 font-semibold text-white"
             style={{ backgroundColor: 'var(--tv-accent)' }}
           >
             {isZh ? '完成' : 'Done'}

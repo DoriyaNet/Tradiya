@@ -20,6 +20,40 @@ export async function invokeTauri<T = unknown>(
   return window.__TAURI_INTERNALS__!.invoke!<T>(cmd, args);
 }
 
+export async function minimizeWindow(): Promise<void> {
+  try {
+    await invokeTauri('window_minimize');
+  } catch {
+    // Ignore outside Tauri
+  }
+}
+
+export async function toggleMaximizeWindow(): Promise<boolean> {
+  try {
+    const res = await invokeTauri<boolean>('window_toggle_maximize');
+    return Boolean(res);
+  } catch {
+    return false;
+  }
+}
+
+export async function isWindowMaximized(): Promise<boolean> {
+  try {
+    const res = await invokeTauri<boolean>('window_is_maximized');
+    return Boolean(res);
+  } catch {
+    return false;
+  }
+}
+
+export async function closeWindow(): Promise<void> {
+  try {
+    await invokeTauri('window_close');
+  } catch {
+    // Ignore outside Tauri
+  }
+}
+
 export async function sendDesktopOrWebNotification(title: string, body: string): Promise<void> {
   if (isTauriEnvironment()) {
     try {

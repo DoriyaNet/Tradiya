@@ -39,10 +39,10 @@ export interface TimeAxisRenderOptions {
   locale?: Locale;
 }
 
-const AXIS_FONT = '10.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
-const AXIS_FONT_BOLD = '600 10.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
-const PILL_FONT_SM = '600 9.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
-const BADGE_FONT = '600 9.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+const AXIS_FONT = '12px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+const AXIS_FONT_BOLD = '600 12px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+const PILL_FONT_SM = '600 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+const BADGE_FONT = '600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 
 interface OccupiedRange {
   top: number;
@@ -105,7 +105,7 @@ export class AxisRenderer {
     const tickEnd = isRight ? 3 : width;
     const textX = isRight ? 5 : width - 5;
     const textAlign: CanvasTextAlign = isRight ? 'left' : 'right';
-    const minTickY = opts.quoteAsset ? 18 : 6;
+    const minTickY = opts.quoteAsset ? 20 : 6;
 
     const tickSegs: number[] = [];
     for (let i = 0; i < ticks.length; i++) {
@@ -126,7 +126,7 @@ export class AxisRenderer {
 
     // Subtle quoteAsset badge at top of main price axis
     if (opts.quoteAsset) {
-      backend.drawText(opts.quoteAsset, textX, 9, {
+      backend.drawText(opts.quoteAsset, textX, 10, {
         color: theme.textSecondary,
         font: BADGE_FONT,
         align: textAlign,
@@ -137,7 +137,7 @@ export class AxisRenderer {
 
     const occupied: OccupiedRange[] = [];
     const occupiedY: number[] = [];
-    const minPillTop = opts.quoteAsset ? 18 : 2;
+    const minPillTop = opts.quoteAsset ? 20 : 2;
     const maxPillBottom = height - 2;
 
     // Reserve Crosshair Price Pill slot first so secondary pills never overlap it
@@ -145,7 +145,7 @@ export class AxisRenderer {
     if (opts.crosshairPrice !== undefined && opts.crosshairPrice !== null) {
       const y = priceScale.priceToY(opts.crosshairPrice, height);
       if (y >= 0 && y <= height) {
-        const pillH = 18;
+        const pillH = 22;
         const pillY = Math.max(1, Math.min(height - pillH - 1, y - pillH / 2));
         crosshairPill = {
           pillY,
@@ -163,21 +163,21 @@ export class AxisRenderer {
         const bg = opts.isLastUp === false ? theme.downColor : theme.upColor;
         const label = priceScale.formatPrice(opts.lastPrice, minMove, compactLargeValues);
         const hasCountdown = Boolean(opts.countdown);
-        const pillH = hasCountdown ? 30 : 18;
+        const pillH = hasCountdown ? 36 : 22;
         const pillY = Math.max(2, Math.min(height - pillH - 2, y - pillH / 2));
 
         backend.fillRect(1, pillY, width - 2, pillH, bg);
         if (hasCountdown) {
-          backend.drawText(label, textX, pillY + 9, {
+          backend.drawText(label, textX, pillY + 11, {
             color: '#FFFFFF',
             font: AXIS_FONT_BOLD,
             align: textAlign,
             baseline: 'middle',
             maxWidth: width - 10,
           });
-          backend.drawText(opts.countdown!, textX, pillY + 21, {
+          backend.drawText(opts.countdown!, textX, pillY + 25, {
             color: 'rgba(255,255,255,0.88)',
-            font: '10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+            font: '11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
             align: textAlign,
             baseline: 'middle',
             maxWidth: width - 10,
@@ -202,7 +202,7 @@ export class AxisRenderer {
       const y = priceScale.priceToY(price, height);
       if (y < -10 || y > height + 10) return;
 
-      const pillH = 16;
+      const pillH = 20;
       const pillY = findFreePillY(y, pillH, minPillTop, maxPillBottom, occupied);
       if (pillY === null) return;
 
@@ -245,7 +245,7 @@ export class AxisRenderer {
 
     // Indicator last-value pills
     if (opts.indicatorLabels && opts.indicatorLabels.length > 0) {
-      const pillH = 16;
+      const pillH = 20;
       for (let i = 0; i < opts.indicatorLabels.length; i++) {
         const ind = opts.indicatorLabels[i];
         if (!Number.isFinite(ind.value)) continue;
@@ -272,7 +272,7 @@ export class AxisRenderer {
 
     // Crosshair Price Pill (drawn last so it stays on top)
     if (crosshairPill) {
-      const pillH = 18;
+      const pillH = 22;
       backend.fillRect(1, crosshairPill.pillY, width - 2, pillH, theme.crosshairLabelBg);
       backend.drawText(crosshairPill.label, textX, crosshairPill.pillY + pillH / 2, {
         color: theme.crosshairLabelText,
@@ -320,8 +320,8 @@ export class AxisRenderer {
         opts.locale ?? 'zh-CN',
       );
       const textW = backend.measureText(label, AXIS_FONT_BOLD);
-      const pillW = Math.max(72, textW + 16);
-      const pillH = Math.max(18, height - 4);
+      const pillW = Math.max(82, textW + 18);
+      const pillH = Math.max(20, height - 6);
 
       const x =
         opts.crosshairX !== undefined && opts.crosshairX !== null

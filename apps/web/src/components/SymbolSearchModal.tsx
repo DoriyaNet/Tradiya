@@ -115,14 +115,14 @@ export function SymbolSearchModal() {
       onMouseDown={() => setOpen(false)}
     >
       <div
-        className="tv-popover w-[500px] max-w-[92vw] overflow-hidden flex flex-col"
+        className="tv-popover w-[580px] max-w-[92vw] overflow-hidden flex flex-col"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div
-          className="h-11 px-3 flex items-center gap-2"
+          className="h-12 px-4 flex items-center gap-2.5"
           style={{ borderBottom: '1px solid var(--tv-border)' }}
         >
-          <IconSearch size={16} />
+          <IconSearch size={18} />
           <input
             autoFocus
             value={query}
@@ -142,23 +142,23 @@ export function SymbolSearchModal() {
               }
             }}
             placeholder={t(locale, 'search.placeholder')}
-            className="flex-1 bg-transparent border-0 outline-none text-[13px]"
+            className="flex-1 bg-transparent border-0 outline-none text-[15px]"
             style={{ color: 'var(--tv-text)' }}
           />
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="tv-btn h-7 w-7 p-0"
+            className="tv-btn h-8 w-8 p-0"
             aria-label={t(locale, 'common.close')}
             title={t(locale, 'common.close')}
           >
-            <IconClose size={14} />
+            <IconClose size={15} />
           </button>
         </div>
 
         {loading && (
           <div
-            className="px-3.5 py-1.5 flex items-center gap-2 text-[11px]"
+            className="px-4 py-2 flex items-center gap-2 text-[12px]"
             style={{
               backgroundColor: 'var(--tv-bg)',
               borderBottom: '1px solid var(--tv-border)',
@@ -177,10 +177,10 @@ export function SymbolSearchModal() {
           </div>
         )}
 
-        <div className="max-h-80 overflow-y-auto">
+        <div className="max-h-[440px] overflow-y-auto">
           {filtered.length === 0 && !showQuickRow && !loading ? (
             <div
-              className="px-4 py-6 text-center text-[12px]"
+              className="px-4 py-8 text-center text-[13px]"
               style={{ color: 'var(--tv-text-sec)' }}
             >
               {locale === 'zh-CN' ? '未找到匹配的商品代码' : 'No matching symbols found'}
@@ -201,18 +201,18 @@ export function SymbolSearchModal() {
                         handleSelectSymbol(item.symbol);
                       }
                     }}
-                    className="group w-full px-3.5 py-2 flex items-center justify-between gap-2 cursor-pointer text-left hover:bg-[var(--tv-hover)] transition-colors"
+                    className="group w-full px-4 py-3 flex items-center justify-between gap-2.5 cursor-pointer text-left hover:bg-[var(--tv-hover)] transition-colors"
                     style={{
                       borderBottom: '1px solid var(--tv-border)',
                       color: 'var(--tv-text)',
                     }}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <CoinIcon symbol={item.symbol} size={22} />
+                    <div className="flex items-center gap-3 min-w-0">
+                      <CoinIcon symbol={item.symbol} size={28} />
                       <div className="min-w-0 truncate">
-                        <span className="font-semibold text-[13px]">{item.symbol}</span>
+                        <span className="font-semibold text-[14px]">{item.symbol}</span>
                         <span
-                          className="ml-2 text-[11px]"
+                          className="ml-2.5 text-[12.5px]"
                           style={{ color: 'var(--tv-text-sec)' }}
                         >
                           {item.name}
@@ -220,10 +220,10 @@ export function SymbolSearchModal() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0">
                       {inWatchlist ? (
                         <span
-                          className="text-[10px] px-1.5 py-0.5 rounded"
+                          className="text-[11.5px] px-2 py-0.5 rounded"
                           style={{
                             color: 'var(--tv-up)',
                             backgroundColor: 'rgba(8, 153, 129, 0.12)',
@@ -235,7 +235,7 @@ export function SymbolSearchModal() {
                         <button
                           type="button"
                           onClick={(e) => handleAddWatchlist(e, item.symbol)}
-                          className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-[10px] px-1.5 py-0.5 rounded border cursor-pointer transition-opacity"
+                          className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-[11.5px] px-2 py-0.5 rounded border cursor-pointer transition-opacity"
                           style={{
                             color: 'var(--tv-accent)',
                             borderColor: 'var(--tv-accent)',
@@ -247,7 +247,7 @@ export function SymbolSearchModal() {
                         </button>
                       )}
                       <span
-                        className="text-[10px] px-1.5 py-0.5 rounded"
+                        className="text-[11.5px] px-2 py-0.5 rounded"
                         style={{
                           color: 'var(--tv-text-sec)',
                           border: '1px solid var(--tv-border)',
@@ -271,22 +271,22 @@ export function SymbolSearchModal() {
                       handleSelectSymbol(normalizedQuery);
                     }
                   }}
-                  className="group w-full px-3.5 py-2 flex items-center justify-between gap-2 cursor-pointer text-left hover:bg-[var(--tv-hover)] transition-colors"
+                  className="group w-full px-4 py-3 flex items-center justify-between gap-2.5 cursor-pointer text-left hover:bg-[var(--tv-hover)] transition-colors"
                   style={{
                     borderBottom: '1px solid var(--tv-border)',
                     color: 'var(--tv-text)',
                   }}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <CoinIcon symbol={normalizedQuery} size={22} />
+                  <div className="flex items-center gap-3 min-w-0">
+                    <CoinIcon symbol={normalizedQuery} size={28} />
                     <div className="min-w-0">
-                      <div className="font-semibold text-[13px] truncate">
+                      <div className="font-semibold text-[14px] truncate">
                         {locale === 'zh-CN'
                           ? `直接使用 "${normalizedQuery}"`
                           : `Use "${normalizedQuery}" directly`}
                       </div>
                       <div
-                        className="text-[11px] truncate"
+                        className="text-[12.5px] truncate"
                         style={{ color: 'var(--tv-text-sec)' }}
                       >
                         {locale === 'zh-CN'
@@ -296,12 +296,12 @@ export function SymbolSearchModal() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0">
                     {!watchlist.includes(normalizedQuery) && (
                       <button
                         type="button"
                         onClick={(e) => handleAddWatchlist(e, normalizedQuery)}
-                        className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-[10px] px-1.5 py-0.5 rounded border cursor-pointer transition-opacity"
+                        className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-[11.5px] px-2 py-0.5 rounded border cursor-pointer transition-opacity"
                         style={{
                           color: 'var(--tv-accent)',
                           borderColor: 'var(--tv-accent)',
@@ -312,7 +312,7 @@ export function SymbolSearchModal() {
                       </button>
                     )}
                     <span
-                      className="text-[10px] px-1.5 py-0.5 rounded"
+                      className="text-[11.5px] px-2 py-0.5 rounded"
                       style={{
                         color: 'var(--tv-accent)',
                         border: '1px solid var(--tv-accent)',

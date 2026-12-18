@@ -962,7 +962,7 @@ describe('ChartEngine M4-M6 features', () => {
       id: 'main',
       isMain: true,
       top: 0,
-      height: 600 - 28,
+      height: 600 - 32,
       collapsed: false,
       autoScale: true,
       priceScaleMode: 'normal',

@@ -93,14 +93,14 @@ export function ChartContextMenu({
   const priceLabel = hasValidPrice ? formatPrice(price) : '';
 
   const itemClass =
-    'tv-btn w-full justify-between px-2.5 h-7 rounded text-[12px] font-normal';
+    'tv-btn w-full justify-between px-3 h-8 rounded text-[13px] font-normal';
 
   return (
     <div
       ref={menuRef}
       role="menu"
       onContextMenu={(e) => e.preventDefault()}
-      className="tv-popover fixed z-[60] w-[248px] py-1.5 px-1 flex flex-col gap-0.5 select-none"
+      className="tv-popover fixed z-[60] w-[280px] py-1.5 px-1.5 flex flex-col gap-0.5 select-none"
       style={{ left: pos.left, top: pos.top }}
     >
       {hasValidPrice && (
@@ -120,7 +120,7 @@ export function ChartContextMenu({
                 : `${t(locale, 'ctx.addAlert')} on ${symbol}`}
             </span>
             <span
-              className="tabular-nums text-[11px]"
+              className="tabular-nums text-[12px]"
               style={{ color: 'var(--tv-text-sec)' }}
             >
               {priceLabel}
@@ -139,7 +139,7 @@ export function ChartContextMenu({
             <span style={{ color: 'var(--tv-up)' }}>
               {t(locale, 'ctx.buyLimit')}
             </span>
-            <span className="tabular-nums text-[11px]" style={{ color: 'var(--tv-up)' }}>
+            <span className="tabular-nums text-[12px]" style={{ color: 'var(--tv-up)' }}>
               @ {priceLabel}
             </span>
           </button>
@@ -156,7 +156,7 @@ export function ChartContextMenu({
             <span style={{ color: 'var(--tv-down)' }}>
               {t(locale, 'ctx.sellLimit')}
             </span>
-            <span className="tabular-nums text-[11px]" style={{ color: 'var(--tv-down)' }}>
+            <span className="tabular-nums text-[12px]" style={{ color: 'var(--tv-down)' }}>
               @ {priceLabel}
             </span>
           </button>
@@ -172,7 +172,7 @@ export function ChartContextMenu({
           >
             <span>{t(locale, 'ctx.copyPrice')}</span>
             <span
-              className="tabular-nums text-[11px]"
+              className="tabular-nums text-[12px]"
               style={{ color: 'var(--tv-text-sec)' }}
             >
               {priceLabel}

@@ -116,18 +116,18 @@ function RangeBar({
   const pct = ratio * 100;
 
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center justify-between text-[11px]">
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between text-[12px]">
         <span style={{ color: 'var(--tv-text-sec)' }}>{label}</span>
         {rightBadge && (
-          <span className="tabular-nums font-medium" style={{ color: 'var(--tv-text)' }}>
+          <span className="tabular-nums font-semibold" style={{ color: 'var(--tv-text)' }}>
             {rightBadge}
           </span>
         )}
       </div>
-      <div className="relative h-2 flex items-center">
+      <div className="relative h-3 flex items-center">
         <div
-          className="w-full h-1 rounded-full overflow-hidden"
+          className="w-full h-1.5 rounded-full overflow-hidden"
           style={{ backgroundColor: 'var(--tv-border)' }}
         >
           <div
@@ -139,7 +139,7 @@ function RangeBar({
           />
         </div>
         <span
-          className="absolute w-2.5 h-2.5 rounded-full -translate-x-1/2"
+          className="absolute w-3 h-3 rounded-full -translate-x-1/2"
           style={{
             left: `${pct}%`,
             backgroundColor: accentColor,
@@ -149,7 +149,7 @@ function RangeBar({
         />
       </div>
       <div
-        className="flex items-center justify-between text-[11px] tabular-nums"
+        className="flex items-center justify-between text-[12px] tabular-nums"
         style={{ color: 'var(--tv-text-sec)' }}
       >
         <span>{formatSymbolPrice(low)}</span>
@@ -198,34 +198,34 @@ export function SymbolDetailsCard({
 
   return (
     <div
-      className="h-full overflow-y-auto px-3 py-2.5 flex flex-col gap-2.5 select-none"
+      className="h-full overflow-y-auto px-4 py-3.5 flex flex-col justify-between gap-3 select-none"
       style={{ backgroundColor: 'var(--tv-surface)' }}
     >
       {/* Top Symbol Identity Header */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <CoinAvatar symbol={symbol} size={32} />
+        <div className="flex items-center gap-2.5 min-w-0">
+          <CoinAvatar symbol={symbol} size={38} />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="font-bold text-[15px] tracking-tight truncate">
+              <span className="font-bold text-[17px] tracking-tight truncate">
                 {symbol}
               </span>
             </div>
-            <div className="text-[11px] truncate" style={{ color: 'var(--tv-text-sec)' }}>
+            <div className="text-[12px] truncate" style={{ color: 'var(--tv-text-sec)' }}>
               {t(locale, 'details.spotCrypto')}
             </div>
           </div>
         </div>
 
         <div
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium shrink-0"
           style={{
             backgroundColor: 'rgba(8, 153, 129, 0.14)',
             color: 'var(--tv-up)',
           }}
         >
           <span
-            className="w-1.5 h-1.5 rounded-full"
+            className="w-2 h-2 rounded-full"
             style={{ backgroundColor: 'var(--tv-up)' }}
           />
           <span>{t(locale, 'details.realtime')}</span>
@@ -233,20 +233,20 @@ export function SymbolDetailsCard({
       </div>
 
       {/* Live Price Block */}
-      <div className="flex flex-col gap-0.5">
-        <div className="flex items-baseline gap-1.5">
-          <span className="text-[24px] leading-tight font-bold tabular-nums tracking-tight">
+      <div className="flex flex-col gap-1">
+        <div className="flex items-baseline gap-2">
+          <span className="text-[28px] leading-none font-bold tabular-nums tracking-tight">
             {formatSymbolPrice(livePrice)}
           </span>
           <span
-            className="text-[11px] font-semibold uppercase"
+            className="text-[13px] font-semibold uppercase"
             style={{ color: 'var(--tv-text-sec)' }}
           >
             {quoteAsset}
           </span>
         </div>
         <div
-          className="flex items-center gap-1.5 text-[12px] font-semibold tabular-nums"
+          className="flex items-center gap-2 text-[14px] font-semibold tabular-nums"
           style={{ color: ticker ? changeColor : 'var(--tv-text-sec)' }}
         >
           <span>{ticker ? formatSignedPriceChange(priceChange) : '—'}</span>
@@ -259,12 +259,12 @@ export function SymbolDetailsCard({
       </div>
 
       {/* Quick Bid/Ask Trade Pill Pair */}
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
           disabled={!hasPrice}
           onClick={() => hasPrice && onQuickTrade?.('sell', bidPrice)}
-          className="flex flex-col items-start px-2.5 py-1.5 rounded-md border cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-default text-left"
+          className="flex flex-col items-start px-3 py-2.5 rounded-lg border cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-default text-left"
           style={{
             backgroundColor: 'rgba(242, 54, 69, 0.10)',
             borderColor: 'rgba(242, 54, 69, 0.34)',
@@ -272,11 +272,11 @@ export function SymbolDetailsCard({
           }}
           title={`${t(locale, 'details.sellOne')} 0.1 ${symbol}`}
         >
-          <div className="w-full flex items-center justify-between text-[11px] opacity-85">
+          <div className="w-full flex items-center justify-between text-[12px] opacity-85">
             <span>{t(locale, 'details.sellOne')}</span>
             <span className="tabular-nums">-0.02%</span>
           </div>
-          <span className="text-[13px] font-bold tabular-nums mt-0.5">
+          <span className="text-[15px] font-bold tabular-nums mt-1">
             {hasPrice ? formatSymbolPrice(bidPrice) : '—'}
           </span>
         </button>
@@ -285,7 +285,7 @@ export function SymbolDetailsCard({
           type="button"
           disabled={!hasPrice}
           onClick={() => hasPrice && onQuickTrade?.('buy', askPrice)}
-          className="flex flex-col items-end px-2.5 py-1.5 rounded-md border cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-default text-right"
+          className="flex flex-col items-end px-3 py-2.5 rounded-lg border cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-default text-right"
           style={{
             backgroundColor: 'rgba(8, 153, 129, 0.12)',
             borderColor: 'rgba(8, 153, 129, 0.36)',
@@ -293,11 +293,11 @@ export function SymbolDetailsCard({
           }}
           title={`${t(locale, 'details.buyOne')} 0.1 ${symbol}`}
         >
-          <div className="w-full flex items-center justify-between text-[11px] opacity-85">
+          <div className="w-full flex items-center justify-between text-[12px] opacity-85">
             <span className="tabular-nums">+0.02%</span>
             <span>{t(locale, 'details.buyOne')}</span>
           </div>
-          <span className="text-[13px] font-bold tabular-nums mt-0.5">
+          <span className="text-[15px] font-bold tabular-nums mt-1">
             {hasPrice ? formatSymbolPrice(askPrice) : '—'}
           </span>
         </button>
@@ -305,10 +305,10 @@ export function SymbolDetailsCard({
 
       {/* 24h Volume + Range Bars */}
       <div
-        className="pt-2 flex flex-col gap-2"
+        className="pt-2.5 flex flex-col gap-2.5"
         style={{ borderTop: '1px solid var(--tv-border)' }}
       >
-        <div className="flex items-center justify-between text-[12px]">
+        <div className="flex items-center justify-between text-[13px]">
           <span style={{ color: 'var(--tv-text-sec)' }}>
             {t(locale, 'details.vol24h')}
           </span>

@@ -108,39 +108,39 @@ export function DrawingSettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-16 bg-black/55"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-14 bg-black/55"
       onMouseDown={onClose}
     >
       <form
         onSubmit={handleSubmit}
         onMouseDown={(e) => e.stopPropagation()}
-        className="tv-popover w-[410px] max-w-[94vw] overflow-hidden flex flex-col"
+        className="tv-popover w-[460px] max-w-[94vw] overflow-hidden flex flex-col"
       >
         {/* Header */}
         <div
-          className="h-11 px-4 flex items-center justify-between"
+          className="h-12 px-5 flex items-center justify-between"
           style={{ borderBottom: '1px solid var(--tv-border)' }}
         >
-          <span className="font-semibold text-[13px]">
+          <span className="font-semibold text-[15px]">
             {drawingName} · {t(locale, 'drawingSettings.title')}
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="tv-btn h-7 w-7 p-0"
+            className="tv-btn h-8 w-8 p-0"
             aria-label={t(locale, 'common.close')}
             title={t(locale, 'common.close')}
           >
-            <IconClose size={14} />
+            <IconClose size={15} />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-4 flex flex-col gap-3.5 max-h-[65vh] overflow-y-auto">
+        <div className="p-5 flex flex-col gap-4 max-h-[68vh] overflow-y-auto">
           {/* Stroke Color */}
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
-              <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+              <span className="text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
                 {t(locale, 'drawingSettings.color')}
               </span>
               <div className="flex items-center gap-2">
@@ -148,24 +148,24 @@ export function DrawingSettingsModal({
                   type="color"
                   value={safeColor}
                   onChange={(e) => patchStyle({ color: e.target.value })}
-                  className="w-7 h-7 p-0 border-0 rounded cursor-pointer bg-transparent"
+                  className="w-8 h-8 p-0 border-0 rounded cursor-pointer bg-transparent"
                 />
                 <input
                   type="text"
                   value={draft.style.color}
                   onChange={(e) => patchStyle({ color: e.target.value })}
-                  className="tv-input tabular-nums w-24 uppercase"
+                  className="tv-input tabular-nums w-28 uppercase"
                 />
               </div>
             </div>
-            <div className="flex items-center gap-1.5 justify-end">
+            <div className="flex items-center gap-2 justify-end">
               {DRAWING_SWATCHES.map((swatch) => (
                 <button
                   key={swatch}
                   type="button"
                   title={swatch}
                   onClick={() => patchStyle({ color: swatch })}
-                  className="w-4 h-4 rounded-sm cursor-pointer p-0"
+                  className="w-5 h-5 rounded-sm cursor-pointer p-0"
                   style={{
                     backgroundColor: swatch,
                     border:
@@ -180,16 +180,16 @@ export function DrawingSettingsModal({
 
           {/* Line Width */}
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+            <span className="text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
               {t(locale, 'drawingSettings.width')}
             </span>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
               {([1, 2, 3, 4] as const).map((w) => (
                 <button
                   key={w}
                   type="button"
                   onClick={() => patchStyle({ lineWidth: w })}
-                  className={`tv-btn px-2.5 tabular-nums ${
+                  className={`tv-btn px-3 tabular-nums ${
                     draft.style.lineWidth === w ? 'is-active' : ''
                   }`}
                   style={{ border: '1px solid var(--tv-border)' }}
@@ -202,16 +202,16 @@ export function DrawingSettingsModal({
 
           {/* Line Style */}
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+            <span className="text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
               {t(locale, 'drawingSettings.lineStyle')}
             </span>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
               {(['solid', 'dashed', 'dotted'] as const).map((ls) => (
                 <button
                   key={ls}
                   type="button"
                   onClick={() => patchStyle({ lineStyle: ls })}
-                  className={`tv-btn px-2.5 ${
+                  className={`tv-btn px-3 ${
                     draft.style.lineStyle === ls ? 'is-active' : ''
                   }`}
                   style={{ border: '1px solid var(--tv-border)' }}
@@ -225,11 +225,11 @@ export function DrawingSettingsModal({
           {/* Fill Color & Opacity */}
           {supportsFill && (
             <div
-              className="flex flex-col gap-2 pt-2.5"
+              className="flex flex-col gap-2.5 pt-3"
               style={{ borderTop: '1px solid var(--tv-border)' }}
             >
               <div className="flex items-center justify-between gap-3">
-                <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                <span className="text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
                   {t(locale, 'drawingSettings.fill')}
                 </span>
                 <div className="flex items-center gap-2">
@@ -237,21 +237,21 @@ export function DrawingSettingsModal({
                     type="color"
                     value={safeFillColor}
                     onChange={(e) => patchStyle({ fillColor: e.target.value })}
-                    className="w-7 h-7 p-0 border-0 rounded cursor-pointer bg-transparent"
+                    className="w-8 h-8 p-0 border-0 rounded cursor-pointer bg-transparent"
                   />
                   <input
                     type="text"
                     value={fillColorValue}
                     onChange={(e) => patchStyle({ fillColor: e.target.value })}
-                    className="tv-input tabular-nums w-24 uppercase"
+                    className="tv-input tabular-nums w-28 uppercase"
                   />
                 </div>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                <span className="text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
                   {t(locale, 'drawingSettings.opacity')}
                 </span>
-                <div className="flex items-center gap-2 w-48">
+                <div className="flex items-center gap-2 w-52">
                   <input
                     type="range"
                     min={0}
@@ -263,7 +263,7 @@ export function DrawingSettingsModal({
                     }
                     className="flex-1 accent-[#2962FF] cursor-pointer"
                   />
-                  <span className="text-[11px] tabular-nums w-9 text-right">
+                  <span className="text-[12px] tabular-nums w-10 text-right">
                     {Math.round(fillOpacity * 100)}%
                   </span>
                 </div>
@@ -274,10 +274,10 @@ export function DrawingSettingsModal({
           {/* Extend Left / Right */}
           {supportsExtend && (
             <div
-              className="flex items-center justify-between gap-4 pt-2.5"
+              className="flex items-center justify-between gap-4 pt-3"
               style={{ borderTop: '1px solid var(--tv-border)' }}
             >
-              <label className="flex items-center gap-2 cursor-pointer text-[12px]">
+              <label className="flex items-center gap-2 cursor-pointer text-[13px]">
                 <input
                   type="checkbox"
                   checked={Boolean(draft.style.extendLeft)}
@@ -286,7 +286,7 @@ export function DrawingSettingsModal({
                 />
                 <span>{t(locale, 'drawingSettings.extendLeft')}</span>
               </label>
-              <label className="flex items-center gap-2 cursor-pointer text-[12px]">
+              <label className="flex items-center gap-2 cursor-pointer text-[13px]">
                 <input
                   type="checkbox"
                   checked={Boolean(draft.style.extendRight)}
@@ -300,11 +300,11 @@ export function DrawingSettingsModal({
 
           {/* Text / Label */}
           <div
-            className="flex flex-col gap-2 pt-2.5"
+            className="flex flex-col gap-2.5 pt-3"
             style={{ borderTop: '1px solid var(--tv-border)' }}
           >
-            <label className="flex flex-col gap-1">
-              <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
                 {isText
                   ? t(locale, 'drawingSettings.text')
                   : isZh
@@ -321,7 +321,7 @@ export function DrawingSettingsModal({
                     )
                   }
                   placeholder={isZh ? '输入标注内容...' : 'Enter note text...'}
-                  className="tv-input h-auto py-1.5 resize-y"
+                  className="tv-input h-auto py-2 resize-y"
                 />
               ) : (
                 <input
@@ -340,7 +340,7 @@ export function DrawingSettingsModal({
 
             {isText && (
               <div className="flex items-center justify-between gap-3">
-                <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                <span className="text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
                   {t(locale, 'drawingSettings.fontSize')}
                 </span>
                 <select
@@ -348,7 +348,7 @@ export function DrawingSettingsModal({
                   onChange={(e) =>
                     patchStyle({ fontSize: parseInt(e.target.value, 10) })
                   }
-                  className="tv-input w-24 tabular-nums"
+                  className="tv-input w-28 tabular-nums"
                 >
                   {[10, 12, 14, 16, 20, 24].map((sz) => (
                     <option key={sz} value={sz}>
@@ -362,10 +362,10 @@ export function DrawingSettingsModal({
 
           {/* Visibility & Lock */}
           <div
-            className="flex items-center justify-between gap-4 pt-2.5"
+            className="flex items-center justify-between gap-4 pt-3"
             style={{ borderTop: '1px solid var(--tv-border)' }}
           >
-            <label className="flex items-center gap-2 cursor-pointer text-[12px]">
+            <label className="flex items-center gap-2 cursor-pointer text-[13px]">
               <input
                 type="checkbox"
                 checked={draft.visible}
@@ -378,7 +378,7 @@ export function DrawingSettingsModal({
               />
               <span>{t(locale, 'drawingSettings.visible')}</span>
             </label>
-            <label className="flex items-center gap-2 cursor-pointer text-[12px]">
+            <label className="flex items-center gap-2 cursor-pointer text-[13px]">
               <input
                 type="checkbox"
                 checked={draft.locked}
@@ -396,25 +396,25 @@ export function DrawingSettingsModal({
 
         {/* Footer */}
         <div
-          className="px-4 py-2.5 flex items-center justify-between"
+          className="px-5 py-3 flex items-center justify-between"
           style={{ borderTop: '1px solid var(--tv-border)' }}
         >
           <button
             type="button"
             onClick={handleDelete}
-            className="tv-btn px-2.5"
+            className="tv-btn px-3"
             style={{ color: 'var(--tv-down)' }}
           >
-            <IconTrash size={14} />
+            <IconTrash size={15} />
             <span>{t(locale, 'common.delete')}</span>
           </button>
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={onClose} className="tv-btn px-3">
+          <div className="flex items-center gap-2.5">
+            <button type="button" onClick={onClose} className="tv-btn px-3.5">
               {t(locale, 'common.cancel')}
             </button>
             <button
               type="submit"
-              className="tv-btn px-4 font-semibold text-white"
+              className="tv-btn px-5 font-semibold text-white"
               style={{ backgroundColor: 'var(--tv-accent)' }}
             >
               {t(locale, 'common.apply')}

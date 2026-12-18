@@ -60,16 +60,16 @@ export function AlertModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-20 bg-black/50"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-16 bg-black/50"
       onMouseDown={() => setOpen(false)}
     >
       <form
         onSubmit={handleSubmit}
-        className="tv-popover w-[380px] max-w-[92vw] p-4 flex flex-col gap-3"
+        className="tv-popover w-[440px] max-w-[92vw] p-5 flex flex-col gap-4"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
-          <span className="font-semibold text-[13px]">
+          <span className="font-semibold text-[15px]">
             {isZh
               ? `${t(locale, 'alerts.modalTitle')} · ${activeChart.symbol} (${formatIntervalLabel(activeChart.interval, locale)})`
               : `${t(locale, 'alerts.modalTitle')} on ${activeChart.symbol} (${activeChart.interval})`}
@@ -77,15 +77,15 @@ export function AlertModal() {
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="tv-btn h-6 w-6 p-0"
+            className="tv-btn h-8 w-8 p-0"
             aria-label={t(locale, 'common.close')}
             title={t(locale, 'common.close')}
           >
-            <IconClose size={14} />
+            <IconClose size={15} />
           </button>
         </div>
 
-        <label className="flex flex-col gap-1 text-[11px]">
+        <label className="flex flex-col gap-1.5 text-[13px]">
           <span style={{ color: 'var(--tv-text-sec)' }}>
             {t(locale, 'alerts.condition')}
           </span>
@@ -102,7 +102,7 @@ export function AlertModal() {
           </select>
         </label>
 
-        <label className="flex flex-col gap-1 text-[11px]">
+        <label className="flex flex-col gap-1.5 text-[13px]">
           <span style={{ color: 'var(--tv-text-sec)' }}>
             {t(locale, 'alerts.targetValue')}
           </span>
@@ -113,7 +113,7 @@ export function AlertModal() {
           />
         </label>
 
-        <label className="flex flex-col gap-1 text-[11px]">
+        <label className="flex flex-col gap-1.5 text-[13px]">
           <span style={{ color: 'var(--tv-text-sec)' }}>
             {t(locale, 'alerts.frequency')}
           </span>
@@ -128,7 +128,7 @@ export function AlertModal() {
           </select>
         </label>
 
-        <label className="flex flex-col gap-1 text-[11px]">
+        <label className="flex flex-col gap-1.5 text-[13px]">
           <span style={{ color: 'var(--tv-text-sec)' }}>
             {t(locale, 'alerts.note')}
           </span>
@@ -140,17 +140,17 @@ export function AlertModal() {
           />
         </label>
 
-        <div className="flex justify-end gap-2 mt-1">
+        <div className="flex justify-end gap-2.5 mt-1">
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="tv-btn px-3"
+            className="tv-btn px-3.5"
           >
             {t(locale, 'common.cancel')}
           </button>
           <button
             type="submit"
-            className="tv-btn px-4 font-semibold text-white"
+            className="tv-btn px-5 font-semibold text-white"
             style={{ backgroundColor: 'var(--tv-accent)' }}
           >
             {t(locale, 'common.create')}

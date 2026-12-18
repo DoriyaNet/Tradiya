@@ -70,7 +70,7 @@ export function LeftDrawingBar() {
 
   return (
     <aside
-      className="w-[44px] shrink-0 flex flex-col items-center py-1.5 px-0.5 gap-0.5 select-none z-20 relative"
+      className="w-[54px] shrink-0 flex flex-col items-center py-2 px-1 gap-1 select-none z-20 relative"
       style={{
         backgroundColor: 'var(--tv-surface)',
         borderRight: '1px solid var(--tv-border)',
@@ -86,7 +86,7 @@ export function LeftDrawingBar() {
         }}
         className={`tv-icon-btn ${activeTool === null && !zoomBoxMode ? 'is-active' : ''}`}
       >
-        <IconCrosshair size={20} />
+        <IconCrosshair size={22} />
       </button>
 
       {/* Trendline Group */}
@@ -101,13 +101,13 @@ export function LeftDrawingBar() {
           }}
           className={`tv-icon-btn ${isLineActive ? 'is-active' : ''}`}
         >
-          <IconTrendline size={20} />
+          <IconTrendline size={22} />
         </button>
         <button
           type="button"
           title={t(locale, 'tool.moreLines')}
           onClick={() => setLineMenuOpen((v) => !v)}
-          className="absolute right-0 bottom-0.5 w-2.5 h-2.5 flex items-center justify-center border-0 bg-transparent cursor-pointer text-[8px]"
+          className="absolute right-0 bottom-0.5 w-3.5 h-3.5 flex items-center justify-center border-0 bg-transparent cursor-pointer text-[10px]"
           style={{ color: 'var(--tv-text-sec)' }}
         >
           ▸
@@ -115,7 +115,7 @@ export function LeftDrawingBar() {
 
         {lineMenuOpen && (
           <div
-            className="tv-popover absolute left-[44px] top-0 p-1 w-44 z-50 flex flex-col"
+            className="tv-popover absolute left-[54px] top-0 p-1.5 w-52 z-50 flex flex-col gap-0.5"
             onMouseLeave={() => setLineMenuOpen(false)}
           >
             {LINE_TOOLS.map((tool) => {
@@ -123,7 +123,7 @@ export function LeftDrawingBar() {
               return (
                 <div
                   key={tool}
-                  className="flex items-center justify-between gap-1 rounded hover:bg-[var(--tv-hover)] pr-1"
+                  className="flex items-center justify-between gap-1 rounded hover:bg-[var(--tv-hover)] pr-1.5"
                 >
                   <button
                     type="button"
@@ -132,7 +132,7 @@ export function LeftDrawingBar() {
                       setActiveTool(tool);
                       setLineMenuOpen(false);
                     }}
-                    className={`tv-btn justify-start px-2.5 flex-1 ${
+                    className={`tv-btn justify-start px-3 flex-1 text-[13px] ${
                       activeTool === tool ? 'is-active' : ''
                     }`}
                   >
@@ -142,12 +142,12 @@ export function LeftDrawingBar() {
                     type="button"
                     title={t(locale, starred ? 'tool.unpinFav' : 'tool.pinFav')}
                     onClick={() => toggleFavoriteTool(tool)}
-                    className="p-1 border-0 bg-transparent cursor-pointer"
+                    className="p-1.5 border-0 bg-transparent cursor-pointer"
                     style={{
                       color: starred ? '#FF9800' : 'var(--tv-text-sec)',
                     }}
                   >
-                    <IconStar size={12} filled={starred} />
+                    <IconStar size={14} filled={starred} />
                   </button>
                 </div>
               );
@@ -167,7 +167,7 @@ export function LeftDrawingBar() {
         }}
         className={`tv-icon-btn ${activeTool === 'fib_retracement' ? 'is-active' : ''}`}
       >
-        <IconFib size={20} />
+        <IconFib size={22} />
       </button>
 
       {/* Rectangle */}
@@ -181,7 +181,7 @@ export function LeftDrawingBar() {
         }}
         className={`tv-icon-btn ${activeTool === 'rect' ? 'is-active' : ''}`}
       >
-        <IconRect size={20} />
+        <IconRect size={22} />
       </button>
 
       {/* Price Range */}
@@ -195,7 +195,7 @@ export function LeftDrawingBar() {
         }}
         className={`tv-icon-btn ${activeTool === 'price_range' ? 'is-active' : ''}`}
       >
-        <IconMeasure size={20} />
+        <IconMeasure size={22} />
       </button>
 
       {/* Arrow */}
@@ -209,7 +209,7 @@ export function LeftDrawingBar() {
         }}
         className={`tv-icon-btn ${activeTool === 'arrow' ? 'is-active' : ''}`}
       >
-        <IconArrowTool size={20} />
+        <IconArrowTool size={22} />
       </button>
 
       {/* Text Annotation */}
@@ -223,10 +223,10 @@ export function LeftDrawingBar() {
         }}
         className={`tv-icon-btn ${activeTool === 'text' ? 'is-active' : ''}`}
       >
-        <IconText size={20} />
+        <IconText size={22} />
       </button>
 
-      <div className="w-6 h-[1px] my-1" style={{ backgroundColor: 'var(--tv-border)' }} />
+      <div className="w-7 h-[1px] my-1.5" style={{ backgroundColor: 'var(--tv-border)' }} />
 
       {/* Zoom Box Selection */}
       <button
@@ -235,7 +235,7 @@ export function LeftDrawingBar() {
         onClick={() => setZoomBoxMode(!zoomBoxMode)}
         className={`tv-icon-btn ${zoomBoxMode ? 'is-active' : ''}`}
       >
-        <IconZoomIn size={20} />
+        <IconZoomIn size={22} />
       </button>
 
       {/* Magnet Mode */}
@@ -245,10 +245,10 @@ export function LeftDrawingBar() {
         onClick={cycleMagnet}
         className={`tv-icon-btn relative ${magnetMode !== 'off' ? 'is-active' : ''}`}
       >
-        <IconMagnet size={20} />
+        <IconMagnet size={22} />
         {magnetMode !== 'off' && (
           <span
-            className="absolute bottom-0.5 right-0.5 text-[8px] font-bold leading-none"
+            className="absolute bottom-1 right-1 text-[10px] font-bold leading-none"
             style={{ color: 'var(--tv-accent)' }}
           >
             {magnetMode === 'strong' ? 'S' : 'W'}
@@ -263,7 +263,7 @@ export function LeftDrawingBar() {
         onClick={() => setLockAllDrawings(!lockAllDrawings)}
         className={`tv-icon-btn ${lockAllDrawings ? 'is-active' : ''}`}
       >
-        {lockAllDrawings ? <IconLock size={18} /> : <IconUnlock size={18} />}
+        {lockAllDrawings ? <IconLock size={20} /> : <IconUnlock size={20} />}
       </button>
 
       {/* Hide All Drawings */}
@@ -273,7 +273,7 @@ export function LeftDrawingBar() {
         onClick={() => setHideAllDrawings(!hideAllDrawings)}
         className={`tv-icon-btn ${hideAllDrawings ? 'is-active' : ''}`}
       >
-        {hideAllDrawings ? <IconEyeOff size={18} /> : <IconEye size={18} />}
+        {hideAllDrawings ? <IconEyeOff size={20} /> : <IconEye size={20} />}
       </button>
 
       {/* Clear Drawings */}
@@ -283,7 +283,7 @@ export function LeftDrawingBar() {
         onClick={handleClearAll}
         className="tv-icon-btn"
       >
-        <IconTrash size={18} />
+        <IconTrash size={20} />
       </button>
 
       {/* Toggle Favorites Floating Bar */}
@@ -293,7 +293,7 @@ export function LeftDrawingBar() {
         onClick={() => setShowFavoritesBar(!showFavoritesBar)}
         className={`tv-icon-btn mt-auto ${showFavoritesBar ? 'is-active' : ''}`}
       >
-        <IconStar size={17} filled={showFavoritesBar} />
+        <IconStar size={19} filled={showFavoritesBar} />
       </button>
     </aside>
   );

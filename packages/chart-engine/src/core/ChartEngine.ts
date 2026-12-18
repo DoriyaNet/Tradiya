@@ -101,8 +101,8 @@ export interface ChartEngineOptions extends ChartEngineCallbacks {
   rendererBackend?: RendererBackendKind;
 }
 
-const TIME_AXIS_HEIGHT = 28;
-const PRICE_AXIS_WIDTH = 62;
+const TIME_AXIS_HEIGHT = 32;
+const PRICE_AXIS_WIDTH = 74;
 const DIVIDER_HEIGHT = 4;
 const MIN_PANE_HEIGHT = 60;
 

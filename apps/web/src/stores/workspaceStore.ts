@@ -356,9 +356,9 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   activeCrosshairData: null,
 
   rightTab: 'watchlist',
-  rightWidth: 316,
+  rightWidth: 344,
   bottomTab: null,
-  bottomHeight: 240,
+  bottomHeight: 280,
 
   symbolModalOpen: false,
   indicatorModalOpen: false,
@@ -701,11 +701,11 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   setRightTab: (tab) =>
     set((s) => ({ rightTab: s.rightTab === tab ? null : tab })),
   setRightWidth: (rightWidth) =>
-    set({ rightWidth: Math.max(260, Math.min(460, rightWidth)) }),
+    set({ rightWidth: Math.max(280, Math.min(540, rightWidth)) }),
   setBottomTab: (tab) =>
     set((s) => ({ bottomTab: s.bottomTab === tab ? null : tab })),
   setBottomHeight: (bottomHeight) =>
-    set({ bottomHeight: Math.max(150, Math.min(460, bottomHeight)) }),
+    set({ bottomHeight: Math.max(180, Math.min(540, bottomHeight)) }),
 
   setSymbolModalOpen: (symbolModalOpen) => set({ symbolModalOpen }),
   setIndicatorModalOpen: (indicatorModalOpen) => set({ indicatorModalOpen }),

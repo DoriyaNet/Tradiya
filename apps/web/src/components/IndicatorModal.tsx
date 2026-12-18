@@ -183,46 +183,46 @@ export function IndicatorModal() {
       onMouseDown={() => setOpen(false)}
     >
       <div
-        className="tv-popover w-[520px] max-w-[92vw] overflow-hidden flex flex-col"
+        className="tv-popover w-[600px] max-w-[92vw] overflow-hidden flex flex-col"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div
-          className="h-11 px-3 flex items-center justify-between"
+          className="h-12 px-4 flex items-center justify-between"
           style={{ borderBottom: '1px solid var(--tv-border)' }}
         >
-          <span className="font-semibold text-[13px]">
+          <span className="font-semibold text-[15px]">
             {t(locale, 'indModal.title')}
           </span>
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="tv-btn h-7 w-7 p-0"
+            className="tv-btn h-8 w-8 p-0"
             aria-label={t(locale, 'common.close')}
             title={t(locale, 'common.close')}
           >
-            <IconClose size={14} />
+            <IconClose size={15} />
           </button>
         </div>
 
         <div
-          className="h-10 px-3 flex items-center gap-2"
+          className="h-11 px-4 flex items-center gap-2.5"
           style={{ borderBottom: '1px solid var(--tv-border)' }}
         >
-          <IconSearch size={15} />
+          <IconSearch size={17} />
           <input
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t(locale, 'indModal.placeholder')}
-            className="flex-1 bg-transparent border-0 outline-none text-[12px]"
+            className="flex-1 bg-transparent border-0 outline-none text-[13.5px]"
             style={{ color: 'var(--tv-text)' }}
           />
         </div>
 
-        <div className="max-h-96 overflow-y-auto">
+        <div className="max-h-[440px] overflow-y-auto">
           {filtered.length === 0 ? (
             <div
-              className="px-4 py-6 text-center text-[12px]"
+              className="px-4 py-8 text-center text-[13px]"
               style={{ color: 'var(--tv-text-sec)' }}
             >
               {isZh ? '未找到匹配的技术指标' : 'No matching indicators found'}
@@ -233,22 +233,22 @@ export function IndicatorModal() {
                 key={item.type}
                 type="button"
                 onClick={() => handleAdd(item)}
-                className="w-full px-3.5 py-2.5 flex items-center justify-between border-0 bg-transparent cursor-pointer text-left hover:bg-[var(--tv-hover)]"
+                className="w-full px-4 py-3 flex items-center justify-between border-0 bg-transparent cursor-pointer text-left hover:bg-[var(--tv-hover)]"
                 style={{
                   borderBottom: '1px solid var(--tv-border)',
                   color: 'var(--tv-text)',
                 }}
               >
                 <div>
-                  <div className="font-semibold text-[12px]">
+                  <div className="font-semibold text-[14px]">
                     {isZh ? item.nameZh : item.name}
                   </div>
-                  <div className="text-[11px]" style={{ color: 'var(--tv-text-sec)' }}>
+                  <div className="text-[12.5px] mt-0.5" style={{ color: 'var(--tv-text-sec)' }}>
                     {isZh ? item.descZh : item.desc}
                   </div>
                 </div>
                 <span
-                  className="text-[10px] px-1.5 py-0.5 rounded shrink-0"
+                  className="text-[11.5px] px-2 py-0.5 rounded shrink-0"
                   style={{
                     color: 'var(--tv-text-sec)',
                     border: '1px solid var(--tv-border)',

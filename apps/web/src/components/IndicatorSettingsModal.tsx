@@ -336,25 +336,25 @@ export function IndicatorSettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-16 bg-black/55"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-14 bg-black/55"
       onMouseDown={onClose}
     >
       <form
         onSubmit={handleApply}
         onMouseDown={(e) => e.stopPropagation()}
-        className="tv-popover w-[420px] max-w-[94vw] overflow-hidden flex flex-col"
+        className="tv-popover w-[480px] max-w-[94vw] overflow-hidden flex flex-col"
       >
         {/* Header */}
         <div
-          className="h-11 px-4 flex items-center justify-between"
+          className="h-12 px-5 flex items-center justify-between"
           style={{ borderBottom: '1px solid var(--tv-border)' }}
         >
           <div className="flex items-center gap-2 min-w-0">
-            <span className="font-semibold text-[13px] truncate">
+            <span className="font-semibold text-[15px] truncate">
               {indicator.name}
             </span>
             <span
-              className="text-[10px] px-1.5 py-0.5 rounded uppercase"
+              className="text-[11px] px-2 py-0.5 rounded uppercase"
               style={{
                 color: 'var(--tv-text-sec)',
                 border: '1px solid var(--tv-border)',
@@ -366,17 +366,17 @@ export function IndicatorSettingsModal({
           <button
             type="button"
             onClick={onClose}
-            className="tv-btn h-7 w-7 p-0"
+            className="tv-btn h-8 w-8 p-0"
             aria-label={t(locale, 'common.close')}
             title={t(locale, 'common.close')}
           >
-            <IconClose size={14} />
+            <IconClose size={15} />
           </button>
         </div>
 
         {/* Tabs */}
         <div
-          className="px-4 flex items-center gap-4"
+          className="px-5 flex items-center gap-5"
           style={{ borderBottom: '1px solid var(--tv-border)' }}
         >
           {(
@@ -391,7 +391,7 @@ export function IndicatorSettingsModal({
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className="relative py-2.5 text-[12px] font-medium bg-transparent border-0 cursor-pointer"
+                className="relative py-3 text-[13px] font-medium bg-transparent border-0 cursor-pointer"
                 style={{
                   color: active ? 'var(--tv-text)' : 'var(--tv-text-sec)',
                 }}
@@ -409,11 +409,11 @@ export function IndicatorSettingsModal({
         </div>
 
         {/* Body */}
-        <div className="p-4 flex flex-col gap-3 max-h-[60vh] overflow-y-auto">
+        <div className="p-5 flex flex-col gap-4 max-h-[65vh] overflow-y-auto">
           {tab === 'inputs' && !isPine && (
             <>
               {builtinFields.length === 0 ? (
-                <div className="text-[12px] py-3" style={{ color: 'var(--tv-text-sec)' }}>
+                <div className="text-[13px] py-3" style={{ color: 'var(--tv-text-sec)' }}>
                   {isZh
                     ? `${indicator.type} 暂无可配置输入参数，可在「${t(locale, 'indSettings.style')}」中调整线条颜色。`
                     : `${indicator.type} has no configurable input parameters. Adjust line colors in the Style tab.`}
@@ -428,7 +428,7 @@ export function IndicatorSettingsModal({
                         key={field.key}
                         className="flex items-center justify-between gap-3 py-1 cursor-pointer"
                       >
-                        <span className="text-[12px]">{labelText}</span>
+                        <span className="text-[13px]">{labelText}</span>
                         <input
                           type="checkbox"
                           checked={Boolean(val)}
@@ -444,13 +444,13 @@ export function IndicatorSettingsModal({
                         key={field.key}
                         className="flex items-center justify-between gap-3"
                       >
-                        <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                        <span className="text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
                           {labelText}
                         </span>
                         <select
                           value={String(val)}
                           onChange={(e) => setParamValue(field.key, e.target.value)}
-                          className="tv-input w-40"
+                          className="tv-input w-44"
                         >
                           {PRICE_SOURCES.map((src) => (
                             <option key={src} value={src}>
@@ -466,7 +466,7 @@ export function IndicatorSettingsModal({
                       key={field.key}
                       className="flex items-center justify-between gap-3"
                     >
-                      <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                      <span className="text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
                         {labelText}
                       </span>
                       <input
@@ -484,7 +484,7 @@ export function IndicatorSettingsModal({
                             setParamValue(field.key, parsed);
                           }
                         }}
-                        className="tv-input tabular-nums w-40 text-right"
+                        className="tv-input tabular-nums w-44 text-right"
                       />
                     </label>
                   );
@@ -496,7 +496,7 @@ export function IndicatorSettingsModal({
           {tab === 'inputs' && isPine && (
             <>
               {pineInputs.length === 0 ? (
-                <div className="text-[12px] py-3" style={{ color: 'var(--tv-text-sec)' }}>
+                <div className="text-[13px] py-3" style={{ color: 'var(--tv-text-sec)' }}>
                   {isZh
                     ? '该 Pine 脚本未定义 input.*() 输入参数。'
                     : 'This Pine Script defines no `input.*()` parameters.'}
@@ -510,7 +510,7 @@ export function IndicatorSettingsModal({
                         key={inp.id}
                         className="flex items-center justify-between gap-3 py-1 cursor-pointer"
                       >
-                        <span className="text-[12px]">{inp.title}</span>
+                        <span className="text-[13px]">{inp.title}</span>
                         <input
                           type="checkbox"
                           checked={Boolean(val)}
@@ -527,7 +527,7 @@ export function IndicatorSettingsModal({
                         key={inp.id}
                         className="flex items-center justify-between gap-3"
                       >
-                        <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                        <span className="text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
                           {inp.title}
                         </span>
                         <div className="flex items-center gap-2">
@@ -535,13 +535,13 @@ export function IndicatorSettingsModal({
                             type="color"
                             value={colorStr.startsWith('#') && colorStr.length === 7 ? colorStr : '#2962FF'}
                             onChange={(e) => setParamValue(inp.id, e.target.value)}
-                            className="w-7 h-7 p-0 border-0 rounded cursor-pointer bg-transparent"
+                            className="w-8 h-8 p-0 border-0 rounded cursor-pointer bg-transparent"
                           />
                           <input
                             type="text"
                             value={colorStr}
                             onChange={(e) => setParamValue(inp.id, e.target.value)}
-                            className="tv-input tabular-nums w-24 uppercase"
+                            className="tv-input tabular-nums w-28 uppercase"
                           />
                         </div>
                       </div>
@@ -552,7 +552,7 @@ export function IndicatorSettingsModal({
                       key={inp.id}
                       className="flex items-center justify-between gap-3"
                     >
-                      <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                      <span className="text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
                         {inp.title}
                       </span>
                       <input
@@ -570,7 +570,7 @@ export function IndicatorSettingsModal({
                             setParamValue(inp.id, parsed);
                           }
                         }}
-                        className="tv-input tabular-nums w-40 text-right"
+                        className="tv-input tabular-nums w-44 text-right"
                       />
                     </label>
                   );
@@ -582,7 +582,7 @@ export function IndicatorSettingsModal({
           {tab === 'style' && (
             <>
               {colorFields.length === 0 ? (
-                <div className="text-[12px] py-3" style={{ color: 'var(--tv-text-sec)' }}>
+                <div className="text-[13px] py-3" style={{ color: 'var(--tv-text-sec)' }}>
                   {isZh
                     ? '当前指标暂无可编辑的绘图配色。'
                     : 'No editable plot colors available for this indicator.'}
@@ -596,11 +596,11 @@ export function IndicatorSettingsModal({
                   return (
                     <div
                       key={slot.key}
-                      className="flex flex-col gap-1.5 pb-2.5"
+                      className="flex flex-col gap-2 pb-3"
                       style={{ borderBottom: '1px solid var(--tv-border)' }}
                     >
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-[12px] font-medium">
+                        <span className="text-[13px] font-medium">
                           {isZh ? slot.labelZh : slot.label}
                         </span>
                         <div className="flex items-center gap-2">
@@ -608,24 +608,24 @@ export function IndicatorSettingsModal({
                             type="color"
                             value={safePickerHex}
                             onChange={(e) => setColorValue(slot.key, e.target.value)}
-                            className="w-7 h-7 p-0 border-0 rounded cursor-pointer bg-transparent"
+                            className="w-8 h-8 p-0 border-0 rounded cursor-pointer bg-transparent"
                           />
                           <input
                             type="text"
                             value={hex}
                             onChange={(e) => setColorValue(slot.key, e.target.value)}
-                            className="tv-input tabular-nums w-24 uppercase"
+                            className="tv-input tabular-nums w-28 uppercase"
                           />
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 justify-end">
+                      <div className="flex items-center gap-2 justify-end">
                         {SWATCH_PALETTE.map((swatch) => (
                           <button
                             key={swatch}
                             type="button"
                             onClick={() => setColorValue(slot.key, swatch)}
                             title={swatch}
-                            className="w-4 h-4 rounded-sm cursor-pointer p-0"
+                            className="w-5 h-5 rounded-sm cursor-pointer p-0"
                             style={{
                               backgroundColor: swatch,
                               border:
@@ -646,24 +646,24 @@ export function IndicatorSettingsModal({
 
         {/* Footer */}
         <div
-          className="px-4 py-2.5 flex items-center justify-between"
+          className="px-5 py-3 flex items-center justify-between"
           style={{ borderTop: '1px solid var(--tv-border)' }}
         >
           <button
             type="button"
             onClick={handleResetDefaults}
-            className="tv-btn text-[11px]"
+            className="tv-btn text-[12.5px]"
             style={{ color: 'var(--tv-text-sec)' }}
           >
             {t(locale, 'common.reset')}
           </button>
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={onClose} className="tv-btn px-3">
+          <div className="flex items-center gap-2.5">
+            <button type="button" onClick={onClose} className="tv-btn px-3.5">
               {t(locale, 'common.cancel')}
             </button>
             <button
               type="submit"
-              className="tv-btn px-4 font-semibold text-white"
+              className="tv-btn px-5 font-semibold text-white"
               style={{ backgroundColor: 'var(--tv-accent)' }}
             >
               {t(locale, 'common.apply')}

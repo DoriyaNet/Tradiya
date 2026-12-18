@@ -23,7 +23,7 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
     shortEn: 'TL',
     shortZh: '趋势',
     renderIcon: () => (
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
         <circle cx="6" cy="17" r="2" />
         <circle cx="18" cy="7" r="2" />
         <path d="M7.6 15.7L16.4 8.3" />
@@ -34,7 +34,7 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
     shortEn: 'Ray',
     shortZh: '射线',
     renderIcon: () => (
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
         <circle cx="6" cy="17" r="2" />
         <path d="M7.6 15.7L20 5" />
       </svg>
@@ -44,7 +44,7 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
     shortEn: 'Ext',
     shortZh: '延长',
     renderIcon: () => (
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
         <path d="M3 19L21 5" />
         <circle cx="9" cy="14.3" r="1.6" fill="currentColor" />
         <circle cx="15" cy="9.7" r="1.6" fill="currentColor" />
@@ -55,7 +55,7 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
     shortEn: 'HLine',
     shortZh: '水平',
     renderIcon: () => (
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
         <path d="M3 12h18" />
         <circle cx="12" cy="12" r="2" fill="currentColor" />
       </svg>
@@ -65,7 +65,7 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
     shortEn: 'VLine',
     shortZh: '垂直',
     renderIcon: () => (
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
         <path d="M12 3v18" />
         <circle cx="12" cy="12" r="2" fill="currentColor" />
       </svg>
@@ -75,7 +75,7 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
     shortEn: 'Ch',
     shortZh: '通道',
     renderIcon: () => (
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
         <path d="M4 15L18 5M6 19L20 9" />
       </svg>
     ),
@@ -84,7 +84,7 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
     shortEn: 'Fib',
     shortZh: '斐波',
     renderIcon: () => (
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
         <path d="M4 6h16M4 12h16M4 18h16" />
       </svg>
     ),
@@ -93,7 +93,7 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
     shortEn: 'Rect',
     shortZh: '矩形',
     renderIcon: () => (
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
         <rect x="4" y="6" width="16" height="12" rx="1" />
       </svg>
     ),
@@ -102,7 +102,7 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
     shortEn: 'Rng',
     shortZh: '测距',
     renderIcon: () => (
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
         <path d="M5 17V7h14v10M12 7v10m-3-3l3 3 3-3" />
       </svg>
     ),
@@ -111,7 +111,7 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
     shortEn: 'Txt',
     shortZh: '文字',
     renderIcon: () => (
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
         <path d="M5 6h14M12 6v13M9 19h6" />
       </svg>
     ),
@@ -120,7 +120,7 @@ const TOOL_META: Record<DrawingType, ToolMeta> = {
     shortEn: 'Arr',
     shortZh: '箭头',
     renderIcon: () => (
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
         <path d="M5 19L19 5M11 5h8v8" />
       </svg>
     ),
@@ -244,7 +244,7 @@ export function FavoriteDrawingsBar({
                 e.preventDefault();
                 onRemoveFavorite(tool);
               }}
-              className={`tv-btn h-6 px-2 text-[11px] rounded-full ${
+              className={`tv-btn h-7 px-2.5 text-[12px] rounded-full ${
                 isActive ? 'is-active' : ''
               }`}
             >
