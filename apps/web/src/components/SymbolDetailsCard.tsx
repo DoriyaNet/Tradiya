@@ -1,35 +1,13 @@
 import type { Locale, Ticker24h } from '@tradiya/shared';
 import { t } from '../i18n/translations';
+import {
+  CoinIcon,
+  extractBaseAsset,
+  extractQuoteAsset,
+  getCoinColor,
+} from './CoinIcon';
 
-const COIN_COLOR_MAP: Record<string, { bg: string; fg: string }> = {
-  BTC: { bg: '#F7931A', fg: '#FFFFFF' },
-  ETH: { bg: '#627EEA', fg: '#FFFFFF' },
-  SOL: { bg: '#14F195', fg: '#06120D' },
-  BNB: { bg: '#F3BA2F', fg: '#141106' },
-  XRP: { bg: '#23292F', fg: '#FFFFFF' },
-  DOGE: { bg: '#C2A633', fg: '#FFFFFF' },
-  AVAX: { bg: '#E84142', fg: '#FFFFFF' },
-  LINK: { bg: '#2A5ADA', fg: '#FFFFFF' },
-};
-
-const DEFAULT_COIN_COLOR = { bg: '#2962FF', fg: '#FFFFFF' };
-
-export function extractBaseAsset(symbol: string): string {
-  const upper = symbol.toUpperCase();
-  const base = upper.replace(/(USDT|USDC|BUSD|FDUSD|USD|EUR|BTC|ETH)$/i, '');
-  return base || upper;
-}
-
-export function extractQuoteAsset(symbol: string): string {
-  const upper = symbol.toUpperCase();
-  const match = upper.match(/(USDT|USDC|BUSD|FDUSD|USD|EUR)$/);
-  return match ? match[1] : 'USDT';
-}
-
-export function getCoinColor(symbol: string): { bg: string; fg: string } {
-  const base = extractBaseAsset(symbol);
-  return COIN_COLOR_MAP[base] ?? DEFAULT_COIN_COLOR;
-}
+export { extractBaseAsset, extractQuoteAsset, getCoinColor };
 
 export function formatSymbolPrice(price: number | undefined | null): string {
   if (price === undefined || price === null || !Number.isFinite(price)) {
@@ -47,7 +25,22 @@ export function formatSymbolPrice(price: number | undefined | null): string {
   if (price >= 1) {
     return price.toFixed(4);
   }
-  return price.toFixed(5);
+  if (price >= 0.01) {
+    return price.toFixed(5);
+  }
+  if (price === 0) {
+    return '0.000000';
+  }
+  if (price > 0 && price < 1e-8) {
+    return price.toPrecision(4);
+  }
+  const fixed8 = price.toFixed(8);
+  const trimmed = fixed8.replace(/0+$/, '').replace(/\.$/, '');
+  const decPart = trimmed.split('.')[1] ?? '';
+  if (decPart.length < 6) {
+    return price.toFixed(6);
+  }
+  return trimmed;
 }
 
 export function formatSignedPriceChange(change: number | undefined | null): string {
@@ -68,7 +61,13 @@ export function formatSignedPriceChange(change: number | undefined | null): stri
   if (abs >= 1) {
     return `${sign}${abs.toFixed(3)}`;
   }
-  return `${sign}${abs.toFixed(4)}`;
+  if (abs >= 0.01 || abs === 0) {
+    return `${sign}${abs.toFixed(4)}`;
+  }
+  if (abs < 1e-8) {
+    return `${sign}${abs.toPrecision(4)}`;
+  }
+  return `${sign}${abs.toFixed(8).replace(/0+$/, '').replace(/\.$/, '')}`;
 }
 
 export function formatCompactVolume(vol: number | undefined | null): string {
@@ -89,26 +88,7 @@ export function CoinAvatar({
   symbol: string;
   size?: number;
 }) {
-  const base = extractBaseAsset(symbol);
-  const { bg, fg } = getCoinColor(symbol);
-  const label = base.slice(0, base.length <= 3 ? 3 : 2);
-  const fontSize = Math.max(8, Math.round(size * (label.length >= 3 ? 0.34 : 0.42)));
-
-  return (
-    <span
-      className="inline-flex items-center justify-center rounded-full shrink-0 font-bold tracking-tight"
-      style={{
-        width: `${size}px`,
-        height: `${size}px`,
-        backgroundColor: bg,
-        color: fg,
-        fontSize: `${fontSize}px`,
-        lineHeight: 1,
-      }}
-    >
-      {label}
-    </span>
-  );
+  return <CoinIcon symbol={symbol} size={size} />;
 }
 
 interface RangeBarProps {
@@ -137,7 +117,7 @@ function RangeBar({
 
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-center justify-between text-[10px]">
+      <div className="flex items-center justify-between text-[11px]">
         <span style={{ color: 'var(--tv-text-sec)' }}>{label}</span>
         {rightBadge && (
           <span className="tabular-nums font-medium" style={{ color: 'var(--tv-text)' }}>
@@ -169,7 +149,7 @@ function RangeBar({
         />
       </div>
       <div
-        className="flex items-center justify-between text-[10px] tabular-nums"
+        className="flex items-center justify-between text-[11px] tabular-nums"
         style={{ color: 'var(--tv-text-sec)' }}
       >
         <span>{formatSymbolPrice(low)}</span>
@@ -224,21 +204,21 @@ export function SymbolDetailsCard({
       {/* Top Symbol Identity Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <CoinAvatar symbol={symbol} size={28} />
+          <CoinAvatar symbol={symbol} size={32} />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="font-bold text-[13px] tracking-tight truncate">
+              <span className="font-bold text-[15px] tracking-tight truncate">
                 {symbol}
               </span>
             </div>
-            <div className="text-[10px] truncate" style={{ color: 'var(--tv-text-sec)' }}>
+            <div className="text-[11px] truncate" style={{ color: 'var(--tv-text-sec)' }}>
               {t(locale, 'details.spotCrypto')}
             </div>
           </div>
         </div>
 
         <div
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium shrink-0"
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0"
           style={{
             backgroundColor: 'rgba(8, 153, 129, 0.14)',
             color: 'var(--tv-up)',
@@ -255,18 +235,18 @@ export function SymbolDetailsCard({
       {/* Live Price Block */}
       <div className="flex flex-col gap-0.5">
         <div className="flex items-baseline gap-1.5">
-          <span className="text-[22px] leading-tight font-bold tabular-nums tracking-tight">
+          <span className="text-[24px] leading-tight font-bold tabular-nums tracking-tight">
             {formatSymbolPrice(livePrice)}
           </span>
           <span
-            className="text-[10px] font-semibold uppercase"
+            className="text-[11px] font-semibold uppercase"
             style={{ color: 'var(--tv-text-sec)' }}
           >
             {quoteAsset}
           </span>
         </div>
         <div
-          className="flex items-center gap-1.5 text-[11px] font-semibold tabular-nums"
+          className="flex items-center gap-1.5 text-[12px] font-semibold tabular-nums"
           style={{ color: ticker ? changeColor : 'var(--tv-text-sec)' }}
         >
           <span>{ticker ? formatSignedPriceChange(priceChange) : '—'}</span>
@@ -292,11 +272,11 @@ export function SymbolDetailsCard({
           }}
           title={`${t(locale, 'details.sellOne')} 0.1 ${symbol}`}
         >
-          <div className="w-full flex items-center justify-between text-[10px] opacity-85">
+          <div className="w-full flex items-center justify-between text-[11px] opacity-85">
             <span>{t(locale, 'details.sellOne')}</span>
             <span className="tabular-nums">-0.02%</span>
           </div>
-          <span className="text-[12px] font-bold tabular-nums mt-0.5">
+          <span className="text-[13px] font-bold tabular-nums mt-0.5">
             {hasPrice ? formatSymbolPrice(bidPrice) : '—'}
           </span>
         </button>
@@ -313,11 +293,11 @@ export function SymbolDetailsCard({
           }}
           title={`${t(locale, 'details.buyOne')} 0.1 ${symbol}`}
         >
-          <div className="w-full flex items-center justify-between text-[10px] opacity-85">
+          <div className="w-full flex items-center justify-between text-[11px] opacity-85">
             <span className="tabular-nums">+0.02%</span>
             <span>{t(locale, 'details.buyOne')}</span>
           </div>
-          <span className="text-[12px] font-bold tabular-nums mt-0.5">
+          <span className="text-[13px] font-bold tabular-nums mt-0.5">
             {hasPrice ? formatSymbolPrice(askPrice) : '—'}
           </span>
         </button>
@@ -328,7 +308,7 @@ export function SymbolDetailsCard({
         className="pt-2 flex flex-col gap-2"
         style={{ borderTop: '1px solid var(--tv-border)' }}
       >
-        <div className="flex items-center justify-between text-[11px]">
+        <div className="flex items-center justify-between text-[12px]">
           <span style={{ color: 'var(--tv-text-sec)' }}>
             {t(locale, 'details.vol24h')}
           </span>

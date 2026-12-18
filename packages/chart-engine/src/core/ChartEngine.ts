@@ -102,7 +102,7 @@ export interface ChartEngineOptions extends ChartEngineCallbacks {
 }
 
 const TIME_AXIS_HEIGHT = 28;
-const PRICE_AXIS_WIDTH = 72;
+const PRICE_AXIS_WIDTH = 62;
 const DIVIDER_HEIGHT = 4;
 const MIN_PANE_HEIGHT = 60;
 
@@ -503,9 +503,16 @@ export class ChartEngine implements InteractionHost {
 
   setPriceScaleMode(mode: PriceScaleMode): void {
     if (this.destroyed || this.panes.length === 0) return;
-    const main = this.getMainPane();
-    main.priceScale.mode = mode;
-    main.priceScale.resetAutoScale();
+    this.setPanePriceScaleMode(this.getMainPane().id, mode);
+  }
+
+  setPanePriceScaleMode(paneId: string, mode: PriceScaleMode): void {
+    if (this.destroyed || this.panes.length === 0) return;
+    const pane = this.panes.find((p) => p.id === paneId);
+    if (!pane) return;
+    pane.priceScale.mode = mode;
+    pane.priceScale.resetAutoScale();
+    this.notifyLayoutChange();
     this.requestRender('full');
   }
 
@@ -522,10 +529,17 @@ export class ChartEngine implements InteractionHost {
 
   toggleAutoScale(): boolean {
     if (this.destroyed || this.panes.length === 0) return true;
-    const main = this.getMainPane();
-    main.priceScale.autoScale = !main.priceScale.autoScale;
+    return this.togglePaneAutoScale(this.getMainPane().id);
+  }
+
+  togglePaneAutoScale(paneId: string): boolean {
+    if (this.destroyed || this.panes.length === 0) return true;
+    const pane = this.panes.find((p) => p.id === paneId);
+    if (!pane) return true;
+    pane.priceScale.autoScale = !pane.priceScale.autoScale;
+    this.notifyLayoutChange();
     this.requestRender('full');
-    return main.priceScale.autoScale;
+    return pane.priceScale.autoScale;
   }
 
   fitContent(): void {
@@ -543,6 +557,7 @@ export class ChartEngine implements InteractionHost {
     for (let i = 0; i < this.panes.length; i++) {
       this.panes[i].priceScale.resetAutoScale();
     }
+    this.notifyLayoutChange();
     this.requestRender('full');
     this.notifyVisibleRangeChange();
   }
@@ -685,7 +700,7 @@ export class ChartEngine implements InteractionHost {
       refPrice <= pane.priceScale.maxPrice * 1.5;
     const priceOffset = inScaleRange
       ? span * 0.025
-      : Math.max(this.symbolInfo.minMove || 0.01, Math.abs(refPrice || 1) * 0.005);
+      : Math.max(this.getPaneMinMove(pane), Math.abs(refPrice || 1) * 0.005);
 
     const newId = `drw_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
     const cloned: DrawingObject = {
@@ -832,6 +847,8 @@ export class ChartEngine implements InteractionHost {
         top,
         height: p.height,
         collapsed: p.collapsed,
+        autoScale: p.priceScale.autoScale,
+        priceScaleMode: p.priceScale.mode,
       });
       top += p.height;
       if (i < this.panes.length - 1) {
@@ -839,6 +856,11 @@ export class ChartEngine implements InteractionHost {
       }
     }
     return rects;
+  }
+
+  notifyLayoutChange(): void {
+    if (this.destroyed || this.panes.length === 0) return;
+    this.callbacks.onLayoutChange?.(this.getPaneRects());
   }
 
   collapsePane(paneId: string, collapsed?: boolean): void {
@@ -1120,6 +1142,56 @@ export class ChartEngine implements InteractionHost {
     return this.priceAxisSide === 'none' ? 0 : PRICE_AXIS_WIDTH;
   }
 
+  private getMainMinMove(): number {
+    const ps = this.symbolInfo.pricescale;
+    const mm = this.symbolInfo.minMove;
+    let tick: number;
+    if (ps > 1 && mm >= 1) {
+      tick = mm / ps;
+    } else if (mm > 0 && mm < 1) {
+      tick = mm;
+    } else {
+      tick = ps > 1 ? 1 / ps : 0.01;
+    }
+
+    const mainPane = this.panes[0];
+    let span = mainPane
+      ? Math.abs(mainPane.priceScale.maxPrice - mainPane.priceScale.minPrice)
+      : 0;
+    const isInitialDefaultRange =
+      mainPane &&
+      mainPane.priceScale.autoScale &&
+      mainPane.priceScale.minPrice === 0 &&
+      mainPane.priceScale.maxPrice === 100;
+
+    if ((!(span > 0) || isInitialDefaultRange) && this.store.length > 0) {
+      const lastClose = Math.abs(this.store.closes[this.store.length - 1]);
+      if (lastClose > 0 && Number.isFinite(lastClose)) {
+        span = lastClose * 0.1;
+      }
+    }
+
+    if (span > 0 && Number.isFinite(span) && span < tick * 15) {
+      tick = Math.pow(10, Math.max(-8, Math.floor(Math.log10(span)) - 2));
+    }
+
+    return tick;
+  }
+
+  private getPaneMinMove(pane: Pane): number {
+    if (pane.isMain) {
+      return this.getMainMinMove();
+    }
+    const span = Math.abs(pane.priceScale.maxPrice - pane.priceScale.minPrice);
+    if (!Number.isFinite(span) || !(span > 0)) return 0.01;
+    if (span >= 1000) return 1;
+    if (span >= 50) return 0.1;
+    if (span >= 2) return 0.01;
+    if (span >= 0.2) return 0.001;
+    if (span >= 0.02) return 0.0001;
+    return Math.pow(10, Math.max(-8, Math.floor(Math.log10(span)) - 2));
+  }
+
   private syncTimeAxisRowOrder(): void {
     const axisW = this.getAxisWidth();
     this.timeAxisSpacerEl.style.display = axisW > 0 ? 'block' : 'none';
@@ -1358,7 +1430,6 @@ export class ChartEngine implements InteractionHost {
 
   private renderMainCanvases(timeTicks: TimeTickMark[]): void {
     const len = this.store.length;
-    const minMove = this.symbolInfo.minMove || 0.01;
 
     for (let i = 0; i < this.panes.length; i++) {
       const pane = this.panes[i];
@@ -1397,6 +1468,7 @@ export class ChartEngine implements InteractionHost {
         }
       }
 
+      const minMove = this.getPaneMinMove(pane);
       const priceTicks = priceScale.generateTicks(height, minMove);
 
       pane.mainBackend.clear(this.theme.bg);
@@ -1475,13 +1547,13 @@ export class ChartEngine implements InteractionHost {
   }
 
   private renderTopOverlays(): void {
-    const minMove = this.symbolInfo.minMove || 0.01;
     for (let i = 0; i < this.panes.length; i++) {
       const pane = this.panes[i];
       pane.topBackend.clear();
       if (pane.collapsed) continue;
 
       if (this.draftDrawing && this.draftDrawing.paneId === pane.id) {
+        const minMove = this.getPaneMinMove(pane);
         this.drawingRenderer.render(
           pane.topBackend,
           [],
@@ -1515,7 +1587,6 @@ export class ChartEngine implements InteractionHost {
 
   private renderPriceAxes(): void {
     if (this.priceAxisSide === 'none') return;
-    const minMove = this.symbolInfo.minMove || 0.01;
     const len = this.store.length;
     const hasLast = len > 0;
     const lastClose = hasLast ? this.store.closes[len - 1] : undefined;
@@ -1530,7 +1601,11 @@ export class ChartEngine implements InteractionHost {
       const pane = this.panes[i];
       if (pane.priceAxisWidth <= 0) continue;
 
-      const ticks = pane.priceScale.generateTicks(pane.height, minMove);
+      const minMove = this.getPaneMinMove(pane);
+      const compactLargeValues =
+        !pane.isMain &&
+        Math.max(Math.abs(pane.priceScale.maxPrice), Math.abs(pane.priceScale.minPrice)) >= 100_000;
+      const ticks = pane.priceScale.generateTicks(pane.height, minMove, compactLargeValues);
       const crosshairP =
         pane.id === this.crosshairPaneId ? this.crosshairPrice : null;
 
@@ -1582,6 +1657,7 @@ export class ChartEngine implements InteractionHost {
         highPrice,
         lowPrice,
         indicatorLabels,
+        compactLargeValues,
       });
     }
   }

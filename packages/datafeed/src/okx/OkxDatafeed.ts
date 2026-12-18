@@ -10,9 +10,13 @@ import type {
   TickerCallback,
 } from '@tradiya/shared';
 import {
+  CATALOG_CACHE_TTL_MS,
   findBuiltinSymbol,
   normalizeSymbolInput,
   searchBuiltinSymbols,
+  searchCatalogSymbols,
+  sortCatalogSymbols,
+  tickSizeToPricescale,
   toSymbolInfo,
 } from '../symbols';
 import {
@@ -117,6 +121,14 @@ interface OkxWsPushPayload {
   data?: unknown[];
 }
 
+interface OkxInstrumentRaw {
+  instId: string;
+  baseCcy?: string;
+  quoteCcy?: string;
+  tickSz?: string;
+  state?: string;
+}
+
 export class OkxDatafeed implements IDatafeed {
   public readonly id = 'okx';
 
@@ -126,6 +138,11 @@ export class OkxDatafeed implements IDatafeed {
   private readonly wsUrl: string;
   private readonly maxReconnectAttempts: number;
   private readonly reconnectBaseDelayMs: number;
+
+  private catalogCache: SymbolInfo[] | null = null;
+  private catalogPromise: Promise<SymbolInfo[]> | null = null;
+  private catalogLoadedAt = 0;
+  private catalogEpoch = 0;
 
   constructor(options: OkxDatafeedOptions = {}) {
     this.fetchFn = options.fetchFn ?? getDefaultFetch();
@@ -138,22 +155,47 @@ export class OkxDatafeed implements IDatafeed {
 
   public setCustomFetch(fn: typeof fetch | undefined): void {
     this.fetchFn = fn ?? getDefaultFetch();
+    this.catalogCache = null;
+    this.catalogPromise = null;
+    this.catalogLoadedAt = 0;
+    this.catalogEpoch += 1;
   }
 
   public async getSymbols(query?: string): Promise<SymbolInfo[]> {
-    return searchBuiltinSymbols(query, 'OKX', 'crypto');
+    const catalog = await this.loadCatalog();
+    return searchCatalogSymbols(catalog, query, 'OKX', 'crypto');
   }
 
   public async resolveSymbol(symbol: string): Promise<SymbolInfo | null> {
-    const builtin = findBuiltinSymbol(symbol);
+    const normalized = normalizeSymbolInput(symbol);
+    if (!normalized) return null;
+
+    if (this.isCatalogFresh() && this.catalogCache) {
+      const cached = this.catalogCache.find((item) => item.symbol === normalized);
+      if (cached) return cached;
+    }
+
+    const instId = toOkxInstId(normalized);
+    try {
+      const rows = await this.fetchOkx<OkxInstrumentRaw>(
+        `/api/v5/public/instruments?instType=SPOT&instId=${encodeURIComponent(instId)}`,
+      );
+      const match = rows.find(
+        (item) =>
+          item.state === 'live' && fromOkxInstId(item.instId) === normalized,
+      );
+      if (match) {
+        return this.mapInstrument(match);
+      }
+    } catch {
+      // Fall back to builtin catalog or heuristic parsing
+    }
+
+    const builtin = findBuiltinSymbol(normalized);
     if (builtin) {
       return toSymbolInfo(builtin, 'OKX', 'crypto');
     }
 
-    const normalized = normalizeSymbolInput(symbol);
-    if (!normalized) return null;
-
-    const instId = toOkxInstId(normalized);
     const parts = instId.split('-');
 
     return {
@@ -166,6 +208,83 @@ export class OkxDatafeed implements IDatafeed {
       minMove: 1,
       baseAsset: parts[0],
       quoteAsset: parts[1],
+    };
+  }
+
+  private isCatalogFresh(): boolean {
+    return (
+      this.catalogCache !== null &&
+      Date.now() - this.catalogLoadedAt < CATALOG_CACHE_TTL_MS
+    );
+  }
+
+  private async loadCatalog(): Promise<SymbolInfo[]> {
+    if (this.isCatalogFresh() && this.catalogCache) {
+      return this.catalogCache;
+    }
+    if (this.catalogPromise) {
+      return this.catalogPromise;
+    }
+
+    const epoch = this.catalogEpoch;
+    const pending = (async (): Promise<SymbolInfo[]> => {
+      try {
+        const rows = await this.fetchOkx<OkxInstrumentRaw>(
+          '/api/v5/public/instruments?instType=SPOT',
+        );
+
+        const deduped = new Map<string, SymbolInfo>();
+        for (const item of rows) {
+          if (item.state !== 'live') continue;
+          const mapped = this.mapInstrument(item);
+          if (!mapped.symbol || deduped.has(mapped.symbol)) continue;
+          deduped.set(mapped.symbol, mapped);
+        }
+
+        const sorted = sortCatalogSymbols(Array.from(deduped.values()));
+        if (sorted.length > 0) {
+          if (this.catalogEpoch === epoch) {
+            this.catalogCache = sorted;
+            this.catalogLoadedAt = Date.now();
+          }
+          return sorted;
+        }
+      } catch {
+        // Fall back to builtin symbols without caching failure
+      }
+
+      return searchBuiltinSymbols('', 'OKX', 'crypto');
+    })();
+
+    this.catalogPromise = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this.catalogEpoch === epoch && this.catalogPromise === pending) {
+        this.catalogPromise = null;
+      }
+    }
+  }
+
+  private mapInstrument(info: OkxInstrumentRaw): SymbolInfo {
+    const symbol = fromOkxInstId(info.instId);
+    const parts = info.instId.split('-');
+    const builtin = findBuiltinSymbol(symbol);
+    const baseAsset = info.baseCcy || parts[0] || builtin?.baseAsset;
+    const quoteAsset = info.quoteCcy || parts[1] || builtin?.quoteAsset;
+
+    return {
+      symbol,
+      ticker: symbol,
+      name:
+        builtin?.name ??
+        (baseAsset && quoteAsset ? `${baseAsset} / ${quoteAsset}` : symbol),
+      exchange: 'OKX',
+      type: 'crypto',
+      pricescale: tickSizeToPricescale(info.tickSz),
+      minMove: 1,
+      baseAsset,
+      quoteAsset,
     };
   }
 

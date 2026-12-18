@@ -24,6 +24,7 @@ export interface PriceAxisRenderOptions {
   highPrice?: number | null;
   lowPrice?: number | null;
   indicatorLabels?: IndicatorAxisLabel[];
+  compactLargeValues?: boolean;
 }
 
 export interface TimeAxisRenderOptions {
@@ -38,10 +39,10 @@ export interface TimeAxisRenderOptions {
   locale?: Locale;
 }
 
-const AXIS_FONT = '11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
-const AXIS_FONT_BOLD = '600 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
-const PILL_FONT_SM = '600 10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
-const BADGE_FONT = '600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+const AXIS_FONT = '10.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+const AXIS_FONT_BOLD = '600 10.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+const PILL_FONT_SM = '600 9.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+const BADGE_FONT = '600 9.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 
 interface OccupiedRange {
   top: number;
@@ -90,6 +91,7 @@ export class AxisRenderer {
     if (width <= 0 || height <= 0 || opts.side === 'none') return;
 
     const { theme, side, ticks, priceScale, minMove } = opts;
+    const compactLargeValues = Boolean(opts.compactLargeValues);
     const locale: Locale = opts.locale ?? 'zh-CN';
     backend.clear(theme.surface);
 
@@ -99,9 +101,9 @@ export class AxisRenderer {
 
     // Ticks
     const isRight = side === 'right';
-    const tickStart = isRight ? 0 : width - 4;
-    const tickEnd = isRight ? 4 : width;
-    const textX = isRight ? 8 : width - 8;
+    const tickStart = isRight ? 0 : width - 3;
+    const tickEnd = isRight ? 3 : width;
+    const textX = isRight ? 5 : width - 5;
     const textAlign: CanvasTextAlign = isRight ? 'left' : 'right';
     const minTickY = opts.quoteAsset ? 18 : 6;
 
@@ -110,7 +112,10 @@ export class AxisRenderer {
       const t = ticks[i];
       if (t.y < minTickY || t.y > height - 6) continue;
       tickSegs.push(tickStart, t.y, tickEnd, t.y);
-      backend.drawText(t.label, textX, t.y, {
+      const label = compactLargeValues
+        ? priceScale.formatPrice(t.price, minMove, true)
+        : t.label;
+      backend.drawText(label, textX, t.y, {
         color: theme.textSecondary,
         font: AXIS_FONT,
         align: textAlign,
@@ -144,7 +149,7 @@ export class AxisRenderer {
         const pillY = Math.max(1, Math.min(height - pillH - 1, y - pillH / 2));
         crosshairPill = {
           pillY,
-          label: priceScale.formatPrice(opts.crosshairPrice, minMove),
+          label: priceScale.formatPrice(opts.crosshairPrice, minMove, compactLargeValues),
         };
         occupied.push({ top: pillY, bottom: pillY + pillH });
         occupiedY.push(pillY + pillH * 0.5);
@@ -156,7 +161,7 @@ export class AxisRenderer {
       const y = priceScale.priceToY(opts.lastPrice, height);
       if (y >= -12 && y <= height + 12) {
         const bg = opts.isLastUp === false ? theme.downColor : theme.upColor;
-        const label = priceScale.formatPrice(opts.lastPrice, minMove);
+        const label = priceScale.formatPrice(opts.lastPrice, minMove, compactLargeValues);
         const hasCountdown = Boolean(opts.countdown);
         const pillH = hasCountdown ? 30 : 18;
         const pillY = Math.max(2, Math.min(height - pillH - 2, y - pillH / 2));
@@ -201,14 +206,7 @@ export class AxisRenderer {
       const pillY = findFreePillY(y, pillH, minPillTop, maxPillBottom, occupied);
       if (pillY === null) return;
 
-      const formatted = priceScale.formatPrice(price, minMove);
-      const prefix = isHigh
-        ? locale === 'en-US'
-          ? 'High'
-          : '最高'
-        : locale === 'en-US'
-          ? 'Low'
-          : '最低';
+      const formatted = priceScale.formatPrice(price, minMove, compactLargeValues);
       const shortPrefix = isHigh
         ? locale === 'en-US'
           ? 'H'
@@ -216,19 +214,26 @@ export class AxisRenderer {
         : locale === 'en-US'
           ? 'L'
           : '低';
+      const prefix = isHigh
+        ? locale === 'en-US'
+          ? 'High'
+          : '最高'
+        : locale === 'en-US'
+          ? 'Low'
+          : '最低';
       const fullText = `${prefix} ${formatted}`;
       const text =
-        backend.measureText(fullText, PILL_FONT_SM) <= width - 10
+        width >= 72 && backend.measureText(fullText, PILL_FONT_SM) <= width - 8
           ? fullText
           : `${shortPrefix} ${formatted}`;
 
       backend.fillRect(1, pillY, width - 2, pillH, '#2962FF');
-      backend.drawText(text, isRight ? 6 : width - 6, pillY + pillH * 0.5, {
+      backend.drawText(text, isRight ? 4 : width - 4, pillY + pillH * 0.5, {
         color: '#FFFFFF',
         font: PILL_FONT_SM,
         align: textAlign,
         baseline: 'middle',
-        maxWidth: width - 10,
+        maxWidth: width - 6,
       });
 
       occupied.push({ top: pillY, bottom: pillY + pillH });
@@ -250,7 +255,7 @@ export class AxisRenderer {
         const pillY = findFreePillY(y, pillH, minPillTop, maxPillBottom, occupied);
         if (pillY === null) continue;
 
-        const formatted = priceScale.formatPrice(ind.value, minMove);
+        const formatted = priceScale.formatPrice(ind.value, minMove, compactLargeValues);
         backend.fillRect(1, pillY, width - 2, pillH, ind.color || theme.accent);
         backend.drawText(formatted, textX, pillY + pillH * 0.5, {
           color: '#FFFFFF',

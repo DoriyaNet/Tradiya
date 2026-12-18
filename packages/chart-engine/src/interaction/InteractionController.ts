@@ -58,6 +58,7 @@ export interface InteractionHost {
   resizePaneDivider(upperPaneId: string, lowerPaneId: string, deltaY: number): void;
   requestRender(level: 'light' | 'full' | 'layout'): void;
   notifyVisibleRangeChange(): void;
+  notifyLayoutChange(): void;
   notifyDrawingsChange(): void;
   notifySelectionChange(id: string | null): void;
   notifyOrderDrag(orderId: string, newPrice: number, field?: 'price' | 'takeProfit' | 'stopLoss'): void;
@@ -156,6 +157,7 @@ export class InteractionController {
       }
       this.host.requestRender('full');
       this.host.notifyVisibleRangeChange();
+      this.host.notifyLayoutChange();
     };
 
     canvas.addEventListener('mousedown', onMouseDown);
@@ -415,6 +417,7 @@ export class InteractionController {
 
     const onAxisDblClick = () => {
       pane.priceScale.resetAutoScale();
+      this.host.notifyLayoutChange();
       this.host.requestRender('full');
     };
 
@@ -423,6 +426,7 @@ export class InteractionController {
       const { y } = getLocalPos(e, axisEl);
       const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
       pane.priceScale.zoomAtY(factor, y, pane.height);
+      this.host.notifyLayoutChange();
       this.host.requestRender('full');
     };
 
@@ -585,7 +589,11 @@ export class InteractionController {
           this.drag.lastY = y;
           // Dragging up (dy < 0) zooms in
           const factor = Math.exp(-dy * 0.007);
+          const wasAuto = this.drag.pane.priceScale.autoScale;
           this.drag.pane.priceScale.zoomAtY(factor, this.drag.anchorY, this.drag.pane.height);
+          if (wasAuto) {
+            this.host.notifyLayoutChange();
+          }
           this.host.requestRender('full');
           break;
         }

@@ -1,6 +1,6 @@
 {
   "name": "tradiya",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,8 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "desktop:dev": "pnpm --filter @tradiya/desktop tauri dev",
-    "desktop:build": "pnpm --filter @tradiya/desktop tauri build"
+    "desktop:build": "pnpm --filter @tradiya/desktop tauri build",
+    "clean": "node scripts/clean.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

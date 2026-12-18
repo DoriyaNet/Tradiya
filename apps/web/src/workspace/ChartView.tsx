@@ -134,7 +134,6 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
     }>
   >([]);
   const [paneRects, setPaneRects] = useState<PaneRectInfo[]>([]);
-  const [autoScaleOn, setAutoScaleOn] = useState(true);
   const [awayFromRealtime, setAwayFromRealtime] = useState(false);
   const [loading, setLoading] = useState(true);
   const [contextMenu, setContextMenu] = useState<{
@@ -611,8 +610,8 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   );
   const subPanes = paneRects.filter((p) => !p.isMain);
 
-  const legendLeftOffset = appearance.priceAxisSide === 'left' ? 'left-[78px]' : 'left-2.5';
-  const legendRightOffset = appearance.priceAxisSide === 'right' ? 'right-20' : 'right-3';
+  const legendLeftOffset = appearance.priceAxisSide === 'left' ? 'left-[66px]' : 'left-2.5';
+  const legendRightOffset = appearance.priceAxisSide === 'right' ? 'right-[68px]' : 'right-3';
 
   const displayIndName = (ind: IndicatorConfig) => {
     if (locale === 'zh-CN' && ind.type === 'VOL' && ind.name === 'Volume') {
@@ -936,7 +935,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           onClick={() => engineRef.current?.scrollToRealTime()}
           className="tv-popover absolute bottom-9 z-20 w-8 h-8 rounded-full flex items-center justify-center cursor-pointer hover:bg-[var(--tv-hover)]"
           style={{
-            right: appearance.priceAxisSide === 'right' ? '82px' : '16px',
+            right: appearance.priceAxisSide === 'right' ? '68px' : '16px',
             color: 'var(--tv-text)',
           }}
         >
@@ -944,13 +943,71 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
         </button>
       )}
 
-      {/* Bottom-Right Price Scale Quick Toggles (% / 对数 / 自动) */}
+      {/* Independent Per-Pane A (Auto) and L (Logarithmic) Quick Buttons */}
+      {paneRects
+        .filter((p) => !p.collapsed && p.height >= 40)
+        .map((paneRect) => (
+          <div
+            key={`scale_${paneRect.id}`}
+            className="absolute z-10 flex items-center gap-0.5 rounded px-0.5"
+            style={{
+              top: `${paneRect.top + paneRect.height - 22}px`,
+              right:
+                appearance.priceAxisSide === 'right'
+                  ? '66px'
+                  : appearance.priceAxisSide === 'none'
+                    ? '6px'
+                    : undefined,
+              left: appearance.priceAxisSide === 'left' ? '66px' : undefined,
+              backgroundColor: 'var(--tv-surface)',
+              border: '1px solid var(--tv-border)',
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              title={t(locale, 'chart.autoTitle')}
+              onClick={() => {
+                engineRef.current?.togglePaneAutoScale(paneRect.id);
+              }}
+              className={`w-[18px] h-[17px] text-[10px] font-semibold rounded border-0 cursor-pointer bg-transparent flex items-center justify-center ${
+                paneRect.autoScale
+                  ? 'text-[var(--tv-accent)]'
+                  : 'text-[var(--tv-text-sec)] hover:text-[var(--tv-text)]'
+              }`}
+            >
+              A
+            </button>
+            <button
+              type="button"
+              title={t(locale, 'chart.logTitle')}
+              onClick={() => {
+                const nextMode =
+                  paneRect.priceScaleMode === 'logarithmic' ? 'normal' : 'logarithmic';
+                engineRef.current?.setPanePriceScaleMode(paneRect.id, nextMode);
+                if (paneRect.isMain) {
+                  updateChartState(chart.id, { priceScaleMode: nextMode });
+                }
+              }}
+              className={`w-[18px] h-[17px] text-[10px] font-semibold rounded border-0 cursor-pointer bg-transparent flex items-center justify-center ${
+                paneRect.priceScaleMode === 'logarithmic'
+                  ? 'text-[var(--tv-accent)]'
+                  : 'text-[var(--tv-text-sec)] hover:text-[var(--tv-text)]'
+              }`}
+            >
+              L
+            </button>
+          </div>
+        ))}
+
+      {/* Bottom-Right Corner Percentage (%) Toggle */}
       {appearance.priceAxisSide !== 'none' && (
         <div
-          className="absolute bottom-[4px] z-10 flex items-center gap-0.5 px-1"
+          className="absolute bottom-[4px] z-10 flex items-center justify-center"
           style={{
             backgroundColor: 'var(--tv-surface)',
-            height: '22px',
+            width: '54px',
+            height: '20px',
             right: appearance.priceAxisSide === 'right' ? '4px' : undefined,
             left: appearance.priceAxisSide === 'left' ? '4px' : undefined,
           }}
@@ -965,45 +1022,13 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                   chart.priceScaleMode === 'percentage' ? 'normal' : 'percentage',
               })
             }
-            className={`px-1 h-4 text-[10px] rounded border-0 cursor-pointer bg-transparent ${
+            className={`px-2 h-4 text-[10px] font-semibold rounded border-0 cursor-pointer bg-transparent ${
               chart.priceScaleMode === 'percentage'
-                ? 'text-[var(--tv-accent)] font-semibold'
+                ? 'text-[var(--tv-accent)]'
                 : 'text-[var(--tv-text-sec)] hover:text-[var(--tv-text)]'
             }`}
           >
-            {t(locale, 'chart.pctBtn')}
-          </button>
-          <button
-            type="button"
-            title={t(locale, 'chart.logTitle')}
-            onClick={() =>
-              updateChartState(chart.id, {
-                priceScaleMode:
-                  chart.priceScaleMode === 'logarithmic' ? 'normal' : 'logarithmic',
-              })
-            }
-            className={`px-1 h-4 text-[10px] rounded border-0 cursor-pointer bg-transparent ${
-              chart.priceScaleMode === 'logarithmic'
-                ? 'text-[var(--tv-accent)] font-semibold'
-                : 'text-[var(--tv-text-sec)] hover:text-[var(--tv-text)]'
-            }`}
-          >
-            {t(locale, 'chart.logBtn')}
-          </button>
-          <button
-            type="button"
-            title={t(locale, 'chart.autoTitle')}
-            onClick={() => {
-              const next = engineRef.current?.toggleAutoScale() ?? true;
-              setAutoScaleOn(next);
-            }}
-            className={`px-1 h-4 text-[10px] rounded border-0 cursor-pointer bg-transparent ${
-              autoScaleOn
-                ? 'text-[var(--tv-accent)] font-semibold'
-                : 'text-[var(--tv-text-sec)] hover:text-[var(--tv-text)]'
-            }`}
-          >
-            {t(locale, 'chart.autoBtn')}
+            %
           </button>
         </div>
       )}

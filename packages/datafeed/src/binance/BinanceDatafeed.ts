@@ -10,9 +10,13 @@ import type {
   TickerCallback,
 } from '@tradiya/shared';
 import {
+  CATALOG_CACHE_TTL_MS,
   findBuiltinSymbol,
   normalizeSymbolInput,
   searchBuiltinSymbols,
+  searchCatalogSymbols,
+  sortCatalogSymbols,
+  tickSizeToPricescale,
   toSymbolInfo,
 } from '../symbols';
 import {
@@ -80,6 +84,23 @@ interface BinanceWsMiniTicker {
   v: string;
 }
 
+interface BinanceSymbolFilter {
+  filterType?: string;
+  tickSize?: string;
+}
+
+interface BinanceExchangeSymbolRaw {
+  symbol: string;
+  status?: string;
+  baseAsset?: string;
+  quoteAsset?: string;
+  filters?: BinanceSymbolFilter[];
+}
+
+interface BinanceExchangeInfoResponse {
+  symbols?: BinanceExchangeSymbolRaw[];
+}
+
 export class BinanceDatafeed implements IDatafeed {
   public readonly id = 'binance';
 
@@ -89,6 +110,11 @@ export class BinanceDatafeed implements IDatafeed {
   private readonly wsBaseUrl: string;
   private readonly maxReconnectAttempts: number;
   private readonly reconnectBaseDelayMs: number;
+
+  private catalogCache: SymbolInfo[] | null = null;
+  private catalogPromise: Promise<SymbolInfo[]> | null = null;
+  private catalogLoadedAt = 0;
+  private catalogEpoch = 0;
 
   constructor(options: BinanceDatafeedOptions = {}) {
     this.fetchFn = options.fetchFn ?? getDefaultFetch();
@@ -104,52 +130,132 @@ export class BinanceDatafeed implements IDatafeed {
 
   public setCustomFetch(fn: typeof fetch | undefined): void {
     this.fetchFn = fn ?? getDefaultFetch();
+    this.catalogCache = null;
+    this.catalogPromise = null;
+    this.catalogLoadedAt = 0;
+    this.catalogEpoch += 1;
   }
 
   public async getSymbols(query?: string): Promise<SymbolInfo[]> {
-    return searchBuiltinSymbols(query, 'Binance', 'crypto');
+    const catalog = await this.loadCatalog();
+    return searchCatalogSymbols(catalog, query, 'Binance', 'crypto');
   }
 
   public async resolveSymbol(symbol: string): Promise<SymbolInfo | null> {
-    const builtin = findBuiltinSymbol(symbol);
-    if (builtin) {
-      return toSymbolInfo(builtin, 'Binance', 'crypto');
-    }
-
     const normalized = normalizeSymbolInput(symbol);
     if (!normalized) return null;
 
-    try {
-      const data = await this.fetchJson<{
-        symbols?: Array<{
-          symbol: string;
-          baseAsset?: string;
-          quoteAsset?: string;
-          filters?: Array<{ filterType?: string; tickSize?: string }>;
-        }>;
-      }>(`/api/v3/exchangeInfo?symbol=${encodeURIComponent(normalized)}`);
-
-      const info = data.symbols?.[0];
-      if (!info) return null;
-
-      const priceFilter = info.filters?.find((f) => f.filterType === 'PRICE_FILTER');
-      const tickSize = priceFilter?.tickSize ? Number(priceFilter.tickSize) : 0.01;
-      const pricescale = tickSize > 0 ? Math.round(1 / tickSize) : 100;
-
-      return {
-        symbol: info.symbol,
-        ticker: info.symbol,
-        name: info.baseAsset && info.quoteAsset ? `${info.baseAsset} / ${info.quoteAsset}` : info.symbol,
-        exchange: 'Binance',
-        type: 'crypto',
-        pricescale,
-        minMove: 1,
-        baseAsset: info.baseAsset,
-        quoteAsset: info.quoteAsset,
-      };
-    } catch {
-      return null;
+    if (this.isCatalogFresh() && this.catalogCache) {
+      const cached = this.catalogCache.find((item) => item.symbol === normalized);
+      if (cached) return cached;
     }
+
+    try {
+      const data = await this.fetchJson<BinanceExchangeInfoResponse>(
+        `/api/v3/exchangeInfo?symbol=${encodeURIComponent(normalized)}`,
+      );
+      const info =
+        data.symbols?.find((item) => normalizeSymbolInput(item.symbol) === normalized) ??
+        data.symbols?.[0];
+      if (info && (!info.status || info.status === 'TRADING')) {
+        return this.mapExchangeSymbol(info);
+      }
+    } catch {
+      // Fall back to builtin symbols when live lookup fails
+    }
+
+    const builtin = findBuiltinSymbol(normalized);
+    return builtin ? toSymbolInfo(builtin, 'Binance', 'crypto') : null;
+  }
+
+  private isCatalogFresh(): boolean {
+    return (
+      this.catalogCache !== null &&
+      Date.now() - this.catalogLoadedAt < CATALOG_CACHE_TTL_MS
+    );
+  }
+
+  private async loadCatalog(): Promise<SymbolInfo[]> {
+    if (this.isCatalogFresh() && this.catalogCache) {
+      return this.catalogCache;
+    }
+    if (this.catalogPromise) {
+      return this.catalogPromise;
+    }
+
+    const epoch = this.catalogEpoch;
+    const pending = (async (): Promise<SymbolInfo[]> => {
+      try {
+        let data: BinanceExchangeInfoResponse;
+        try {
+          data = await this.fetchJson<BinanceExchangeInfoResponse>(
+            '/api/v3/exchangeInfo?permissions=SPOT',
+          );
+          if (!Array.isArray(data.symbols) || data.symbols.length === 0) {
+            data = await this.fetchJson<BinanceExchangeInfoResponse>(
+              '/api/v3/exchangeInfo',
+            );
+          }
+        } catch {
+          data = await this.fetchJson<BinanceExchangeInfoResponse>(
+            '/api/v3/exchangeInfo',
+          );
+        }
+
+        const deduped = new Map<string, SymbolInfo>();
+        for (const item of data.symbols ?? []) {
+          if (item.status !== 'TRADING') continue;
+          const mapped = this.mapExchangeSymbol(item);
+          if (!mapped.symbol || deduped.has(mapped.symbol)) continue;
+          deduped.set(mapped.symbol, mapped);
+        }
+
+        const sorted = sortCatalogSymbols(Array.from(deduped.values()));
+        if (sorted.length > 0) {
+          if (this.catalogEpoch === epoch) {
+            this.catalogCache = sorted;
+            this.catalogLoadedAt = Date.now();
+          }
+          return sorted;
+        }
+      } catch {
+        // Fall back to builtin symbols without caching failure
+      }
+
+      return searchBuiltinSymbols('', 'Binance', 'crypto');
+    })();
+
+    this.catalogPromise = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this.catalogEpoch === epoch && this.catalogPromise === pending) {
+        this.catalogPromise = null;
+      }
+    }
+  }
+
+  private mapExchangeSymbol(info: BinanceExchangeSymbolRaw): SymbolInfo {
+    const symbol = normalizeSymbolInput(info.symbol);
+    const priceFilter = info.filters?.find((f) => f.filterType === 'PRICE_FILTER');
+    const pricescale = tickSizeToPricescale(priceFilter?.tickSize);
+    const builtin = findBuiltinSymbol(symbol);
+    const baseAsset = info.baseAsset ?? builtin?.baseAsset;
+    const quoteAsset = info.quoteAsset ?? builtin?.quoteAsset;
+
+    return {
+      symbol,
+      ticker: symbol,
+      name:
+        builtin?.name ??
+        (baseAsset && quoteAsset ? `${baseAsset} / ${quoteAsset}` : symbol),
+      exchange: 'Binance',
+      type: 'crypto',
+      pricescale,
+      minMove: 1,
+      baseAsset,
+      quoteAsset,
+    };
   }
 
   public async getHistory(req: HistoryRequest): Promise<HistoryResponse> {

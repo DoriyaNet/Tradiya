@@ -332,6 +332,25 @@ describe('PriceScale', () => {
     ps.resetAutoScale();
     expect(ps.autoScale).toBe(true);
   });
+
+  it('formats SUIUSDT 4-decimal prices and compact large volumes accurately', () => {
+    const ps = new PriceScale('normal');
+    // SUIUSDT: pricescale 10000, minMove 1 -> effective minMove 0.0001
+    expect(ps.formatPrice(0.5623, 0.0001)).toBe('0.5623');
+    expect(ps.formatPrice(0.56, 0.0001)).toBe('0.5600');
+
+    // Compact large values for volume sub-pane
+    expect(ps.formatPrice(50_000_000, 1, true)).toBe('50.0M');
+    expect(ps.formatPrice(3_830_000, 1, true)).toBe('3.83M');
+    expect(ps.formatPrice(450_000, 1, true)).toBe('450K');
+    expect(ps.formatPrice(1_500_000_000, 1, true)).toBe('1.50B');
+    expect(ps.formatPrice(850, 1, true)).toBe('850');
+
+    // Percentage mode ignores compactLargeValues
+    const pctScale = new PriceScale('percentage');
+    pctScale.basePrice = 100;
+    expect(pctScale.formatPrice(50_000_000, 1, true)).toMatch(/%$/);
+  });
 });
 
 describe('IndicatorEngine', () => {
@@ -945,6 +964,8 @@ describe('ChartEngine M4-M6 features', () => {
       top: 0,
       height: 600 - 28,
       collapsed: false,
+      autoScale: true,
+      priceScaleMode: 'normal',
     });
 
     // Add two sub-panes (RSI and MACD)
@@ -1034,6 +1055,144 @@ describe('ChartEngine M4-M6 features', () => {
 
     engine.applyTimeRangePreset('1D');
     expect(engine.timeScale.rightOffset).toBe(6);
+
+    engine.destroy();
+  });
+
+  it('computes SUIUSDT minMove/pricescale precision, auto-refines PEPEUSDT, and compacts large sub-pane volume labels', async () => {
+    const drawnTexts = new Map<MockNode, string[]>();
+    const createTrackingContext = (node: MockNode) => {
+      const texts: string[] = [];
+      drawnTexts.set(node, texts);
+      return {
+        font: '',
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 1,
+        globalAlpha: 1,
+        textAlign: 'left',
+        textBaseline: 'middle',
+        setTransform() {},
+        save() {},
+        restore() {},
+        beginPath() {},
+        rect() {},
+        clip() {},
+        setLineDash() {},
+        moveTo() {},
+        lineTo() {},
+        stroke() {},
+        fillRect() {},
+        strokeRect() {},
+        clearRect() {},
+        closePath() {},
+        fill() {},
+        arc() {},
+        createLinearGradient() {
+          return { addColorStop() {} };
+        },
+        fillText(text: string) {
+          texts.push(String(text));
+        },
+        measureText(text: string) {
+          return { width: String(text).length * 6.5 };
+        },
+      };
+    };
+
+    const doc: MockDocument = {
+      createElement(tag: string) {
+        const node = createMockElement(tag, doc, 900, 560);
+        if (tag.toLowerCase() === 'canvas') {
+          node.getContext = (() => createTrackingContext(node)) as unknown as MockNode['getContext'];
+        }
+        return node;
+      },
+    };
+    const container = createMockElement('div', doc, 900, 560) as unknown as HTMLElement;
+
+    // 1. SUIUSDT: TradingView convention pricescale=10000, minMove=1 => 0.0001
+    const suiBars: Bar[] = Array.from({ length: 30 }, (_, i) => {
+      const base = 0.54 + i * 0.0008;
+      return {
+        time: 1700000000 + i * 900,
+        open: Number(base.toFixed(4)),
+        high: Number((base + 0.0025).toFixed(4)),
+        low: Number((base - 0.0022).toFixed(4)),
+        close: i === 29 ? 0.5623 : Number((base + 0.0005).toFixed(4)),
+        volume: 50_000_000 + i * 500_000,
+      };
+    });
+
+    const engine = new ChartEngine(container, {
+      symbol: {
+        symbol: 'SUIUSDT',
+        ticker: 'SUIUSDT',
+        name: 'SUI / USDT',
+        exchange: 'BINANCE',
+        type: 'crypto',
+        pricescale: 10000,
+        minMove: 1,
+      },
+      interval: '15m',
+    });
+    engine.setBars(suiBars);
+    engine.setIndicators([
+      { id: 'vol', type: 'VOL', name: 'VOL', pane: 'sub', visible: true, params: {} },
+    ]);
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    const engineInternal = engine as unknown as {
+      getMainMinMove(): number;
+      getPaneMinMove(pane: unknown): number;
+    };
+    expect(engineInternal.getMainMinMove()).toBe(0.0001);
+
+    const panes = engine.getPanes();
+    const mainAxisTexts = drawnTexts.get(panes[0].priceAxisCanvas as unknown as MockNode) ?? [];
+    expect(mainAxisTexts).toContain('0.5623');
+    expect(mainAxisTexts.some((t) => /^\d\.\d{4}$/.test(t))).toBe(true);
+    expect(mainAxisTexts).not.toContain('0');
+    expect(mainAxisTexts).not.toContain('1');
+
+    // Volume sub-pane renders compact M/K labels instead of raw 50000000
+    const volAxisTexts = drawnTexts.get(panes[1].priceAxisCanvas as unknown as MockNode) ?? [];
+    expect(volAxisTexts.some((t) => t.endsWith('M'))).toBe(true);
+    expect(volAxisTexts.some((t) => /^\d{7,}$/.test(t))).toBe(false);
+
+    // 2. PEPEUSDT with fallback pricescale=100, minMove=1 auto-refines precision
+    const pepeBars: Bar[] = Array.from({ length: 30 }, (_, i) => {
+      const base = 0.0000118 + i * 0.00000002;
+      return {
+        time: 1700000000 + i * 900,
+        open: base,
+        high: base + 0.0000003,
+        low: base - 0.0000002,
+        close: i === 29 ? 0.00001234 : base + 0.0000001,
+        volume: 1_200_000_000 + i * 10_000_000,
+      };
+    });
+
+    drawnTexts.get(panes[0].priceAxisCanvas as unknown as MockNode)!.length = 0;
+    engine.setSymbol({
+      symbol: 'PEPEUSDT',
+      ticker: 'PEPEUSDT',
+      name: 'PEPE / USDT',
+      exchange: 'BINANCE',
+      type: 'crypto',
+      pricescale: 100,
+      minMove: 1,
+    });
+    engine.setBars(pepeBars);
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(engineInternal.getMainMinMove()).toBeLessThanOrEqual(1e-7);
+    const pepeAxisTexts = drawnTexts.get(panes[0].priceAxisCanvas as unknown as MockNode) ?? [];
+    expect(pepeAxisTexts).toContain('0.00001234');
+    expect(pepeAxisTexts).not.toContain('0.00');
+    expect(pepeAxisTexts).not.toContain('0');
 
     engine.destroy();
   });

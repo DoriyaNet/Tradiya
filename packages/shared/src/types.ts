@@ -537,6 +537,8 @@ export interface PaneRectInfo {
   top: number;
   height: number;
   collapsed: boolean;
+  autoScale: boolean;
+  priceScaleMode: PriceScaleMode;
 }
 
 export interface RenderMetrics {

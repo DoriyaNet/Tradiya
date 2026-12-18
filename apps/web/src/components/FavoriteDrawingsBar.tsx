@@ -140,7 +140,10 @@ export function FavoriteDrawingsBar({
 
   const barRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number }>(() => ({
-    x: typeof window !== 'undefined' ? Math.max(220, Math.round(window.innerWidth * 0.44)) : 520,
+    x:
+      typeof window !== 'undefined'
+        ? Math.max(120, Math.min(Math.round(window.innerWidth * 0.30), window.innerWidth - 620))
+        : 360,
     y: typeof window !== 'undefined' ? Math.max(120, window.innerHeight - 86) : 760,
   }));
   const dragRef = useRef<{

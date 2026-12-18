@@ -324,6 +324,253 @@ describe('OkxDatafeed', () => {
     expect(tickers[0].lastPrice).toBe(95000);
     expect(tickers[0].priceChange).toBe(5000);
   });
+
+  it('searches full live Spot catalog for PEPE and resolves tickSz pricescale', async () => {
+    let instrumentsCalls = 0;
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('/api/v5/public/instruments')) {
+        instrumentsCalls += 1;
+        return new Response(
+          JSON.stringify({
+            code: '0',
+            data: [
+              {
+                instId: 'PEPE-BTC',
+                baseCcy: 'PEPE',
+                quoteCcy: 'BTC',
+                tickSz: '0.0000000001',
+                state: 'live',
+              },
+              {
+                instId: 'PEPE-USDT',
+                baseCcy: 'PEPE',
+                quoteCcy: 'USDT',
+                tickSz: '0.00000001',
+                state: 'live',
+              },
+              {
+                instId: 'DEADPEPE-USDT',
+                baseCcy: 'DEADPEPE',
+                quoteCcy: 'USDT',
+                tickSz: '0.001',
+                state: 'suspend',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const okx = new OkxDatafeed({ fetchFn: mockFetch });
+    const results = await okx.getSymbols('PEPE');
+
+    expect(results.map((r) => r.symbol)).toEqual(['PEPEUSDT', 'PEPEBTC']);
+    expect(results[0]).toMatchObject({
+      symbol: 'PEPEUSDT',
+      baseAsset: 'PEPE',
+      quoteAsset: 'USDT',
+      exchange: 'OKX',
+      type: 'crypto',
+      pricescale: 100_000_000,
+      minMove: 1,
+    });
+
+    // resolveSymbol uses catalogCache without issuing another network request
+    const resolved = await okx.resolveSymbol('PEPEUSDT');
+    expect(resolved?.pricescale).toBe(100_000_000);
+    expect(instrumentsCalls).toBe(1);
+  });
+});
+
+describe('BinanceDatafeed live catalog & resolveSymbol', () => {
+  it('searches PEPE and WIF from mocked /api/v3/exchangeInfo with exact pricescale and ranking', async () => {
+    let exchangeInfoCalls = 0;
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('/api/v3/exchangeInfo')) {
+        exchangeInfoCalls += 1;
+        return new Response(
+          JSON.stringify({
+            symbols: [
+              {
+                symbol: 'PEPEBTC',
+                status: 'TRADING',
+                baseAsset: 'PEPE',
+                quoteAsset: 'BTC',
+                filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.0000000001' }],
+              },
+              {
+                symbol: '1000PEPEUSDT',
+                status: 'TRADING',
+                baseAsset: '1000PEPE',
+                quoteAsset: 'USDT',
+                filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.0001' }],
+              },
+              {
+                symbol: 'PEPEUSDT',
+                status: 'TRADING',
+                baseAsset: 'PEPE',
+                quoteAsset: 'USDT',
+                filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.00000001' }],
+              },
+              {
+                symbol: 'PEPEOLDUSDT',
+                status: 'BREAK',
+                baseAsset: 'PEPEOLD',
+                quoteAsset: 'USDT',
+                filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.01' }],
+              },
+              {
+                symbol: 'WIFUSDT',
+                status: 'TRADING',
+                baseAsset: 'WIF',
+                quoteAsset: 'USDT',
+                filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.00010000' }],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const binance = new BinanceDatafeed({ fetchFn: mockFetch });
+
+    const pepeResults = await binance.getSymbols('PEPE');
+    expect(pepeResults.map((s) => s.symbol)).toEqual([
+      'PEPEUSDT',
+      'PEPEBTC',
+      '1000PEPEUSDT',
+    ]);
+    expect(pepeResults[0]).toMatchObject({
+      symbol: 'PEPEUSDT',
+      baseAsset: 'PEPE',
+      quoteAsset: 'USDT',
+      exchange: 'Binance',
+      type: 'crypto',
+      pricescale: 100_000_000,
+      minMove: 1,
+    });
+
+    const wifResults = await binance.getSymbols('WIF');
+    expect(wifResults).toHaveLength(1);
+    expect(wifResults[0]).toMatchObject({
+      symbol: 'WIFUSDT',
+      baseAsset: 'WIF',
+      quoteAsset: 'USDT',
+      pricescale: 10_000,
+    });
+
+    // Empty query merges builtin popular symbols first + live USDT pairs
+    const initialList = await binance.getSymbols();
+    expect(initialList[0].symbol).toBe('BTCUSDT');
+    expect(initialList.some((s) => s.symbol === 'PEPEUSDT')).toBe(true);
+    expect(initialList.some((s) => s.symbol === 'WIFUSDT')).toBe(true);
+    expect(exchangeInfoCalls).toBe(1);
+  });
+
+  it('resolves PEPEUSDT with pricescale 100000000 both cold and from catalogCache', async () => {
+    const requestedUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+
+      if (url.includes('/api/v3/exchangeInfo?symbol=PEPEUSDT')) {
+        return new Response(
+          JSON.stringify({
+            symbols: [
+              {
+                symbol: 'PEPEUSDT',
+                status: 'TRADING',
+                baseAsset: 'PEPE',
+                quoteAsset: 'USDT',
+                filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.00000001' }],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.includes('/api/v3/exchangeInfo')) {
+        return new Response(
+          JSON.stringify({
+            symbols: [
+              {
+                symbol: 'SUIUSDT',
+                status: 'TRADING',
+                baseAsset: 'SUI',
+                quoteAsset: 'USDT',
+                filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.00010000' }],
+              },
+              {
+                symbol: 'PEPEUSDT',
+                status: 'TRADING',
+                baseAsset: 'PEPE',
+                quoteAsset: 'USDT',
+                filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.00000001' }],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const binance = new BinanceDatafeed({ fetchFn: mockFetch });
+
+    // Cold resolveSymbol hits ?symbol=PEPEUSDT directly
+    const coldResolved = await binance.resolveSymbol('PEPEUSDT');
+    expect(coldResolved).not.toBeNull();
+    expect(coldResolved?.symbol).toBe('PEPEUSDT');
+    expect(coldResolved?.pricescale).toBe(100_000_000);
+    expect(requestedUrls).toHaveLength(1);
+
+    // Warm catalogCache via getSymbols then resolveSymbol uses cache without extra fetch
+    await binance.getSymbols('SUI');
+    const callsAfterCatalog = requestedUrls.length;
+    const cachedSui = await binance.resolveSymbol('SUIUSDT');
+    expect(cachedSui?.pricescale).toBe(10_000);
+    expect(requestedUrls.length).toBe(callsAfterCatalog);
+  });
+
+  it('recovers on retry after a transient catalog fetch failure', async () => {
+    let shouldFail = true;
+    const mockFetch: typeof fetch = async () => {
+      if (shouldFail) {
+        throw new Error('Transient network failure');
+      }
+      return new Response(
+        JSON.stringify({
+          symbols: [
+            {
+              symbol: 'WIFUSDT',
+              status: 'TRADING',
+              baseAsset: 'WIF',
+              quoteAsset: 'USDT',
+              filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.0001' }],
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    };
+
+    const binance = new BinanceDatafeed({ fetchFn: mockFetch });
+
+    const fallbackResults = await binance.getSymbols('BTC');
+    expect(fallbackResults.some((s) => s.symbol === 'BTCUSDT')).toBe(true);
+
+    shouldFail = false;
+    const recoveredResults = await binance.getSymbols('WIF');
+    expect(recoveredResults.map((s) => s.symbol)).toEqual(['WIFUSDT']);
+  });
 });
 
 describe('BinanceDatafeed & HybridDatafeed', () => {

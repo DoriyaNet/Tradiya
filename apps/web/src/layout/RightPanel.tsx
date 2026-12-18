@@ -57,6 +57,7 @@ const RAIL_TABS: Array<{
 export function RightPanel() {
   const rightTab = useWorkspaceStore((s) => s.rightTab);
   const rightWidth = useWorkspaceStore((s) => s.rightWidth);
+  const dataSource = useWorkspaceStore((s) => s.dataSource);
   const watchlist = useWorkspaceStore((s) => s.watchlist);
   const tickers = useWorkspaceStore((s) => s.tickers);
   const lastPrices = useWorkspaceStore((s) => s.lastPrices);
@@ -70,7 +71,6 @@ export function RightPanel() {
   const setRightTab = useWorkspaceStore((s) => s.setRightTab);
   const setRightWidth = useWorkspaceStore((s) => s.setRightWidth);
   const setActiveSymbol = useWorkspaceStore((s) => s.setActiveSymbol);
-  const addWatchlistSymbol = useWorkspaceStore((s) => s.addWatchlistSymbol);
   const removeWatchlistSymbol = useWorkspaceStore((s) => s.removeWatchlistSymbol);
   const upsertTickers = useWorkspaceStore((s) => s.upsertTickers);
   const removeAlertRule = useWorkspaceStore((s) => s.removeAlertRule);
@@ -82,25 +82,29 @@ export function RightPanel() {
   const syncPaperAccount = useWorkspaceStore((s) => s.syncPaperAccount);
   const pushToast = useWorkspaceStore((s) => s.pushToast);
 
-  const [newSym, setNewSym] = useState('');
   const [cryptoExpanded, setCryptoExpanded] = useState(true);
-  const [detailsHeight, setDetailsHeight] = useState(290);
+  const [detailsHeight, setDetailsHeight] = useState(296);
 
   const activeChart = charts.find((c) => c.id === activeChartId) ?? charts[0];
   const drawings = drawingsBySymbol[activeChart.symbol] ?? [];
 
-  // Subscribe to watchlist tickers
+  // Subscribe to watchlist + active chart tickers
   useEffect(() => {
+    const symbols = Array.from(
+      new Set([...watchlist, activeChart.symbol].filter(Boolean)),
+    );
+    if (symbols.length === 0) return;
+
     let cancelled = false;
     hybridDatafeed
-      .getTickers?.(watchlist)
+      .getTickers?.(symbols)
       .then((list) => {
         if (!cancelled && list.length > 0) upsertTickers(list);
       })
       .catch(() => {});
 
     const unsub =
-      hybridDatafeed.subscribeTickers?.(watchlist, (ticker) => {
+      hybridDatafeed.subscribeTickers?.(symbols, (ticker) => {
         if (!cancelled) upsertTickers([ticker]);
       }) ?? (() => {});
 
@@ -108,7 +112,7 @@ export function RightPanel() {
       cancelled = true;
       unsub();
     };
-  }, [watchlist, upsertTickers]);
+  }, [dataSource, watchlist, activeChart.symbol, upsertTickers]);
 
   const startHorizontalResize = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -206,53 +210,32 @@ export function RightPanel() {
             className="absolute top-0 left-0 w-1 h-full cursor-col-resize hover:bg-[var(--tv-accent)] z-10 transition-colors"
           />
 
-          {/* Drawer Header */}
-          <div
-            className="h-9 px-3 flex items-center justify-between shrink-0"
-            style={{ borderBottom: '1px solid var(--tv-border)' }}
-          >
-            <span className="font-semibold text-[12px] tracking-tight">
-              {drawerTitle}
-            </span>
-            <button
-              type="button"
-              onClick={() => setRightTab(rightTab)}
-              title={t(locale, 'common.close')}
-              className="tv-btn h-6 w-6 p-0"
+          {/* Drawer Header (shown for Alerts / Data Window / Object Tree; hidden for Watchlist) */}
+          {rightTab !== 'watchlist' && (
+            <div
+              className="h-9 px-3 flex items-center justify-between shrink-0"
+              style={{ borderBottom: '1px solid var(--tv-border)' }}
             >
-              <IconClose size={13} />
-            </button>
-          </div>
+              <span className="font-semibold text-[13px] tracking-tight">
+                {drawerTitle}
+              </span>
+              <button
+                type="button"
+                onClick={() => setRightTab(rightTab)}
+                title={t(locale, 'common.close')}
+                className="tv-btn h-6 w-6 p-0"
+              >
+                <IconClose size={13} />
+              </button>
+            </div>
+          )}
 
           {/* Watchlist + Symbol Details Card */}
           {rightTab === 'watchlist' && (
             <div className="flex-1 flex flex-col min-h-0">
-              {/* Top Add Symbol Bar */}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (newSym.trim()) {
-                    addWatchlistSymbol(newSym);
-                    setNewSym('');
-                  }
-                }}
-                className="p-2 flex gap-1 shrink-0"
-                style={{ borderBottom: '1px solid var(--tv-border)' }}
-              >
-                <input
-                  value={newSym}
-                  onChange={(e) => setNewSym(e.target.value)}
-                  placeholder={t(locale, 'watchlist.addPlaceholder')}
-                  className="tv-input flex-1 min-w-0 text-[11px]"
-                />
-                <button type="submit" className="tv-btn px-2 text-[11px] is-active shrink-0">
-                  {t(locale, 'watchlist.addBtn')}
-                </button>
-              </form>
-
               {/* 4-Column Table Header */}
               <div
-                className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,0.9fr)] gap-1 px-2.5 py-1.5 text-[10px] font-medium shrink-0"
+                className="grid grid-cols-[minmax(94px,1.35fr)_minmax(66px,1fr)_minmax(54px,0.8fr)_minmax(56px,0.8fr)] gap-1 px-2 py-2 text-[11px] font-medium shrink-0"
                 style={{
                   color: 'var(--tv-text-sec)',
                   borderBottom: '1px solid var(--tv-border)',
@@ -270,7 +253,7 @@ export function RightPanel() {
                 <button
                   type="button"
                   onClick={() => setCryptoExpanded((v) => !v)}
-                  className="w-full px-2.5 py-1.5 flex items-center justify-between border-0 cursor-pointer text-[10px] font-semibold tracking-wide hover:bg-[var(--tv-hover)] transition-colors"
+                  className="w-full px-2.5 py-1.5 flex items-center justify-between border-0 cursor-pointer text-[11px] font-semibold tracking-wide hover:bg-[var(--tv-hover)] transition-colors"
                   style={{
                     backgroundColor: 'var(--tv-bg)',
                     color: 'var(--tv-text-sec)',
@@ -279,9 +262,9 @@ export function RightPanel() {
                 >
                   <span className="flex items-center gap-1">
                     {cryptoExpanded ? (
-                      <IconChevronDown size={11} />
+                      <IconChevronDown size={12} />
                     ) : (
-                      <IconChevronUp size={11} />
+                      <IconChevronUp size={12} />
                     )}
                     <span>{t(locale, 'watchlist.group.crypto')}</span>
                   </span>
@@ -301,7 +284,7 @@ export function RightPanel() {
                       <div
                         key={sym}
                         onClick={() => setActiveSymbol(sym)}
-                        className="group relative grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,0.9fr)] gap-1 items-center px-2.5 py-1.5 cursor-pointer text-[11px] tabular-nums hover:bg-[var(--tv-hover)] transition-colors"
+                        className="group relative grid grid-cols-[minmax(94px,1.35fr)_minmax(66px,1fr)_minmax(54px,0.8fr)_minmax(56px,0.8fr)] gap-1 items-center px-2 py-2 cursor-pointer text-[12px] tabular-nums hover:bg-[var(--tv-hover)] transition-colors"
                         style={{
                           backgroundColor: isSelected ? 'var(--tv-accent-soft)' : undefined,
                           boxShadow: isSelected
@@ -311,8 +294,8 @@ export function RightPanel() {
                         }}
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <CoinAvatar symbol={sym} size={17} />
-                          <span className="font-semibold truncate" title={sym}>
+                          <CoinAvatar symbol={sym} size={20} />
+                          <span className="font-semibold whitespace-nowrap" title={sym}>
                             {sym}
                           </span>
                           <button
@@ -321,26 +304,26 @@ export function RightPanel() {
                               e.stopPropagation();
                               removeWatchlistSymbol(sym);
                             }}
-                            className="opacity-0 group-hover:opacity-100 text-[var(--tv-text-sec)] hover:text-[var(--tv-down)] border-0 bg-transparent cursor-pointer p-0 shrink-0"
+                            className="hidden group-hover:inline-flex text-[var(--tv-text-sec)] hover:text-[var(--tv-down)] border-0 bg-transparent cursor-pointer p-0 shrink-0"
                             title={t(locale, 'watchlist.remove')}
                           >
-                            <IconClose size={10} />
+                            <IconClose size={11} />
                           </button>
                         </div>
 
-                        <span className="text-right font-medium truncate">
+                        <span className="text-right font-medium whitespace-nowrap">
                           {formatSymbolPrice(livePx)}
                         </span>
 
                         <span
-                          className="text-right font-medium truncate"
+                          className="text-right font-medium whitespace-nowrap"
                           style={{ color: ticker ? (isUp ? 'var(--tv-up)' : 'var(--tv-down)') : 'var(--tv-text-sec)' }}
                         >
                           {ticker ? formatSignedPriceChange(chg) : '—'}
                         </span>
 
                         <span
-                          className="text-right font-semibold truncate"
+                          className="text-right font-semibold whitespace-nowrap"
                           style={{ color: ticker ? (isUp ? 'var(--tv-up)' : 'var(--tv-down)') : 'var(--tv-text-sec)' }}
                         >
                           {ticker ? `${isUp ? '+' : ''}${pct.toFixed(2)}%` : '—'}

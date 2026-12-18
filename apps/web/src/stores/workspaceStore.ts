@@ -356,7 +356,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   activeCrosshairData: null,
 
   rightTab: 'watchlist',
-  rightWidth: 268,
+  rightWidth: 316,
   bottomTab: null,
   bottomHeight: 240,
 
@@ -701,7 +701,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   setRightTab: (tab) =>
     set((s) => ({ rightTab: s.rightTab === tab ? null : tab })),
   setRightWidth: (rightWidth) =>
-    set({ rightWidth: Math.max(200, Math.min(440, rightWidth)) }),
+    set({ rightWidth: Math.max(260, Math.min(460, rightWidth)) }),
   setBottomTab: (tab) =>
     set((s) => ({ bottomTab: s.bottomTab === tab ? null : tab })),
   setBottomHeight: (bottomHeight) =>

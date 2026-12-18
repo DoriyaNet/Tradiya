@@ -23,6 +23,25 @@ function niceStep(range: number, targetTicks: number): number {
   return 10 * pow10;
 }
 
+function formatCompactNumber(price: number): string {
+  const abs = Math.abs(price);
+  const sign = price < 0 ? '-' : '';
+  let scaled: number;
+  let suffix: string;
+  if (abs >= 1e9) {
+    scaled = abs / 1e9;
+    suffix = 'B';
+  } else if (abs >= 1e6) {
+    scaled = abs / 1e6;
+    suffix = 'M';
+  } else {
+    scaled = abs / 1e3;
+    suffix = 'K';
+  }
+  const decimals = scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2;
+  return `${sign}${scaled.toFixed(decimals)}${suffix}`;
+}
+
 export function decimalsFromMinMove(minMove: number): number {
   if (!(minMove > 0) || !Number.isFinite(minMove)) return 2;
   if (minMove >= 1) return 0;
@@ -209,7 +228,11 @@ export class PriceScale {
     this.maxPrice = this.fromInternal(paddedMax);
   }
 
-  formatPrice(price: number, minMove: number = 0.01): string {
+  formatPrice(
+    price: number,
+    minMove: number = 0.01,
+    compactLargeValues: boolean = false,
+  ): string {
     if (!Number.isFinite(price)) return '';
     if (this.mode === 'percentage') {
       const pct = this.toInternal(price);
@@ -220,11 +243,18 @@ export class PriceScale {
       const idx = this.toInternal(price);
       return idx.toFixed(2);
     }
+    if (compactLargeValues && this.mode === 'normal' && Math.abs(price) >= 1000) {
+      return formatCompactNumber(price);
+    }
     const decimals = decimalsFromMinMove(minMove);
     return price.toFixed(decimals);
   }
 
-  generateTicks(height: number, minMove: number = 0.01): PriceTick[] {
+  generateTicks(
+    height: number,
+    minMove: number = 0.01,
+    compactLargeValues: boolean = false,
+  ): PriceTick[] {
     if (height <= 0) return [];
 
     const targetTicks = Math.max(2, Math.floor(height / 48));
@@ -246,7 +276,7 @@ export class PriceScale {
           ticks.push({
             price,
             y,
-            label: this.formatPrice(price, minMove),
+            label: this.formatPrice(price, minMove, compactLargeValues),
           });
         }
         if (ticks.length > 64) break;
@@ -291,7 +321,7 @@ export class PriceScale {
           ticks.push({
             price,
             y,
-            label: this.formatPrice(price, minMove),
+            label: this.formatPrice(price, minMove, compactLargeValues),
           });
           lastY = y;
         }
@@ -314,7 +344,7 @@ export class PriceScale {
         ticks.push({
           price: p,
           y,
-          label: this.formatPrice(p, minMove),
+          label: this.formatPrice(p, minMove, compactLargeValues),
         });
       }
       if (ticks.length > 64) break;
