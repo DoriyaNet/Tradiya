@@ -11,20 +11,31 @@ import {
   type IndicatorAxisLabelMode,
   type LineDashStyle,
   type Locale,
+  type OrderflowConnectionConfig,
+  type OrderflowServerCapabilities,
+  type OrderflowSourceMode,
   type PriceAxisSide,
   type RenderMetrics,
   type RendererBackendKind,
   type ScaleButtonsMode,
   type ThemeMode,
 } from '@tradiya/shared';
+import {
+  MockOrderflowProvider,
+  TradiyaCloudOrderflowProvider,
+} from '@tradiya/datafeed';
+import { getActiveProxyFetch, useWorkspaceStore } from '../stores/workspaceStore';
 import { t } from '../i18n/translations';
 import {
   IconAlert,
   IconCandles,
   IconClose,
   IconDataWindow,
+  IconEye,
+  IconEyeOff,
   IconIndicators,
   IconLayout,
+  IconServer,
   IconSettings,
   IconTrading,
 } from './Icons';
@@ -35,10 +46,13 @@ export interface ChartSettingsModalProps {
   appearance: ChartAppearanceSettings;
   dataSource: DataSourceKind;
   metrics: RenderMetrics | null;
+  orderflowConnection: OrderflowConnectionConfig;
+  initialTab?: string | null;
   onThemeChange: (theme: ThemeMode) => void;
   onAppearanceChange: (patch: Partial<ChartAppearanceSettings>) => void;
   onResetAppearance?: () => void;
   onDataSourceChange: (source: DataSourceKind) => void;
+  onOrderflowConnectionChange: (patch: Partial<OrderflowConnectionConfig>) => void;
   onRun50kBenchmark: () => void;
   onClose: () => void;
 }
@@ -50,7 +64,19 @@ type SettingsTab =
   | 'canvas'
   | 'trading'
   | 'alerts'
-  | 'engine';
+  | 'engine'
+  | 'orderflow';
+
+const VALID_SETTINGS_TABS = new Set<SettingsTab>([
+  'symbol',
+  'status',
+  'scales',
+  'canvas',
+  'trading',
+  'alerts',
+  'engine',
+  'orderflow',
+]);
 
 type SymbolPriceMode = 'value_line' | 'value_only' | 'line_only' | 'none';
 
@@ -70,14 +96,25 @@ export function ChartSettingsModal({
   appearance,
   dataSource,
   metrics,
+  orderflowConnection,
+  initialTab,
   onThemeChange,
   onAppearanceChange,
   onResetAppearance,
   onDataSourceChange,
+  onOrderflowConnectionChange,
   onRun50kBenchmark,
   onClose,
 }: ChartSettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>('scales');
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [testingOrderflow, setTestingOrderflow] = useState(false);
+  const [testLatencyMs, setTestLatencyMs] = useState<number | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
+  const [testedCapabilities, setTestedCapabilities] =
+    useState<OrderflowServerCapabilities | null>(
+      () => useWorkspaceStore.getState().orderflowCapabilities,
+    );
   const locale: Locale = appearance.locale ?? 'zh-CN';
   const isZh = locale === 'zh-CN';
 
@@ -85,6 +122,7 @@ export function ChartSettingsModal({
     theme: ThemeMode;
     appearance: ChartAppearanceSettings;
     dataSource: DataSourceKind;
+    orderflowConnection: OrderflowConnectionConfig;
   } | null>(null);
   const wasOpenRef = useRef(false);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
@@ -122,10 +160,17 @@ export function ChartSettingsModal({
         theme,
         appearance: { ...appearance },
         dataSource,
+        orderflowConnection: { ...orderflowConnection },
       };
+      if (initialTab && VALID_SETTINGS_TABS.has(initialTab as SettingsTab)) {
+        setTab(initialTab as SettingsTab);
+      }
+      setTestedCapabilities(useWorkspaceStore.getState().orderflowCapabilities);
+      setTestError(null);
+      setTestLatencyMs(null);
     }
     wasOpenRef.current = open;
-  }, [open, theme, appearance, dataSource]);
+  }, [open, theme, appearance, dataSource, orderflowConnection, initialTab]);
 
   const handleCancel = useCallback(() => {
     const snap = snapshotRef.current;
@@ -133,9 +178,58 @@ export function ChartSettingsModal({
       if (snap.theme !== theme) onThemeChange(snap.theme);
       if (snap.dataSource !== dataSource) onDataSourceChange(snap.dataSource);
       onAppearanceChange(snap.appearance);
+      if (
+        snap.orderflowConnection.mode !== orderflowConnection.mode ||
+        snap.orderflowConnection.endpointUrl !== orderflowConnection.endpointUrl ||
+        (snap.orderflowConnection.apiKey ?? '') !== (orderflowConnection.apiKey ?? '')
+      ) {
+        onOrderflowConnectionChange(snap.orderflowConnection);
+      }
     }
     onClose();
-  }, [theme, dataSource, onThemeChange, onDataSourceChange, onAppearanceChange, onClose]);
+  }, [
+    theme,
+    dataSource,
+    orderflowConnection,
+    onThemeChange,
+    onDataSourceChange,
+    onAppearanceChange,
+    onOrderflowConnectionChange,
+    onClose,
+  ]);
+
+  const handleTestOrderflowConnection = async () => {
+    if (orderflowConnection.mode === 'off' || testingOrderflow) return;
+    setTestingOrderflow(true);
+    setTestError(null);
+    setTestLatencyMs(null);
+    const start = performance.now();
+    let provider: MockOrderflowProvider | TradiyaCloudOrderflowProvider | null = null;
+    try {
+      provider =
+        orderflowConnection.mode === 'mock'
+          ? new MockOrderflowProvider()
+          : new TradiyaCloudOrderflowProvider({
+              baseUrl: orderflowConnection.endpointUrl,
+              apiKey: orderflowConnection.apiKey,
+              fetchFn: getActiveProxyFetch(),
+              debounceMs: 0,
+            });
+      const caps = await provider.getCapabilities();
+      const elapsed = Math.max(1, Math.round(performance.now() - start));
+      setTestLatencyMs(elapsed);
+      setTestedCapabilities(caps);
+      useWorkspaceStore.getState().setOrderflowCapabilities(caps);
+    } catch (err) {
+      const elapsed = Math.max(1, Math.round(performance.now() - start));
+      setTestLatencyMs(elapsed);
+      setTestedCapabilities(null);
+      setTestError(err instanceof Error ? err.message : String(err));
+    } finally {
+      provider?.dispose?.();
+      setTestingOrderflow(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -269,6 +363,7 @@ export function ChartSettingsModal({
     { id: 'trading', label: t(locale, 'settings.tabTrading'), icon: <IconTrading size={17} /> },
     { id: 'alerts', label: t(locale, 'settings.tabAlerts'), icon: <IconAlert size={17} /> },
     { id: 'engine', label: t(locale, 'settings.tabEngine'), icon: <IconIndicators size={17} /> },
+    { id: 'orderflow', label: t(locale, 'settings.tabOrderflow'), icon: <IconServer size={15} /> },
   ];
 
   const SectionTitle = ({ title }: { title: string }) => (
@@ -1491,6 +1586,333 @@ export function ChartSettingsModal({
                     />
                   </label>
                 </div>
+              </>
+            )}
+
+            {/* TAB 8: ORDERFLOW SERVER */}
+            {tab === 'orderflow' && (
+              <>
+                <div className="flex flex-col gap-2.5">
+                  <SectionTitle title={t(locale, 'settings.tabOrderflow')} />
+                  <div className="flex flex-col gap-2">
+                    {(
+                      [
+                        {
+                          mode: 'off' as OrderflowSourceMode,
+                          titleKey: 'orderflow.modeOff',
+                          descKey: 'orderflow.modeOffDesc',
+                        },
+                        {
+                          mode: 'mock' as OrderflowSourceMode,
+                          titleKey: 'orderflow.modeMock',
+                          descKey: 'orderflow.modeMockDesc',
+                        },
+                        {
+                          mode: 'server' as OrderflowSourceMode,
+                          titleKey: 'orderflow.modeServer',
+                          descKey: 'orderflow.modeServerDesc',
+                        },
+                      ] as const
+                    ).map((item) => {
+                      const active = orderflowConnection.mode === item.mode;
+                      return (
+                        <button
+                          key={item.mode}
+                          type="button"
+                          onClick={() => {
+                            onOrderflowConnectionChange({ mode: item.mode });
+                            setTestError(null);
+                            setTestLatencyMs(null);
+                          }}
+                          className="p-3 rounded-md flex items-center justify-between text-left cursor-pointer"
+                          style={{
+                            backgroundColor: active ? 'var(--tv-accent-soft)' : 'var(--tv-bg)',
+                            border: active
+                              ? '1px solid var(--tv-accent)'
+                              : '1px solid var(--tv-border)',
+                            color: 'var(--tv-text)',
+                          }}
+                        >
+                          <div className="flex flex-col gap-0.5 pr-3">
+                            <span className="text-[13.5px] font-semibold">
+                              {t(locale, item.titleKey)}
+                            </span>
+                            <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                              {t(locale, item.descKey)}
+                            </span>
+                          </div>
+                          {active && (
+                            <span
+                              className="text-[11.5px] font-semibold px-2 py-0.5 rounded shrink-0"
+                              style={{ color: 'var(--tv-accent)' }}
+                            >
+                              {isZh ? '当前启用' : 'Active'}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div
+                  className="pt-3 flex flex-col gap-3"
+                  style={{ borderTop: '1px solid var(--tv-border)' }}
+                >
+                  <label className="flex flex-col gap-1.5">
+                    <span
+                      className="text-[13px] font-medium"
+                      style={{
+                        color:
+                          orderflowConnection.mode === 'server'
+                            ? 'var(--tv-text)'
+                            : 'var(--tv-text-sec)',
+                      }}
+                    >
+                      {t(locale, 'orderflow.endpointUrl')}
+                    </span>
+                    <input
+                      type="text"
+                      value={orderflowConnection.endpointUrl}
+                      disabled={orderflowConnection.mode !== 'server'}
+                      onChange={(e) =>
+                        onOrderflowConnectionChange({ endpointUrl: e.target.value })
+                      }
+                      placeholder={t(locale, 'orderflow.endpointPlaceholder')}
+                      className="tv-input w-full tabular-nums disabled:opacity-50"
+                    />
+                  </label>
+
+                  <div className="flex flex-col gap-1.5">
+                    <span
+                      className="text-[13px] font-medium"
+                      style={{
+                        color:
+                          orderflowConnection.mode === 'server'
+                            ? 'var(--tv-text)'
+                            : 'var(--tv-text-sec)',
+                      }}
+                    >
+                      {t(locale, 'orderflow.apiKey')}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type={showApiKey ? 'text' : 'password'}
+                        value={orderflowConnection.apiKey ?? ''}
+                        disabled={orderflowConnection.mode !== 'server'}
+                        onChange={(e) =>
+                          onOrderflowConnectionChange({ apiKey: e.target.value })
+                        }
+                        placeholder={t(locale, 'orderflow.apiKeyPlaceholder')}
+                        className="tv-input flex-1 tabular-nums disabled:opacity-50"
+                      />
+                      <button
+                        type="button"
+                        disabled={orderflowConnection.mode !== 'server'}
+                        onClick={() => setShowApiKey((prev) => !prev)}
+                        className="tv-btn px-2.5 h-[34px]"
+                        style={{ border: '1px solid var(--tv-border)' }}
+                        aria-label={showApiKey ? 'Hide API Key' : 'Show API Key'}
+                      >
+                        {showApiKey ? <IconEyeOff size={15} /> : <IconEye size={15} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 pt-1 flex-wrap">
+                    <button
+                      type="button"
+                      disabled={
+                        testingOrderflow ||
+                        orderflowConnection.mode === 'off' ||
+                        (orderflowConnection.mode === 'server' &&
+                          !orderflowConnection.endpointUrl.trim())
+                      }
+                      onClick={() => void handleTestOrderflowConnection()}
+                      className="tv-btn px-4 text-[13px] font-semibold"
+                      style={{
+                        backgroundColor: 'var(--tv-accent)',
+                        color: '#ffffff',
+                      }}
+                    >
+                      {testingOrderflow
+                        ? t(locale, 'orderflow.testing')
+                        : t(locale, 'orderflow.testConnection')}
+                    </button>
+
+                    {(testError || testedCapabilities) && (
+                      <div className="flex items-center gap-2 text-[12px] tabular-nums">
+                        {testError ? (
+                          <span
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded font-semibold"
+                            style={{
+                              backgroundColor: 'rgba(242, 54, 69, 0.14)',
+                              color: 'var(--tv-down)',
+                            }}
+                          >
+                            <span
+                              className="w-2 h-2 rounded-full"
+                              style={{ backgroundColor: 'var(--tv-down)' }}
+                            />
+                            {t(locale, 'orderflow.connFailed')}
+                            {testLatencyMs !== null ? ` · ${testLatencyMs}ms` : ''}
+                          </span>
+                        ) : (
+                          testedCapabilities && (
+                            <span
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded font-semibold"
+                              style={{
+                                backgroundColor:
+                                  testedCapabilities.status === 'ok'
+                                    ? 'rgba(8, 153, 129, 0.14)'
+                                    : 'rgba(245, 158, 11, 0.14)',
+                                color:
+                                  testedCapabilities.status === 'ok'
+                                    ? 'var(--tv-up)'
+                                    : '#f59e0b',
+                              }}
+                            >
+                              <span
+                                className="w-2 h-2 rounded-full"
+                                style={{
+                                  backgroundColor:
+                                    testedCapabilities.status === 'ok'
+                                      ? 'var(--tv-up)'
+                                      : '#f59e0b',
+                                }}
+                              />
+                              {t(
+                                locale,
+                                testedCapabilities.status === 'ok'
+                                  ? 'orderflow.connOk'
+                                  : 'orderflow.connDegraded',
+                              )}
+                              {testLatencyMs !== null ? ` · ${testLatencyMs}ms` : ''}
+                              {` · v${testedCapabilities.version}`}
+                            </span>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {testError && (
+                    <div
+                      className="p-2.5 rounded text-[12px] break-all"
+                      style={{
+                        backgroundColor: 'rgba(242, 54, 69, 0.08)',
+                        border: '1px solid rgba(242, 54, 69, 0.35)',
+                        color: 'var(--tv-down)',
+                      }}
+                    >
+                      {testError}
+                    </div>
+                  )}
+                </div>
+
+                {testedCapabilities && (
+                  <>
+                    <div
+                      className="pt-3 flex flex-col gap-2.5"
+                      style={{ borderTop: '1px solid var(--tv-border)' }}
+                    >
+                      <SectionTitle title={t(locale, 'orderflow.exchangeHealth')} />
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {testedCapabilities.exchangeHealth.map((item) => (
+                          <div
+                            key={item.exchange}
+                            className="p-2.5 rounded-md flex flex-col gap-1"
+                            style={{
+                              backgroundColor: 'var(--tv-bg)',
+                              border: '1px solid var(--tv-border)',
+                            }}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="flex items-center gap-1.5 text-[12.5px] font-semibold capitalize">
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{
+                                    backgroundColor: item.online
+                                      ? 'var(--tv-up)'
+                                      : 'var(--tv-down)',
+                                  }}
+                                />
+                                {item.exchange}
+                              </span>
+                              {item.latencyMs !== undefined && (
+                                <span
+                                  className="text-[11px] tabular-nums"
+                                  style={{ color: 'var(--tv-text-sec)' }}
+                                >
+                                  {item.latencyMs}ms
+                                </span>
+                              )}
+                            </div>
+                            <span
+                              className="text-[11px] uppercase tracking-wide"
+                              style={{ color: 'var(--tv-text-sec)' }}
+                            >
+                              {item.marketTypes.join(' / ') || '—'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {testedCapabilities.quota && (
+                      <div
+                        className="pt-3 flex flex-col gap-2"
+                        style={{ borderTop: '1px solid var(--tv-border)' }}
+                      >
+                        <SectionTitle title={t(locale, 'orderflow.quota')} />
+                        <div className="grid grid-cols-3 gap-2">
+                          <div
+                            className="p-2.5 rounded-md flex flex-col gap-0.5"
+                            style={{
+                              backgroundColor: 'var(--tv-bg)',
+                              border: '1px solid var(--tv-border)',
+                            }}
+                          >
+                            <span className="text-[11px]" style={{ color: 'var(--tv-text-sec)' }}>
+                              {t(locale, 'orderflow.quotaTier')}
+                            </span>
+                            <span className="text-[13px] font-semibold uppercase">
+                              {testedCapabilities.quota.tier}
+                            </span>
+                          </div>
+                          <div
+                            className="p-2.5 rounded-md flex flex-col gap-0.5"
+                            style={{
+                              backgroundColor: 'var(--tv-bg)',
+                              border: '1px solid var(--tv-border)',
+                            }}
+                          >
+                            <span className="text-[11px]" style={{ color: 'var(--tv-text-sec)' }}>
+                              {t(locale, 'orderflow.quotaHistory')}
+                            </span>
+                            <span className="text-[13px] font-semibold tabular-nums">
+                              {testedCapabilities.quota.maxHistoryDays}d
+                            </span>
+                          </div>
+                          <div
+                            className="p-2.5 rounded-md flex flex-col gap-0.5"
+                            style={{
+                              backgroundColor: 'var(--tv-bg)',
+                              border: '1px solid var(--tv-border)',
+                            }}
+                          >
+                            <span className="text-[11px]" style={{ color: 'var(--tv-text-sec)' }}>
+                              {t(locale, 'orderflow.quotaRpm')}
+                            </span>
+                            <span className="text-[13px] font-semibold tabular-nums">
+                              {testedCapabilities.quota.rpmLimit}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
               </>
             )}
             </div>

@@ -16,10 +16,12 @@ import {
   IconEye,
   IconEyeOff,
   IconLayers,
+  IconOrderflow,
   IconTrash,
   IconWatchlist,
 } from '../components/Icons';
 import { DataWindowPanel } from '../components/DataWindowPanel';
+import { OrderflowPanel } from '../components/OrderflowPanel';
 import {
   CoinAvatar,
   SymbolDetailsCard,
@@ -51,6 +53,11 @@ const RAIL_TABS: Array<{
     id: 'objects',
     titleKey: 'right.objects',
     renderIcon: () => <IconLayers size={22} />,
+  },
+  {
+    id: 'orderflow',
+    titleKey: 'right.orderflow',
+    renderIcon: () => <IconOrderflow size={22} />,
   },
 ];
 
@@ -202,7 +209,9 @@ export function RightPanel() {
           ? t(locale, 'right.dataWindow')
           : rightTab === 'objects'
             ? t(locale, 'right.objects')
-            : '';
+            : rightTab === 'orderflow'
+              ? t(locale, 'right.orderflow')
+              : '';
 
   return (
     <div className="flex shrink-0 h-full select-none">
@@ -704,6 +713,13 @@ export function RightPanel() {
           {rightTab === 'dataWindow' && (
             <div key="dataWindow" className="tv-animate-symbol flex-1 flex flex-col min-h-0">
               <DataWindowPanel />
+            </div>
+          )}
+
+          {/* Orderflow / Liquidation Content */}
+          {rightTab === 'orderflow' && (
+            <div key="orderflow" className="tv-animate-symbol flex-1 flex flex-col min-h-0">
+              <OrderflowPanel />
             </div>
           )}
 

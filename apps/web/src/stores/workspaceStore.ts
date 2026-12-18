@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import {
+  DEFAULT_ORDERFLOW_CONNECTION,
+  DEFAULT_ORDERFLOW_OVERLAY,
   resolveFontStack,
   type AlertRule,
   type AlertTriggerEvent,
@@ -14,7 +16,13 @@ import {
   type IndicatorConfig,
   type Interval,
   type LayoutMode,
+  type LiquidationEvent,
   type MagnetMode,
+  type OrderbookDepthSnapshot,
+  type OrderflowConnectionConfig,
+  type OrderflowHoverInfo,
+  type OrderflowOverlaySettings,
+  type OrderflowServerCapabilities,
   type PaperAccount,
   type PriceScaleMode,
   type RenderMetrics,
@@ -45,6 +53,10 @@ import { createTauriProxyFetch, sendDesktopOrWebNotification } from '../platform
 
 let activeProxyFetch: typeof fetch = createTauriProxyFetch();
 
+export function getActiveProxyFetch(): typeof fetch {
+  return (input, init) => activeProxyFetch(input, init);
+}
+
 export const storage = createStorage();
 export const hybridDatafeed = new HybridDatafeed({
   initialSource: 'mock',
@@ -59,7 +71,7 @@ export const paperEngine = new PaperTradingEngine(100_000);
 // Registry of live ChartEngine instances for cross-chart sync, screenshot export, and benchmarks
 export const chartInstanceRegistry = new Map<string, ChartEngine>();
 
-export type RightTab = 'watchlist' | 'alerts' | 'dataWindow' | 'objects' | null;
+export type RightTab = 'watchlist' | 'alerts' | 'dataWindow' | 'objects' | 'orderflow' | null;
 export type BottomTab = 'pine' | 'trading' | null;
 
 export interface ActiveCrosshairData {
@@ -72,6 +84,7 @@ export interface ActiveCrosshairData {
     name: string;
     values: Array<{ title: string; value: number | null; color: string }>;
   }>;
+  orderflowHover?: OrderflowHoverInfo | null;
 }
 
 export interface SavedScript {
@@ -221,6 +234,7 @@ function createDefaultCharts(): ChartPaneWorkspaceState[] {
       chartStyle: 'candles',
       priceScaleMode: 'normal',
       indicators: createDefaultIndicators(),
+      orderflowOverlay: { ...DEFAULT_ORDERFLOW_OVERLAY },
     },
     {
       id: 'chart-2',
@@ -229,6 +243,7 @@ function createDefaultCharts(): ChartPaneWorkspaceState[] {
       chartStyle: 'candles',
       priceScaleMode: 'normal',
       indicators: createDefaultIndicators(),
+      orderflowOverlay: { ...DEFAULT_ORDERFLOW_OVERLAY },
     },
     {
       id: 'chart-3',
@@ -237,6 +252,7 @@ function createDefaultCharts(): ChartPaneWorkspaceState[] {
       chartStyle: 'candles',
       priceScaleMode: 'normal',
       indicators: createDefaultIndicators(),
+      orderflowOverlay: { ...DEFAULT_ORDERFLOW_OVERLAY },
     },
     {
       id: 'chart-4',
@@ -245,6 +261,7 @@ function createDefaultCharts(): ChartPaneWorkspaceState[] {
       chartStyle: 'candles',
       priceScaleMode: 'normal',
       indicators: createDefaultIndicators(),
+      orderflowOverlay: { ...DEFAULT_ORDERFLOW_OVERLAY },
     },
     {
       id: 'chart-5',
@@ -253,6 +270,7 @@ function createDefaultCharts(): ChartPaneWorkspaceState[] {
       chartStyle: 'candles',
       priceScaleMode: 'normal',
       indicators: createDefaultIndicators(),
+      orderflowOverlay: { ...DEFAULT_ORDERFLOW_OVERLAY },
     },
     {
       id: 'chart-6',
@@ -261,14 +279,28 @@ function createDefaultCharts(): ChartPaneWorkspaceState[] {
       chartStyle: 'candles',
       priceScaleMode: 'normal',
       indicators: createDefaultIndicators(),
+      orderflowOverlay: { ...DEFAULT_ORDERFLOW_OVERLAY },
     },
   ];
+}
+
+function normalizeChartOrderflow(chart: ChartPaneWorkspaceState): ChartPaneWorkspaceState {
+  return {
+    ...chart,
+    orderflowOverlay: {
+      ...DEFAULT_ORDERFLOW_OVERLAY,
+      ...(chart.orderflowOverlay ?? {}),
+      exchanges: Array.isArray(chart.orderflowOverlay?.exchanges)
+        ? chart.orderflowOverlay.exchanges
+        : [],
+    },
+  };
 }
 
 function ensureSixCharts(existing?: ChartPaneWorkspaceState[]): ChartPaneWorkspaceState[] {
   const defaults = createDefaultCharts();
   if (!existing || existing.length === 0) return defaults;
-  const merged = existing.slice(0, 6);
+  const merged = existing.slice(0, 6).map(normalizeChartOrderflow);
   for (let i = merged.length; i < 6; i++) {
     merged.push(defaults[i]);
   }
@@ -318,7 +350,15 @@ export interface WorkspaceStoreState {
   alertModalOpen: boolean;
   alertPrefillPrice: number | null;
   settingsModalOpen: boolean;
+  settingsInitialTab: string | null;
   editingIndicator: { chartId: string; indicatorId: string } | null;
+
+  orderflowConnection: OrderflowConnectionConfig;
+  activeOrderbookDepth: OrderbookDepthSnapshot | null;
+  activeLiquidationEvents: LiquidationEvent[];
+  orderflowCapabilities: OrderflowServerCapabilities | null;
+  orderflowStatus: 'idle' | 'loading' | 'connected' | 'error';
+  orderflowError: string | null;
   editingDrawing: { chartId: string; symbol: string; drawingId: string } | null;
   renderMetrics: RenderMetrics | null;
   benchmarkNonce: number;
@@ -404,6 +444,15 @@ export interface WorkspaceStoreState {
   setIndicatorModalOpen: (open: boolean) => void;
   setAlertModalOpen: (open: boolean, prefillPrice?: number | null) => void;
   setSettingsModalOpen: (open: boolean) => void;
+  openSettingsAtTab: (tab: string) => void;
+  setOrderflowConnection: (config: Partial<OrderflowConnectionConfig>) => void;
+  updateActiveOrderflowOverlay: (patch: Partial<OrderflowOverlaySettings>) => void;
+  setActiveOrderbookDepth: (depth: OrderbookDepthSnapshot | null) => void;
+  setActiveLiquidationEvents: (events: LiquidationEvent[]) => void;
+  appendActiveLiquidationEvent: (event: LiquidationEvent) => void;
+  setOrderflowCapabilities: (caps: OrderflowServerCapabilities | null) => void;
+  setOrderflowStatus: (status: 'idle' | 'loading' | 'connected' | 'error', error?: string | null) => void;
+  addHorizontalLineAtPrice: (symbol: string, price: number, label?: string, color?: string) => void;
   setEditingIndicator: (target: { chartId: string; indicatorId: string } | null) => void;
   setEditingDrawing: (
     target: { chartId: string; symbol: string; drawingId: string } | null,
@@ -476,7 +525,15 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   alertModalOpen: false,
   alertPrefillPrice: null,
   settingsModalOpen: false,
+  settingsInitialTab: null,
   editingIndicator: null,
+
+  orderflowConnection: { ...DEFAULT_ORDERFLOW_CONNECTION },
+  activeOrderbookDepth: null,
+  activeLiquidationEvents: [],
+  orderflowCapabilities: null,
+  orderflowStatus: 'idle',
+  orderflowError: null,
   editingDrawing: null,
   renderMetrics: null,
   benchmarkNonce: 0,
@@ -543,6 +600,10 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
           sync: saved.sync ?? get().sync,
           appearance: mergedAppearance,
           favoriteTools: saved.favoriteTools ?? get().favoriteTools,
+          orderflowConnection: {
+            ...DEFAULT_ORDERFLOW_CONNECTION,
+            ...(saved.orderflowConnection ?? {}),
+          },
           watchlistFolders: loadedFolders,
           watchlist: flattenWatchlist(loadedFolders),
           drawingsBySymbol: saved.drawingsBySymbol ?? {},
@@ -582,6 +643,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       drawingsBySymbol: s.drawingsBySymbol,
       appearance: s.appearance,
       favoriteTools: s.favoriteTools,
+      orderflowConnection: s.orderflowConnection,
       savedAt: Date.now(),
     };
     await storage.set('workspaces', 'default', snap);
@@ -973,7 +1035,84 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   setIndicatorModalOpen: (indicatorModalOpen) => set({ indicatorModalOpen }),
   setAlertModalOpen: (alertModalOpen, prefillPrice = null) =>
     set({ alertModalOpen, alertPrefillPrice: prefillPrice }),
-  setSettingsModalOpen: (settingsModalOpen) => set({ settingsModalOpen }),
+  setSettingsModalOpen: (settingsModalOpen) =>
+    set({ settingsModalOpen, settingsInitialTab: settingsModalOpen ? get().settingsInitialTab : null }),
+  openSettingsAtTab: (tab) =>
+    set({ settingsModalOpen: true, settingsInitialTab: tab }),
+  setOrderflowConnection: (patch) => {
+    const next: OrderflowConnectionConfig = {
+      ...get().orderflowConnection,
+      ...patch,
+    };
+    set({
+      orderflowConnection: next,
+      orderflowError: null,
+      orderflowStatus: next.mode === 'off' ? 'idle' : get().orderflowStatus,
+    });
+    void get().persistSnapshot();
+  },
+  updateActiveOrderflowOverlay: (patch) => {
+    const s = get();
+    const active = s.charts.find((c) => c.id === s.activeChartId) ?? s.charts[0];
+    if (!active) return;
+    const current = {
+      ...DEFAULT_ORDERFLOW_OVERLAY,
+      ...(active.orderflowOverlay ?? {}),
+    };
+    const nextOverlay: OrderflowOverlaySettings = {
+      ...current,
+      ...patch,
+    };
+    s.updateChartState(active.id, { orderflowOverlay: nextOverlay });
+  },
+  setActiveOrderbookDepth: (activeOrderbookDepth) => set({ activeOrderbookDepth }),
+  setActiveLiquidationEvents: (activeLiquidationEvents) => set({ activeLiquidationEvents }),
+  appendActiveLiquidationEvent: (event) =>
+    set((s) => {
+      if (s.activeLiquidationEvents.some((item) => item.id === event.id)) {
+        return {};
+      }
+      return {
+        activeLiquidationEvents: [event, ...s.activeLiquidationEvents].slice(0, 80),
+      };
+    }),
+  setOrderflowCapabilities: (orderflowCapabilities) => set({ orderflowCapabilities }),
+  setOrderflowStatus: (orderflowStatus, error = null) =>
+    set({ orderflowStatus, orderflowError: error }),
+  addHorizontalLineAtPrice: (symbol, price, label, color = '#2962FF') => {
+    if (!Number.isFinite(price) || price <= 0) return;
+    const s = get();
+    const existing = s.drawingsBySymbol[symbol] ?? [];
+    const activeChart = s.charts.find((c) => c.id === s.activeChartId) ?? s.charts[0];
+    const engine = activeChart ? chartInstanceRegistry.get(activeChart.id) : undefined;
+    const lastBar = engine && engine.store.length > 0 ? engine.store.getBar(engine.store.length - 1) : null;
+    const anchorTime = lastBar ? lastBar.time : Math.floor(Date.now() / 1000);
+    const id = `hline_wall_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const newDrawing: DrawingObject = {
+      id,
+      type: 'hline',
+      paneId: 'main',
+      points: [{ time: anchorTime, price }],
+      style: {
+        color,
+        lineWidth: 1,
+        lineStyle: 'dashed',
+        showLabels: true,
+      },
+      text: label,
+      visible: true,
+      locked: false,
+      zIndex: existing.length + 1,
+      createdAt: Date.now(),
+    };
+    s.setDrawingsForSymbol(symbol, [...existing, newDrawing]);
+    engine?.selectDrawing(id);
+    s.pushToast(
+      label ? `${symbol} · ${label}` : symbol,
+      `@ ${price.toLocaleString(undefined, { maximumFractionDigits: 4 })}`,
+      'info',
+    );
+  },
   setEditingIndicator: (editingIndicator) => set({ editingIndicator }),
   setEditingDrawing: (editingDrawing) => set({ editingDrawing }),
   setRenderMetrics: (renderMetrics) => set({ renderMetrics }),
@@ -1082,6 +1221,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       drawingsBySymbol: s.drawingsBySymbol,
       appearance: s.appearance,
       favoriteTools: s.favoriteTools,
+      orderflowConnection: s.orderflowConnection,
       savedAt: Date.now(),
     };
     return JSON.stringify(snap, null, 2);
@@ -1113,6 +1253,10 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         sync: parsed.sync ?? get().sync,
         appearance: { ...DEFAULT_APPEARANCE, ...(parsed.appearance ?? {}) },
         favoriteTools: parsed.favoriteTools ?? get().favoriteTools,
+        orderflowConnection: {
+          ...DEFAULT_ORDERFLOW_CONNECTION,
+          ...(parsed.orderflowConnection ?? {}),
+        },
         watchlistFolders: importedFolders,
         watchlist: flattenWatchlist(importedFolders),
         drawingsBySymbol: parsed.drawingsBySymbol ?? {},

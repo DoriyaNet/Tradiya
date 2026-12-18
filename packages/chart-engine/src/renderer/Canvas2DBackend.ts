@@ -14,6 +14,8 @@ export class Canvas2DBackend implements IRendererBackend {
   private _width = 0;
   private _height = 0;
   private _dpr = 1;
+  private readonly bucketHead = new Int32Array(256);
+  private bucketNext = new Int32Array(0);
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const context = canvas.getContext('2d', { alpha: true });
@@ -202,6 +204,65 @@ export class Canvas2DBackend implements IRendererBackend {
   fillRect(x: number, y: number, w: number, h: number, color: string): void {
     this.ctx.fillStyle = color;
     this.ctx.fillRect(x, y, w, h);
+  }
+
+  /**
+   * Batches colored rectangles by color index in O(N) using reusable linked-list buckets
+   * so each distinct color triggers only a single fillStyle change + fill() call.
+   */
+  fillColoredRectsBatch(
+    rects: Float32Array,
+    colorIndices: Uint8Array,
+    palette: readonly string[],
+    count: number,
+  ): void {
+    const safeCount = Math.min(
+      count,
+      Math.floor(rects.length / 4),
+      colorIndices.length,
+    );
+    if (safeCount <= 0 || palette.length === 0) return;
+
+    if (this.bucketNext.length < safeCount) {
+      let nextCap = Math.max(1024, this.bucketNext.length * 2);
+      while (nextCap < safeCount) {
+        nextCap *= 2;
+      }
+      this.bucketNext = new Int32Array(nextCap);
+    }
+
+    this.bucketHead.fill(-1);
+    for (let i = safeCount - 1; i >= 0; i--) {
+      const c = colorIndices[i] & 0xff;
+      this.bucketNext[i] = this.bucketHead[c];
+      this.bucketHead[c] = i;
+    }
+
+    const ctx = this.ctx;
+    const maxPalette = palette.length;
+    for (let c = 0; c < 256; c++) {
+      let idx = this.bucketHead[c];
+      if (idx === -1 || c >= maxPalette) continue;
+
+      let pathStarted = false;
+      while (idx !== -1) {
+        const base = idx * 4;
+        const w = rects[base + 2];
+        const h = rects[base + 3];
+        if (w > 0 && h > 0) {
+          if (!pathStarted) {
+            ctx.fillStyle = palette[c];
+            ctx.beginPath();
+            pathStarted = true;
+          }
+          ctx.rect(rects[base], rects[base + 1], w, h);
+        }
+        idx = this.bucketNext[idx];
+      }
+      if (pathStarted) {
+        ctx.fill();
+      }
+    }
   }
 
   drawPolyLine(points: number[], color: string, lineWidth: number = 1.5): void {

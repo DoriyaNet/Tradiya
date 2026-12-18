@@ -1,7 +1,9 @@
 import {
   DARK_THEME,
+  DEFAULT_ORDERFLOW_OVERLAY,
   getThemeTokens,
   intervalToSeconds,
+  mapIntervalToHeatmapInterval,
   resolveFontStack,
   type AlertRule,
   type Bar,
@@ -20,8 +22,17 @@ import {
   type IndicatorConfig,
   type Interval,
   type LineDashStyle,
+  type LiquidationEvent,
+  type LiquidationHeatmapColumn,
+  type LiquidationHeatmapMatrix,
+  type LiquidationMapSnapshot,
   type Locale,
   type MagnetMode,
+  type OrderbookDepthSnapshot,
+  type OrderbookHeatmapColumn,
+  type OrderbookHeatmapMatrix,
+  type OrderflowHoverInfo,
+  type OrderflowOverlaySettings,
   type PaneRectInfo,
   type PaperOrder,
   type PaperPosition,
@@ -66,6 +77,11 @@ import {
   TradingOverlay,
   type TradingOverlayVisibility,
 } from '../overlays/TradingOverlay';
+import { OrderbookHeatmapOverlay } from '../overlays/OrderbookHeatmapOverlay';
+import { LiquidationHeatmapOverlay } from '../overlays/LiquidationHeatmapOverlay';
+import { LiquidationProfileOverlay } from '../overlays/LiquidationProfileOverlay';
+import { OrderbookWallsOverlay } from '../overlays/OrderbookWallsOverlay';
+import { LiquidationEventsOverlay } from '../overlays/LiquidationEventsOverlay';
 import {
   InteractionController,
   type ContextMenuPayload,
@@ -74,6 +90,13 @@ import {
 import { InvalidationScheduler, type InvalidationLevel } from './InvalidationScheduler';
 import { Pane } from './Pane';
 
+export interface ViewportBounds {
+  from: number;
+  to: number;
+  priceMin: number;
+  priceMax: number;
+}
+
 export interface CrosshairMoveEvent {
   time: number | null;
   price: number | null;
@@ -81,6 +104,7 @@ export interface CrosshairMoveEvent {
   bar: Bar | null;
   paneId: string | null;
   indicatorValues: ReturnType<IndicatorEngine['getValuesAt']>;
+  orderflowHover?: OrderflowHoverInfo | null;
 }
 
 export interface DrawingScreenBounds {
@@ -122,6 +146,7 @@ export interface ChartEngineCallbacks {
   onRenderMetrics?: (metrics: RenderMetrics) => void;
   onScrollStateChange?: (awayFromRealtime: boolean) => void;
   onZoomBoxModeChange?: (active: boolean) => void;
+  onViewportBoundsChange?: (bounds: ViewportBounds) => void;
 }
 
 export interface ChartEngineOptions extends ChartEngineCallbacks {
@@ -152,6 +177,12 @@ export class ChartEngine implements InteractionHost {
   readonly drawingManager = new DrawingManager();
   readonly indicatorEngine = new IndicatorEngine();
   readonly tradingOverlay = new TradingOverlay();
+
+  private readonly orderbookHeatmapOverlay = new OrderbookHeatmapOverlay();
+  private readonly liquidationHeatmapOverlay = new LiquidationHeatmapOverlay();
+  private readonly liquidationProfileOverlay = new LiquidationProfileOverlay();
+  private readonly orderbookWallsOverlay = new OrderbookWallsOverlay();
+  private readonly liquidationEventsOverlay = new LiquidationEventsOverlay();
 
   private readonly gridRenderer = new GridRenderer();
   private readonly seriesRenderer = new SeriesRenderer();
@@ -247,6 +278,17 @@ export class ChartEngine implements InteractionHost {
   private orders: PaperOrder[] = [];
   private alerts: AlertRule[] = [];
 
+  private orderflowSettings: OrderflowOverlaySettings = {
+    ...DEFAULT_ORDERFLOW_OVERLAY,
+    exchanges: [],
+  };
+  private orderbookHeatmap: OrderbookHeatmapMatrix | null = null;
+  private liquidationHeatmap: LiquidationHeatmapMatrix | null = null;
+  private liquidationMap: LiquidationMapSnapshot | null = null;
+  private orderbookDepth: OrderbookDepthSnapshot | null = null;
+  private liquidationEvents: LiquidationEvent[] = [];
+  private lastViewportBounds: ViewportBounds | null = null;
+
   private activeTool: DrawingType | null = null;
   private magnetMode: MagnetMode = 'off';
   private draftDrawing: DrawingObject | null = null;
@@ -311,6 +353,7 @@ export class ChartEngine implements InteractionHost {
       onRenderMetrics: options.onRenderMetrics,
       onScrollStateChange: options.onScrollStateChange,
       onZoomBoxModeChange: options.onZoomBoxModeChange,
+      onViewportBoundsChange: options.onViewportBoundsChange,
     };
 
     // Build DOM skeleton
@@ -1007,6 +1050,228 @@ export class ChartEngine implements InteractionHost {
     this.requestRender('full');
   }
 
+  setOrderflowOverlaySettings(settings: OrderflowOverlaySettings): void {
+    if (this.destroyed) return;
+    this.orderflowSettings = {
+      ...settings,
+      exchanges: settings.exchanges.slice(),
+    };
+    this.requestRender('full');
+  }
+
+  setOrderbookHeatmap(matrix: OrderbookHeatmapMatrix | null): void {
+    if (this.destroyed) return;
+    this.orderbookHeatmap = matrix;
+    this.requestRender('full');
+  }
+
+  appendOrderbookHeatmapColumn(
+    col: OrderbookHeatmapColumn,
+    meta?: { priceMin: number; priceStep: number; binCount?: number },
+  ): void {
+    if (this.destroyed) return;
+    const stats = ChartEngine.inspectColumnStats(col.bids, col.asks);
+    if (!this.orderbookHeatmap) {
+      const priceMin = meta?.priceMin ?? 0;
+      const priceStep = meta?.priceStep && meta.priceStep > 0 ? meta.priceStep : 1;
+      const binCount = meta?.binCount ?? Math.max(1, stats.maxBin + 1);
+      this.orderbookHeatmap = {
+        symbol: this.symbolInfo.symbol,
+        marketType: this.orderflowSettings.marketType,
+        exchanges: this.orderflowSettings.exchanges.slice(),
+        interval: mapIntervalToHeatmapInterval(this.interval),
+        from: col.time,
+        to: col.time,
+        priceMin,
+        priceMax: priceMin + binCount * priceStep,
+        priceStep,
+        binCount,
+        p95Usd: Math.max(1, stats.maxUsd * 0.85),
+        maxUsd: Math.max(1, stats.maxUsd),
+        columns: [col],
+      };
+    } else {
+      this.upsertMatrixColumn(this.orderbookHeatmap, col, stats, meta);
+    }
+    this.requestRender('full');
+  }
+
+  setLiquidationHeatmap(matrix: LiquidationHeatmapMatrix | null): void {
+    if (this.destroyed) return;
+    this.liquidationHeatmap = matrix;
+    this.requestRender('full');
+  }
+
+  appendLiquidationHeatmapColumn(
+    col: LiquidationHeatmapColumn,
+    meta?: { priceMin: number; priceStep: number; binCount?: number },
+  ): void {
+    if (this.destroyed) return;
+    const stats = ChartEngine.inspectColumnStats(col.longCells, col.shortCells);
+    if (!this.liquidationHeatmap) {
+      const priceMin = meta?.priceMin ?? 0;
+      const priceStep = meta?.priceStep && meta.priceStep > 0 ? meta.priceStep : 1;
+      const binCount = meta?.binCount ?? Math.max(1, stats.maxBin + 1);
+      this.liquidationHeatmap = {
+        symbol: this.symbolInfo.symbol,
+        window: this.orderflowSettings.liquidationWindow,
+        exchanges: this.orderflowSettings.exchanges.slice(),
+        interval: mapIntervalToHeatmapInterval(this.interval),
+        from: col.time,
+        to: col.time,
+        priceMin,
+        priceMax: priceMin + binCount * priceStep,
+        priceStep,
+        binCount,
+        p95Usd: Math.max(1, stats.maxUsd * 0.85),
+        maxUsd: Math.max(1, stats.maxUsd),
+        columns: [col],
+      };
+    } else {
+      this.upsertMatrixColumn(this.liquidationHeatmap, col, stats, meta);
+    }
+    this.requestRender('full');
+  }
+
+  setLiquidationMap(snapshot: LiquidationMapSnapshot | null): void {
+    if (this.destroyed) return;
+    this.liquidationMap = snapshot;
+    this.requestRender('full');
+  }
+
+  setOrderbookDepth(snapshot: OrderbookDepthSnapshot | null): void {
+    if (this.destroyed) return;
+    this.orderbookDepth = snapshot;
+    this.requestRender('full');
+  }
+
+  setLiquidationEvents(events: LiquidationEvent[]): void {
+    if (this.destroyed) return;
+    this.liquidationEvents = events.slice();
+    this.requestRender('full');
+  }
+
+  appendLiquidationEvent(event: LiquidationEvent): void {
+    if (this.destroyed) return;
+    const idx = this.liquidationEvents.findIndex((e) => e.id === event.id);
+    if (idx >= 0) {
+      this.liquidationEvents[idx] = event;
+    } else {
+      this.liquidationEvents.push(event);
+      if (this.liquidationEvents.length > 2000) {
+        this.liquidationEvents.shift();
+      }
+    }
+    this.requestRender('full');
+  }
+
+  clearOrderflowData(): void {
+    if (this.destroyed) return;
+    this.orderbookHeatmap = null;
+    this.liquidationHeatmap = null;
+    this.liquidationMap = null;
+    this.orderbookDepth = null;
+    this.liquidationEvents = [];
+    this.requestRender('full');
+  }
+
+  getViewportBounds(): ViewportBounds | null {
+    if (this.destroyed || this.panes.length === 0 || this.store.length === 0) return null;
+    const main = this.getMainPane();
+    if (main.plotWidth <= 0 || main.height <= 0) return null;
+
+    const logical = this.timeScale.getVisibleLogicalRange(main.plotWidth);
+    const fromTime = this.timeScale.indexToTime(logical.from, this.store, this.interval);
+    const toTime = this.timeScale.indexToTime(logical.to, this.store, this.interval);
+    if (fromTime === null || toTime === null) return null;
+
+    const priceMin = Math.min(main.priceScale.minPrice, main.priceScale.maxPrice);
+    const priceMax = Math.max(main.priceScale.minPrice, main.priceScale.maxPrice);
+    return {
+      from: Math.min(fromTime, toTime),
+      to: Math.max(fromTime, toTime),
+      priceMin,
+      priceMax,
+    };
+  }
+
+  private static inspectColumnStats(
+    a: readonly [number, number][],
+    b: readonly [number, number][],
+  ): { maxBin: number; maxUsd: number } {
+    let maxBin = 0;
+    let maxUsd = 0;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i][0] > maxBin) maxBin = a[i][0];
+      if (a[i][1] > maxUsd) maxUsd = a[i][1];
+    }
+    for (let i = 0; i < b.length; i++) {
+      if (b[i][0] > maxBin) maxBin = b[i][0];
+      if (b[i][1] > maxUsd) maxUsd = b[i][1];
+    }
+    return { maxBin, maxUsd };
+  }
+
+  private upsertMatrixColumn<TCol extends { time: number }>(
+    matrix: {
+      from: number;
+      to: number;
+      priceMin: number;
+      priceMax: number;
+      priceStep: number;
+      binCount: number;
+      p95Usd: number;
+      maxUsd: number;
+      columns: TCol[];
+    },
+    col: TCol,
+    stats: { maxBin: number; maxUsd: number },
+    meta?: { priceMin: number; priceStep: number; binCount?: number },
+  ): void {
+    if (meta) {
+      matrix.priceMin = meta.priceMin;
+      if (meta.priceStep > 0) matrix.priceStep = meta.priceStep;
+      if (meta.binCount !== undefined) {
+        matrix.binCount = meta.binCount;
+      } else if (stats.maxBin + 1 > matrix.binCount) {
+        matrix.binCount = stats.maxBin + 1;
+      }
+      matrix.priceMax = matrix.priceMin + matrix.binCount * matrix.priceStep;
+    } else if (stats.maxBin + 1 > matrix.binCount) {
+      matrix.binCount = stats.maxBin + 1;
+      matrix.priceMax = matrix.priceMin + matrix.binCount * matrix.priceStep;
+    }
+
+    const cols = matrix.columns;
+    if (cols.length === 0 || col.time > cols[cols.length - 1].time) {
+      cols.push(col);
+      if (cols.length > 1500) {
+        cols.shift();
+      }
+    } else if (col.time === cols[cols.length - 1].time) {
+      cols[cols.length - 1] = col;
+    } else {
+      let idx = cols.length - 1;
+      while (idx >= 0 && cols[idx].time > col.time) {
+        idx--;
+      }
+      if (idx >= 0 && cols[idx].time === col.time) {
+        cols[idx] = col;
+      } else {
+        cols.splice(idx + 1, 0, col);
+      }
+    }
+
+    matrix.from = cols[0].time;
+    matrix.to = cols[cols.length - 1].time;
+    if (stats.maxUsd > matrix.maxUsd) {
+      matrix.maxUsd = stats.maxUsd;
+    }
+    if (matrix.p95Usd <= 0 && stats.maxUsd > 0) {
+      matrix.p95Usd = stats.maxUsd * 0.85;
+    }
+  }
+
   /**
    * Synchronizes crosshair from an external chart without re-emitting onCrosshairMove.
    */
@@ -1285,6 +1550,33 @@ export class ChartEngine implements InteractionHost {
 
     this.requestRender('light');
 
+    let orderflowHover: OrderflowHoverInfo | null = null;
+    if (pane.isMain && this.crosshairTime !== null && this.crosshairPrice !== null) {
+      const obInfo =
+        this.orderflowSettings.showOrderbookHeatmap && this.orderbookHeatmap
+          ? this.orderbookHeatmapOverlay.lookupAt(
+              this.crosshairTime,
+              this.crosshairPrice,
+              this.orderbookHeatmap,
+            )
+          : null;
+      const liqInfo =
+        this.orderflowSettings.showLiquidationHeatmap && this.liquidationHeatmap
+          ? this.liquidationHeatmapOverlay.lookupAt(
+              this.crosshairTime,
+              this.crosshairPrice,
+              this.liquidationHeatmap,
+            )
+          : null;
+      if (obInfo || liqInfo) {
+        orderflowHover = {
+          ...obInfo,
+          ...liqInfo,
+          priceBin: obInfo?.priceBin ?? liqInfo?.priceBin,
+        };
+      }
+    }
+
     this.callbacks.onCrosshairMove?.({
       time: this.crosshairTime,
       price: this.crosshairPrice,
@@ -1292,6 +1584,7 @@ export class ChartEngine implements InteractionHost {
       bar: clampedIdx !== null ? this.store.getBar(clampedIdx) : null,
       paneId,
       indicatorValues: clampedIdx !== null ? this.indicatorEngine.getValuesAt(clampedIdx) : [],
+      orderflowHover,
     });
   }
 
@@ -1309,6 +1602,7 @@ export class ChartEngine implements InteractionHost {
       bar: null,
       paneId: null,
       indicatorValues: [],
+      orderflowHover: null,
     });
   }
 
@@ -1348,6 +1642,7 @@ export class ChartEngine implements InteractionHost {
     const range = this.getVisibleLogicalRange();
     this.callbacks.onVisibleRangeChange?.(range);
     this.emitScrollStateIfChanged();
+    this.emitViewportBoundsIfChanged();
 
     if (this.store.length > 0 && range.from < 20) {
       const earliest = this.store.times[0];
@@ -1364,6 +1659,26 @@ export class ChartEngine implements InteractionHost {
       this.lastAwayFromRealtime = away;
       this.callbacks.onScrollStateChange?.(away);
     }
+  }
+
+  private emitViewportBoundsIfChanged(): void {
+    const bounds = this.getViewportBounds();
+    if (!bounds) return;
+    const prev = this.lastViewportBounds;
+    if (prev) {
+      const timeEps = 0.5;
+      const priceEps = Math.max(1e-9, (bounds.priceMax - bounds.priceMin) * 1e-5);
+      if (
+        Math.abs(bounds.from - prev.from) <= timeEps &&
+        Math.abs(bounds.to - prev.to) <= timeEps &&
+        Math.abs(bounds.priceMin - prev.priceMin) <= priceEps &&
+        Math.abs(bounds.priceMax - prev.priceMax) <= priceEps
+      ) {
+        return;
+      }
+    }
+    this.lastViewportBounds = { ...bounds };
+    this.callbacks.onViewportBoundsChange?.(bounds);
   }
 
   notifyDrawingsChange(): void {
@@ -1905,6 +2220,7 @@ export class ChartEngine implements InteractionHost {
         visibleBars,
       });
       this.emitSelectedDrawingBoundsIfChanged();
+      this.emitViewportBoundsIfChanged();
     }
   }
 
@@ -1990,6 +2306,29 @@ export class ChartEngine implements InteractionHost {
       }
 
       if (pane.isMain) {
+        if (this.orderflowSettings.showOrderbookHeatmap && this.orderbookHeatmap) {
+          this.orderbookHeatmapOverlay.render(
+            pane.mainBackend,
+            this.orderbookHeatmap,
+            this.store,
+            this.timeScale,
+            priceScale,
+            this.interval,
+            this.orderflowSettings,
+          );
+        }
+        if (this.orderflowSettings.showLiquidationHeatmap && this.liquidationHeatmap) {
+          this.liquidationHeatmapOverlay.render(
+            pane.mainBackend,
+            this.liquidationHeatmap,
+            this.store,
+            this.timeScale,
+            priceScale,
+            this.interval,
+            this.orderflowSettings,
+          );
+        }
+
         this.seriesRenderer.render(
           pane.mainBackend,
           this.store,
@@ -2010,6 +2349,42 @@ export class ChartEngine implements InteractionHost {
       );
 
       if (pane.isMain) {
+        if (this.orderflowSettings.showLiquidationMap && this.liquidationMap) {
+          this.liquidationProfileOverlay.render(
+            pane.mainBackend,
+            priceScale,
+            this.theme,
+            this.liquidationMap,
+            this.monoFontFamily,
+          );
+        }
+        if (this.orderflowSettings.showOrderbookWalls && this.orderbookDepth) {
+          this.orderbookWallsOverlay.render(
+            pane.mainBackend,
+            priceScale,
+            this.theme,
+            this.orderbookDepth,
+            this.orderflowSettings.minUsdThreshold,
+            this.monoFontFamily,
+          );
+        }
+        if (
+          this.orderflowSettings.showLiquidationEvents &&
+          this.liquidationEvents.length > 0
+        ) {
+          this.liquidationEventsOverlay.render(
+            pane.mainBackend,
+            this.store,
+            this.timeScale,
+            priceScale,
+            this.interval,
+            this.theme,
+            this.liquidationEvents,
+            this.orderflowSettings.minUsdThreshold,
+            this.monoFontFamily,
+          );
+        }
+
         this.tradingOverlay.render(
           pane.mainBackend,
           priceScale,

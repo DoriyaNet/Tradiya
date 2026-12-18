@@ -1,3 +1,8 @@
+import type {
+  OrderflowConnectionConfig,
+  OrderflowOverlaySettings,
+} from './orderflow.js';
+
 export interface Bar {
   /** UTC epoch seconds */
   time: number;
@@ -730,6 +735,7 @@ export interface ChartPaneWorkspaceState {
   chartStyle: ChartStyle;
   priceScaleMode: PriceScaleMode;
   indicators: IndicatorConfig[];
+  orderflowOverlay?: OrderflowOverlaySettings;
 }
 
 export interface WatchlistFolder {
@@ -752,5 +758,6 @@ export interface WorkspaceSnapshot {
   drawingsBySymbol: Record<string, DrawingObject[]>;
   appearance?: ChartAppearanceSettings;
   favoriteTools?: DrawingType[];
+  orderflowConnection?: OrderflowConnectionConfig;
   savedAt: number;
 }

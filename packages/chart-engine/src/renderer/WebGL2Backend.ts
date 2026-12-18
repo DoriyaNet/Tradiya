@@ -27,6 +27,33 @@ void main() {
 }
 `;
 
+const INSTANCED_RECT_VS_SOURCE = `#version 300 es
+in vec2 a_unitPos;
+in vec4 a_rect;
+in float a_colorIdx;
+uniform vec2 u_resolution;
+uniform float u_globalAlpha;
+uniform vec4 u_palette[256];
+out vec4 v_color;
+void main() {
+  vec2 pos = a_rect.xy + a_unitPos * a_rect.zw;
+  vec2 clip = (pos / u_resolution) * 2.0 - 1.0;
+  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+  int idx = clamp(int(a_colorIdx + 0.5), 0, 255);
+  vec4 c = u_palette[idx];
+  v_color = vec4(c.rgb, c.a * u_globalAlpha);
+}
+`;
+
+const INSTANCED_RECT_FS_SOURCE = `#version 300 es
+precision mediump float;
+in vec4 v_color;
+out vec4 outColor;
+void main() {
+  outColor = v_color;
+}
+`;
+
 const FLOATS_PER_VERTEX = 6; // x, y, r, g, b, a
 const INITIAL_VERTEX_CAPACITY = 4096;
 const CIRCLE_SEGMENTS = 16;
@@ -147,6 +174,16 @@ export class WebGL2Backend implements IRendererBackend {
   private vao: WebGLVertexArrayObject | null = null;
   private vbo: WebGLBuffer | null = null;
   private resolutionLoc: WebGLUniformLocation | null = null;
+
+  private instancedProgram: WebGLProgram | null = null;
+  private instancedVao: WebGLVertexArrayObject | null = null;
+  private instancedUnitVbo: WebGLBuffer | null = null;
+  private instancedRectVbo: WebGLBuffer | null = null;
+  private instancedColorVbo: WebGLBuffer | null = null;
+  private instancedResolutionLoc: WebGLUniformLocation | null = null;
+  private instancedGlobalAlphaLoc: WebGLUniformLocation | null = null;
+  private instancedPaletteLoc: WebGLUniformLocation | null = null;
+  private readonly paletteCache = new WeakMap<readonly string[], Float32Array>();
 
   private fallback: IRendererBackend | null = null;
   private textBackend: IRendererBackend;
@@ -269,7 +306,126 @@ export class WebGL2Backend implements IRendererBackend {
     this.vao = vao;
     this.vbo = vbo;
     this.resolutionLoc = resLoc;
+
+    this.initInstancedGL(gl);
     return true;
+  }
+
+  private initInstancedGL(gl: WebGL2RenderingContext): void {
+    if (
+      typeof gl.drawArraysInstanced !== 'function' ||
+      typeof gl.vertexAttribDivisor !== 'function'
+    ) {
+      return;
+    }
+
+    const vs = compileShader(gl, gl.VERTEX_SHADER, INSTANCED_RECT_VS_SOURCE);
+    const fs = compileShader(gl, gl.FRAGMENT_SHADER, INSTANCED_RECT_FS_SOURCE);
+    if (!vs || !fs) {
+      if (vs) gl.deleteShader(vs);
+      if (fs) gl.deleteShader(fs);
+      return;
+    }
+
+    const program = gl.createProgram();
+    if (!program) {
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      return;
+    }
+
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.linkProgram(program);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      gl.deleteProgram(program);
+      return;
+    }
+
+    const unitLoc = gl.getAttribLocation(program, 'a_unitPos');
+    const rectLoc = gl.getAttribLocation(program, 'a_rect');
+    const colorIdxLoc = gl.getAttribLocation(program, 'a_colorIdx');
+    const resLoc = gl.getUniformLocation(program, 'u_resolution');
+    const alphaLoc = gl.getUniformLocation(program, 'u_globalAlpha');
+    const paletteLoc =
+      gl.getUniformLocation(program, 'u_palette') ??
+      gl.getUniformLocation(program, 'u_palette[0]');
+
+    const vao = gl.createVertexArray();
+    const unitVbo = gl.createBuffer();
+    const rectVbo = gl.createBuffer();
+    const colorVbo = gl.createBuffer();
+
+    if (
+      unitLoc < 0 ||
+      rectLoc < 0 ||
+      colorIdxLoc < 0 ||
+      !vao ||
+      !unitVbo ||
+      !rectVbo ||
+      !colorVbo
+    ) {
+      if (unitVbo) gl.deleteBuffer(unitVbo);
+      if (rectVbo) gl.deleteBuffer(rectVbo);
+      if (colorVbo) gl.deleteBuffer(colorVbo);
+      if (vao) gl.deleteVertexArray(vao);
+      gl.deleteProgram(program);
+      return;
+    }
+
+    gl.bindVertexArray(vao);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, unitVbo);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]),
+      gl.STATIC_DRAW ?? 0x88e4,
+    );
+    gl.enableVertexAttribArray(unitLoc);
+    gl.vertexAttribPointer(unitLoc, 2, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(unitLoc, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, rectVbo);
+    gl.enableVertexAttribArray(rectLoc);
+    gl.vertexAttribPointer(rectLoc, 4, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribDivisor(rectLoc, 1);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, colorVbo);
+    gl.enableVertexAttribArray(colorIdxLoc);
+    gl.vertexAttribPointer(colorIdxLoc, 1, gl.UNSIGNED_BYTE ?? 0x1401, false, 0, 0);
+    gl.vertexAttribDivisor(colorIdxLoc, 1);
+
+    gl.bindVertexArray(null);
+
+    this.instancedProgram = program;
+    this.instancedVao = vao;
+    this.instancedUnitVbo = unitVbo;
+    this.instancedRectVbo = rectVbo;
+    this.instancedColorVbo = colorVbo;
+    this.instancedResolutionLoc = resLoc;
+    this.instancedGlobalAlphaLoc = alphaLoc;
+    this.instancedPaletteLoc = paletteLoc;
+  }
+
+  private getParsedPalette(palette: readonly string[]): Float32Array {
+    const cached = this.paletteCache.get(palette);
+    if (cached) return cached;
+
+    const parsed = new Float32Array(256 * 4);
+    const limit = Math.min(256, palette.length);
+    for (let i = 0; i < limit; i++) {
+      const [r, g, b, a] = parseCssColor(palette[i]);
+      const base = i * 4;
+      parsed[base] = r;
+      parsed[base + 1] = g;
+      parsed[base + 2] = b;
+      parsed[base + 3] = a;
+    }
+    this.paletteCache.set(palette, parsed);
+    return parsed;
   }
 
   get width(): number {
@@ -524,6 +680,119 @@ export class WebGL2Backend implements IRendererBackend {
     this.scheduleFlush();
   }
 
+  /**
+   * Hardware-instanced batch rect draw. Flushes queued triangle geometry first to preserve
+   * exact z-order, falling back to triangle emission when instanced WebGL2 APIs are absent.
+   */
+  fillColoredRectsBatch(
+    rects: Float32Array,
+    colorIndices: Uint8Array,
+    palette: readonly string[],
+    count: number,
+  ): void {
+    const safeCount = Math.min(
+      count,
+      Math.floor(rects.length / 4),
+      colorIndices.length,
+    );
+    if (safeCount <= 0 || palette.length === 0) return;
+
+    if (!this.isWebGL2Active && this.fallback) {
+      if (this.fallback.fillColoredRectsBatch) {
+        this.fallback.fillColoredRectsBatch(rects, colorIndices, palette, safeCount);
+      } else {
+        for (let i = 0; i < safeCount; i++) {
+          const base = i * 4;
+          const c = palette[colorIndices[i]] ?? palette[0];
+          this.fallback.fillRect(
+            rects[base],
+            rects[base + 1],
+            rects[base + 2],
+            rects[base + 3],
+            c,
+          );
+        }
+      }
+      return;
+    }
+
+    const gl = this.gl;
+    if (!gl) return;
+
+    const parsedPalette = this.getParsedPalette(palette);
+
+    if (
+      typeof gl.drawArraysInstanced !== 'function' ||
+      typeof gl.vertexAttribDivisor !== 'function' ||
+      !this.instancedProgram ||
+      !this.instancedVao ||
+      !this.instancedRectVbo ||
+      !this.instancedColorVbo
+    ) {
+      const ga = this.globalAlpha;
+      this.ensureCapacity(safeCount * 6);
+      for (let i = 0; i < safeCount; i++) {
+        const base = i * 4;
+        const x = rects[base];
+        const y = rects[base + 1];
+        const w = rects[base + 2];
+        const h = rects[base + 3];
+        if (w <= 0 || h <= 0) continue;
+
+        const cBase = (colorIndices[i] & 0xff) * 4;
+        const r = parsedPalette[cBase];
+        const g = parsedPalette[cBase + 1];
+        const b = parsedPalette[cBase + 2];
+        const a = parsedPalette[cBase + 3] * ga;
+        if (a <= 0) continue;
+
+        const x2 = x + w;
+        const y2 = y + h;
+        this.pushVertex(x, y, r, g, b, a);
+        this.pushVertex(x2, y, r, g, b, a);
+        this.pushVertex(x2, y2, r, g, b, a);
+        this.pushVertex(x, y, r, g, b, a);
+        this.pushVertex(x2, y2, r, g, b, a);
+        this.pushVertex(x, y2, r, g, b, a);
+      }
+      this.scheduleFlush();
+      return;
+    }
+
+    // Flush queued triangle geometry first so prior draws stay behind the instanced batch.
+    this.flush();
+
+    gl.useProgram(this.instancedProgram);
+    gl.bindVertexArray(this.instancedVao);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instancedRectVbo);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      rects.subarray(0, safeCount * 4),
+      gl.DYNAMIC_DRAW,
+    );
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instancedColorVbo);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      colorIndices.subarray(0, safeCount),
+      gl.DYNAMIC_DRAW,
+    );
+
+    gl.uniform2f(
+      this.instancedResolutionLoc,
+      Math.max(1, this._width),
+      Math.max(1, this._height),
+    );
+    gl.uniform1f(this.instancedGlobalAlphaLoc, this.globalAlpha);
+    gl.uniform4fv(this.instancedPaletteLoc, parsedPalette);
+
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP ?? 0x0005, 0, 4, safeCount);
+
+    gl.bindVertexArray(this.vao);
+    gl.useProgram(this.program);
+  }
+
   drawPolyLine(points: number[], color: string, lineWidth: number = 1.5): void {
     if (this.fallback) {
       this.fallback.drawPolyLine(points, color, lineWidth);
@@ -770,10 +1039,23 @@ export class WebGL2Backend implements IRendererBackend {
       if (this.vbo) gl.deleteBuffer(this.vbo);
       if (this.vao) gl.deleteVertexArray(this.vao);
       if (this.program) gl.deleteProgram(this.program);
+      if (this.instancedUnitVbo) gl.deleteBuffer(this.instancedUnitVbo);
+      if (this.instancedRectVbo) gl.deleteBuffer(this.instancedRectVbo);
+      if (this.instancedColorVbo) gl.deleteBuffer(this.instancedColorVbo);
+      if (this.instancedVao) gl.deleteVertexArray(this.instancedVao);
+      if (this.instancedProgram) gl.deleteProgram(this.instancedProgram);
     }
     this.vbo = null;
     this.vao = null;
     this.program = null;
+    this.instancedUnitVbo = null;
+    this.instancedRectVbo = null;
+    this.instancedColorVbo = null;
+    this.instancedVao = null;
+    this.instancedProgram = null;
+    this.instancedResolutionLoc = null;
+    this.instancedGlobalAlphaLoc = null;
+    this.instancedPaletteLoc = null;
     this.gl = null;
   }
 

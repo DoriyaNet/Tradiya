@@ -77,6 +77,18 @@ export { DrawingRenderer, type DrawingFontOptions } from './drawings/DrawingRend
 
 export { TradingOverlay, type TradingHitRegion } from './overlays/TradingOverlay';
 export {
+  ORDERBOOK_BID_PALETTE,
+  ORDERBOOK_ASK_PALETTE,
+  LIQUIDATION_HEATMAP_PALETTE,
+  timeToPlotX,
+  formatCompactUsd,
+} from './overlays/orderflowPalettes';
+export { OrderbookHeatmapOverlay } from './overlays/OrderbookHeatmapOverlay';
+export { LiquidationHeatmapOverlay } from './overlays/LiquidationHeatmapOverlay';
+export { LiquidationProfileOverlay } from './overlays/LiquidationProfileOverlay';
+export { OrderbookWallsOverlay } from './overlays/OrderbookWallsOverlay';
+export { LiquidationEventsOverlay } from './overlays/LiquidationEventsOverlay';
+export {
   InteractionController,
   type ContextMenuPayload,
   type InteractionHost,
@@ -90,4 +102,5 @@ export {
   type ChartEngineCallbacks,
   type CrosshairMoveEvent,
   type DrawingScreenBounds,
+  type ViewportBounds,
 } from './core/ChartEngine';

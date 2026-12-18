@@ -75,6 +75,27 @@ export async function sendDesktopOrWebNotification(title: string, body: string):
   }
 }
 
+function extractRequestHeaders(headersInit?: HeadersInit): Record<string, string> | null {
+  if (!headersInit) return null;
+  const out: Record<string, string> = {};
+  if (typeof Headers !== 'undefined' && headersInit instanceof Headers) {
+    headersInit.forEach((value, key) => {
+      out[key] = value;
+    });
+  } else if (Array.isArray(headersInit)) {
+    for (const entry of headersInit) {
+      if (Array.isArray(entry) && entry.length >= 2) {
+        out[String(entry[0])] = String(entry[1]);
+      }
+    }
+  } else {
+    for (const [k, v] of Object.entries(headersInit)) {
+      if (v !== undefined) out[k] = String(v);
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 export function createTauriProxyFetch(proxyUrl?: string): typeof fetch {
   if (!isTauriEnvironment()) {
     return globalThis.fetch.bind(globalThis);
@@ -83,9 +104,11 @@ export function createTauriProxyFetch(proxyUrl?: string): typeof fetch {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     if (!init?.method || init.method.toUpperCase() === 'GET') {
       try {
+        const headers = extractRequestHeaders(init?.headers);
         const text = await invokeTauri<string>('proxy_http_get', {
           url,
           proxyUrl: proxyUrl || null,
+          headers,
         });
         if (typeof text === 'string') {
           return new Response(text, {

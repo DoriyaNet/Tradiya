@@ -3,18 +3,31 @@ import {
   ChartEngine,
   type CrosshairMoveEvent,
   type DrawingScreenBounds,
+  type ViewportBounds,
 } from '@tradiya/chart-engine';
+import {
+  MockOrderflowProvider,
+  TradiyaCloudOrderflowProvider,
+  type IOrderflowProvider,
+} from '@tradiya/datafeed';
 import { runScriptInWorker } from '@tradiya/script-engine';
-import type {
-  Bar,
-  ChartPaneWorkspaceState,
-  DrawingObject,
-  IndicatorConfig,
-  PaneRectInfo,
+import {
+  DEFAULT_ORDERFLOW_OVERLAY,
+  hasAnyOrderflowOverlayEnabled,
+  heatmapIntervalToSeconds,
+  mapIntervalToHeatmapInterval,
+  type Bar,
+  type ChartPaneWorkspaceState,
+  type DrawingObject,
+  type IndicatorConfig,
+  type OrderflowOverlaySettings,
+  type OrderflowStreamSub,
+  type PaneRectInfo,
 } from '@tradiya/shared';
 import {
   alertEngine,
   chartInstanceRegistry,
+  getActiveProxyFetch,
   hybridDatafeed,
   paperEngine,
   replayProxy,
@@ -72,6 +85,16 @@ function formatCompactVol(v: number): string {
   return v.toFixed(2);
 }
 
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (typeof err === 'object' &&
+      err !== null &&
+      'name' in err &&
+      (err as { name?: unknown }).name === 'AbortError')
+  );
+}
+
 function getIndicatorPaneId(ind: IndicatorConfig): string {
   if (ind.type === 'PINE_SCRIPT' && ind.scriptResult) {
     return ind.scriptResult.overlay ? 'main' : ind.paneId ?? `sub_${ind.id}`;
@@ -87,6 +110,8 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   const prevBarRef = useRef<Bar | null>(null);
   const syncingRangeRef = useRef(false);
   const lastBenchmarkHandledRef = useRef(0);
+  const orderflowProviderRef = useRef<IOrderflowProvider | null>(null);
+  const viewportBoundsRef = useRef<ViewportBounds | null>(null);
 
   const theme = useWorkspaceStore((s) => s.theme);
   const dataSource = useWorkspaceStore((s) => s.dataSource);
@@ -103,6 +128,8 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   const replayState = useWorkspaceStore((s) => s.replayState);
   const benchmarkNonce = useWorkspaceStore((s) => s.benchmarkNonce);
   const fullscreenChartId = useWorkspaceStore((s) => s.fullscreenChartId);
+  const orderflowConnection = useWorkspaceStore((s) => s.orderflowConnection);
+  const rightTab = useWorkspaceStore((s) => s.rightTab);
 
   const locale = appearance.locale;
 
@@ -129,6 +156,12 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   const syncPaperAccount = useWorkspaceStore((s) => s.syncPaperAccount);
   const updateLastPrice = useWorkspaceStore((s) => s.updateLastPrice);
   const pushToast = useWorkspaceStore((s) => s.pushToast);
+  const setActiveOrderbookDepth = useWorkspaceStore((s) => s.setActiveOrderbookDepth);
+  const setActiveLiquidationEvents = useWorkspaceStore((s) => s.setActiveLiquidationEvents);
+  const appendActiveLiquidationEvent = useWorkspaceStore(
+    (s) => s.appendActiveLiquidationEvent,
+  );
+  const setOrderflowStatus = useWorkspaceStore((s) => s.setOrderflowStatus);
 
   const [legendBar, setLegendBar] = useState<Bar | null>(null);
   const [legendInds, setLegendInds] = useState<
@@ -141,6 +174,8 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   const [paneRects, setPaneRects] = useState<PaneRectInfo[]>([]);
   const [awayFromRealtime, setAwayFromRealtime] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [viewportNonce, setViewportNonce] = useState(0);
+  const [barsReadyNonce, setBarsReadyNonce] = useState(0);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -216,6 +251,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
             time: ev.time ?? displayBar?.time ?? null,
             bar: displayBar,
             indicatorValues: mappedVals,
+            orderflowHover: ev.orderflowHover ?? null,
           });
         }
 
@@ -239,6 +275,10 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           }
           syncingRangeRef.current = false;
         }
+      },
+      onViewportBoundsChange: (bounds) => {
+        viewportBoundsRef.current = bounds;
+        setViewportNonce((n) => n + 1);
       },
       onScrollStateChange: (away) => {
         setAwayFromRealtime(away);
@@ -265,6 +305,11 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           if (engineRef.current !== engine) return;
           if (res.bars.length > 0) {
             engine.prependBars(res.bars);
+            orderflowProviderRef.current?.setContextBars?.(
+              activeCfg?.symbol ?? chart.symbol,
+              engine.store.getAllBars(),
+            );
+            setBarsReadyNonce((n) => n + 1);
           }
           if (res.noMoreData || res.bars.length === 0) {
             noMoreHistoryRef.current = true;
@@ -387,6 +432,11 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
         engine.setBars(hist.bars);
         engine.scrollToRealTime();
         noMoreHistoryRef.current = hist.noMoreData;
+        orderflowProviderRef.current?.setContextBars?.(
+          chart.symbol,
+          engine.store.getAllBars(),
+        );
+        setBarsReadyNonce((n) => n + 1);
 
         // Recompute any Pine-Lite scripts against the newly loaded symbol/interval bars
         const latestInds =
@@ -441,6 +491,10 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           if (cancelled) return;
           engine.updateBar(bar);
           updateLastPrice(chart.symbol, bar.close);
+          orderflowProviderRef.current?.setContextBars?.(
+            chart.symbol,
+            engine.store.getAllBars(),
+          );
 
           if (engine.store.length > 0) {
             const tailBar = engine.store.getBar(engine.store.length - 1);
@@ -609,6 +663,363 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
     const alertList = alerts.filter((a) => a.symbol === chart.symbol);
     engineRef.current?.setTradingOverlays(posList, orderList, alertList);
   }, [paperAccount, alerts, chart.symbol]);
+
+  const overlay = useMemo<OrderflowOverlaySettings>(
+    () => ({
+      ...DEFAULT_ORDERFLOW_OVERLAY,
+      ...(chart.orderflowOverlay ?? {}),
+      exchanges: Array.isArray(chart.orderflowOverlay?.exchanges)
+        ? chart.orderflowOverlay.exchanges
+        : DEFAULT_ORDERFLOW_OVERLAY.exchanges,
+    }),
+    [chart.orderflowOverlay],
+  );
+
+  // Sync per-pane orderflow overlay settings into ChartEngine
+  useEffect(() => {
+    engineRef.current?.setOrderflowOverlaySettings(overlay);
+  }, [overlay]);
+
+  // Manage orderflow data provider lifecycle
+  useEffect(() => {
+    const prev = orderflowProviderRef.current;
+    prev?.dispose?.();
+    orderflowProviderRef.current = null;
+
+    const engine = engineRef.current;
+
+    if (orderflowConnection.mode === 'off') {
+      engine?.clearOrderflowData();
+      if (useWorkspaceStore.getState().activeChartId === chart.id) {
+        setActiveOrderbookDepth(null);
+        setActiveLiquidationEvents([]);
+      }
+      return;
+    }
+
+    let nextProvider: IOrderflowProvider | null = null;
+    if (orderflowConnection.mode === 'mock') {
+      const mock = new MockOrderflowProvider();
+      if (engine && engine.store.length > 0) {
+        mock.setContextBars(chart.symbol, engine.store.getAllBars());
+      }
+      nextProvider = mock;
+    } else if (orderflowConnection.mode === 'server') {
+      const url = orderflowConnection.endpointUrl.trim();
+      if (url) {
+        nextProvider = new TradiyaCloudOrderflowProvider({
+          baseUrl: url,
+          apiKey: orderflowConnection.apiKey,
+          fetchFn: getActiveProxyFetch(),
+        });
+      } else {
+        engine?.clearOrderflowData();
+      }
+    }
+
+    orderflowProviderRef.current = nextProvider;
+
+    return () => {
+      nextProvider?.dispose?.();
+      if (orderflowProviderRef.current === nextProvider) {
+        orderflowProviderRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    orderflowConnection.mode,
+    orderflowConnection.endpointUrl,
+    orderflowConnection.apiKey,
+  ]);
+
+  // Debounced (150ms) REST fetch for orderflow overlays & right panel
+  useEffect(() => {
+    const provider = orderflowProviderRef.current;
+    if (!provider || orderflowConnection.mode === 'off') return;
+
+    const isActivePane = useWorkspaceStore.getState().activeChartId === chart.id;
+    const panelNeedsData = isActivePane && rightTab === 'orderflow';
+    if (!hasAnyOrderflowOverlayEnabled(overlay) && !panelNeedsData) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      if (controller.signal.aborted) return;
+      const engine = engineRef.current;
+      if (!engine || orderflowProviderRef.current !== provider) return;
+
+      if (useWorkspaceStore.getState().activeChartId === chart.id) {
+        setOrderflowStatus('loading');
+      }
+
+      const hmInterval = mapIntervalToHeatmapInterval(chart.interval);
+      const stepSec = heatmapIntervalToSeconds(hmInterval);
+      const bounds = viewportBoundsRef.current ?? engine.getViewportBounds();
+      const nowSec = Math.floor(Date.now() / 1000);
+      const from = bounds ? Math.floor(bounds.from) : nowSec - stepSec * 120;
+      const rawTo = bounds ? Math.ceil(bounds.to) : nowSec;
+      const to = rawTo > from ? rawTo : from + stepSec * 10;
+      const priceMin = bounds?.priceMin;
+      const priceMax = bounds?.priceMax;
+      const exchanges = overlay.exchanges.length > 0 ? overlay.exchanges : undefined;
+
+      const needDepth = overlay.showOrderbookWalls || panelNeedsData;
+      const needLiqEvents = overlay.showLiquidationEvents || panelNeedsData;
+
+      try {
+        const tasks: Promise<void>[] = [];
+
+        if (overlay.showOrderbookHeatmap) {
+          tasks.push(
+            provider
+              .getOrderbookHeatmap(
+                {
+                  symbol: chart.symbol,
+                  interval: hmInterval,
+                  from,
+                  to,
+                  priceMin,
+                  priceMax,
+                  marketType: overlay.marketType,
+                  exchanges,
+                  minUsd: overlay.minUsdThreshold,
+                },
+                controller.signal,
+              )
+              .then((matrix) => {
+                if (!controller.signal.aborted && engineRef.current === engine) {
+                  engine.setOrderbookHeatmap(matrix);
+                }
+              }),
+          );
+        }
+
+        if (overlay.showLiquidationHeatmap) {
+          tasks.push(
+            provider
+              .getLiquidationHeatmap(
+                {
+                  symbol: chart.symbol,
+                  interval: hmInterval,
+                  from,
+                  to,
+                  priceMin,
+                  priceMax,
+                  window: overlay.liquidationWindow,
+                  exchanges,
+                  minUsd: overlay.minUsdThreshold,
+                },
+                controller.signal,
+              )
+              .then((matrix) => {
+                if (!controller.signal.aborted && engineRef.current === engine) {
+                  engine.setLiquidationHeatmap(matrix);
+                }
+              }),
+          );
+        }
+
+        if (overlay.showLiquidationMap) {
+          tasks.push(
+            provider
+              .getLiquidationMap(
+                {
+                  symbol: chart.symbol,
+                  window: overlay.liquidationWindow,
+                  exchanges,
+                  priceMin,
+                  priceMax,
+                },
+                controller.signal,
+              )
+              .then((snapshot) => {
+                if (!controller.signal.aborted && engineRef.current === engine) {
+                  engine.setLiquidationMap(snapshot);
+                }
+              }),
+          );
+        }
+
+        if (needDepth) {
+          tasks.push(
+            provider
+              .getOrderbookDepth({
+                symbol: chart.symbol,
+                marketType: overlay.marketType,
+                exchanges,
+                minUsd: overlay.minUsdThreshold,
+              })
+              .then((depth) => {
+                if (controller.signal.aborted || engineRef.current !== engine) return;
+                engine.setOrderbookDepth(depth);
+                if (useWorkspaceStore.getState().activeChartId === chart.id) {
+                  setActiveOrderbookDepth(depth);
+                }
+              }),
+          );
+        }
+
+        if (needLiqEvents) {
+          tasks.push(
+            provider
+              .getLiquidationEvents({
+                symbol: chart.symbol,
+                from,
+                to,
+                exchanges,
+                minUsd: overlay.minUsdThreshold,
+                limit: 80,
+              })
+              .then((events) => {
+                if (controller.signal.aborted || engineRef.current !== engine) return;
+                engine.setLiquidationEvents(events);
+                if (useWorkspaceStore.getState().activeChartId === chart.id) {
+                  setActiveLiquidationEvents(events);
+                }
+              }),
+          );
+        }
+
+        await Promise.all(tasks);
+        if (
+          !controller.signal.aborted &&
+          useWorkspaceStore.getState().activeChartId === chart.id
+        ) {
+          setOrderflowStatus('connected');
+        }
+      } catch (err) {
+        if (controller.signal.aborted || isAbortError(err)) return;
+        if (useWorkspaceStore.getState().activeChartId === chart.id) {
+          setOrderflowStatus(
+            'error',
+            err instanceof Error ? err.message : 'Orderflow request failed',
+          );
+        }
+      }
+    }, 150);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    chart.id,
+    chart.symbol,
+    chart.interval,
+    orderflowConnection,
+    overlay,
+    viewportNonce,
+    barsReadyNonce,
+    isActive,
+    rightTab,
+    setActiveOrderbookDepth,
+    setActiveLiquidationEvents,
+    setOrderflowStatus,
+  ]);
+
+  // Real-time orderflow WebSocket/stream subscription (independent of viewport panning)
+  useEffect(() => {
+    const provider = orderflowProviderRef.current;
+    if (!provider || orderflowConnection.mode === 'off') return;
+
+    const isActivePane = useWorkspaceStore.getState().activeChartId === chart.id;
+    const panelNeedsData = isActivePane && rightTab === 'orderflow';
+    const hmInterval = mapIntervalToHeatmapInterval(chart.interval);
+    const exchanges = overlay.exchanges.length > 0 ? overlay.exchanges : undefined;
+
+    const subs: OrderflowStreamSub[] = [];
+    if (overlay.showOrderbookHeatmap) {
+      subs.push({
+        channel: 'ob_heatmap_col',
+        symbol: chart.symbol,
+        interval: hmInterval,
+        marketType: overlay.marketType,
+        exchanges,
+        minUsd: overlay.minUsdThreshold,
+      });
+    }
+    if (overlay.showLiquidationHeatmap) {
+      subs.push({
+        channel: 'liq_heatmap_col',
+        symbol: chart.symbol,
+        interval: hmInterval,
+        window: overlay.liquidationWindow,
+        exchanges,
+        minUsd: overlay.minUsdThreshold,
+      });
+    }
+    if (overlay.showOrderbookWalls || panelNeedsData) {
+      subs.push({
+        channel: 'ob_depth',
+        symbol: chart.symbol,
+        marketType: overlay.marketType,
+        exchanges,
+        minUsd: overlay.minUsdThreshold,
+      });
+    }
+    if (overlay.showLiquidationEvents || panelNeedsData) {
+      subs.push({
+        channel: 'liq_event',
+        symbol: chart.symbol,
+        exchanges,
+        minUsd: overlay.minUsdThreshold,
+      });
+    }
+
+    if (subs.length === 0) return;
+
+    const unsub = provider.subscribeStream(subs, (msg) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      const activeNow = useWorkspaceStore.getState().activeChartId === chart.id;
+
+      switch (msg.type) {
+        case 'ob_heatmap_col':
+          engine.appendOrderbookHeatmapColumn(msg.column, {
+            priceMin: msg.priceMin,
+            priceStep: msg.priceStep,
+            binCount: msg.binCount,
+          });
+          break;
+        case 'liq_heatmap_col':
+          engine.appendLiquidationHeatmapColumn(msg.column, {
+            priceMin: msg.priceMin,
+            priceStep: msg.priceStep,
+            binCount: msg.binCount,
+          });
+          break;
+        case 'ob_depth':
+          engine.setOrderbookDepth(msg.data);
+          if (activeNow) {
+            setActiveOrderbookDepth(msg.data);
+          }
+          break;
+        case 'liq_event':
+          engine.appendLiquidationEvent(msg.data);
+          if (activeNow) {
+            appendActiveLiquidationEvent(msg.data);
+          }
+          break;
+        case 'pong':
+          break;
+      }
+    });
+
+    return () => {
+      unsub();
+    };
+  }, [
+    chart.id,
+    chart.symbol,
+    chart.interval,
+    orderflowConnection,
+    overlay,
+    isActive,
+    rightTab,
+    setActiveOrderbookDepth,
+    appendActiveLiquidationEvent,
+  ]);
 
   const isUp = legendBar ? legendBar.close >= legendBar.open : true;
   const change = legendBar ? legendBar.close - legendBar.open : 0;

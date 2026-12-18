@@ -49,6 +49,17 @@ export interface IRendererBackend {
   fillRect(x: number, y: number, w: number, h: number, color: string): void;
 
   /**
+   * Optional high-throughput batched colored rectangle primitive.
+   * `rects` encodes [x, y, w, h, ...] and `colorIndices` maps each rect to `palette[idx]`.
+   */
+  fillColoredRectsBatch?(
+    rects: Float32Array,
+    colorIndices: Uint8Array,
+    palette: readonly string[],
+    count: number,
+  ): void;
+
+  /**
    * Continuous polyline encoded as [x0, y0, x1, y1, ...].
    */
   drawPolyLine(points: number[], color: string, lineWidth?: number): void;

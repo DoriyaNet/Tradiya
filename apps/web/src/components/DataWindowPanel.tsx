@@ -1,3 +1,4 @@
+import { formatCompactUsd } from '@tradiya/chart-engine';
 import { formatIntervalLabel, t } from '../i18n/translations';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import { IconDataWindow } from './Icons';
@@ -53,7 +54,16 @@ export function DataWindowPanel() {
     );
   }
 
-  const { symbol, interval, time, bar, indicatorValues } = activeCrosshairData;
+  const { symbol, interval, time, bar, indicatorValues, orderflowHover } =
+    activeCrosshairData;
+  const hasOrderflowHover =
+    !!orderflowHover &&
+    [
+      orderflowHover.bidUsd,
+      orderflowHover.askUsd,
+      orderflowHover.longLiqUsd,
+      orderflowHover.shortLiqUsd,
+    ].some((v) => typeof v === 'number' && Number.isFinite(v));
   const diff = bar.close - bar.open;
   const diffPct = bar.open !== 0 ? (diff / bar.open) * 100 : 0;
   const isUp = diff >= 0;
@@ -189,6 +199,64 @@ export function DataWindowPanel() {
                     </span>
                   </div>
                 ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Orderflow / Liquidation Hover Section */}
+      {hasOrderflowHover && orderflowHover && (
+        <div className="px-3.5 py-3 flex flex-col gap-2.5">
+          <div
+            className="text-[12px] font-semibold uppercase tracking-wider"
+            style={{ color: 'var(--tv-text-sec)' }}
+          >
+            {t(locale, 'dw.orderflowSection')}
+          </div>
+
+          <div
+            className="rounded p-3 flex flex-col gap-1.5"
+            style={{
+              backgroundColor: 'var(--tv-bg)',
+              border: '1px solid var(--tv-border)',
+            }}
+          >
+            {[
+              {
+                label: t(locale, 'orderflow.bidDepth'),
+                value: orderflowHover.bidUsd,
+                color: 'var(--tv-up)',
+              },
+              {
+                label: t(locale, 'orderflow.askDepth'),
+                value: orderflowHover.askUsd,
+                color: 'var(--tv-down)',
+              },
+              {
+                label: t(locale, 'orderflow.longLiq'),
+                value: orderflowHover.longLiqUsd,
+                color: 'var(--tv-down)',
+              },
+              {
+                label: t(locale, 'orderflow.shortLiq'),
+                value: orderflowHover.shortLiqUsd,
+                color: 'var(--tv-up)',
+              },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="flex items-center justify-between gap-2 text-[13px]"
+              >
+                <span style={{ color: 'var(--tv-text-sec)' }}>{item.label}</span>
+                <span
+                  className="font-semibold tabular-nums shrink-0"
+                  style={{ color: item.color }}
+                >
+                  {typeof item.value === 'number' && Number.isFinite(item.value)
+                    ? formatCompactUsd(item.value)
+                    : '—'}
+                </span>
               </div>
             ))}
           </div>

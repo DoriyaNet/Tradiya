@@ -473,3 +473,26 @@ export function IconPanelLeftClose({ size = 18, className }: IconProps): ReactEl
     </svg>
   );
 }
+
+export function IconOrderflow({ size = 16, className }: IconProps): ReactElement {
+  return (
+    <svg {...baseProps(size, className)}>
+      <rect x="3" y="4" width="5" height="3.5" rx="0.7" />
+      <rect x="3" y="10.25" width="9" height="3.5" rx="0.7" />
+      <rect x="3" y="16.5" width="6.5" height="3.5" rx="0.7" />
+      <rect x="14" y="4" width="7" height="3.5" rx="0.7" />
+      <rect x="16" y="10.25" width="5" height="3.5" rx="0.7" />
+      <rect x="13" y="16.5" width="8" height="3.5" rx="0.7" />
+    </svg>
+  );
+}
+
+export function IconServer({ size = 16, className }: IconProps): ReactElement {
+  return (
+    <svg {...baseProps(size, className)}>
+      <rect x="3" y="4" width="18" height="6" rx="1.5" />
+      <rect x="3" y="14" width="18" height="6" rx="1.5" />
+      <path d="M7 7h.01M7 17h.01M11 7h6M11 17h6" />
+    </svg>
+  );
+}

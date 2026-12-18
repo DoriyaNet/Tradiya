@@ -31,6 +31,8 @@ export function App() {
   const setFullscreenChartId = useWorkspaceStore((s) => s.setFullscreenChartId);
 
   const settingsModalOpen = useWorkspaceStore((s) => s.settingsModalOpen);
+  const settingsInitialTab = useWorkspaceStore((s) => s.settingsInitialTab);
+  const orderflowConnection = useWorkspaceStore((s) => s.orderflowConnection);
   const editingIndicator = useWorkspaceStore((s) => s.editingIndicator);
   const editingDrawing = useWorkspaceStore((s) => s.editingDrawing);
   const renderMetrics = useWorkspaceStore((s) => s.renderMetrics);
@@ -45,6 +47,7 @@ export function App() {
   const updateAppearance = useWorkspaceStore((s) => s.updateAppearance);
   const resetAppearance = useWorkspaceStore((s) => s.resetAppearance);
   const setSettingsModalOpen = useWorkspaceStore((s) => s.setSettingsModalOpen);
+  const setOrderflowConnection = useWorkspaceStore((s) => s.setOrderflowConnection);
   const trigger50kBenchmark = useWorkspaceStore((s) => s.trigger50kBenchmark);
   const setEditingIndicator = useWorkspaceStore((s) => s.setEditingIndicator);
   const updateIndicatorParams = useWorkspaceStore((s) => s.updateIndicatorParams);
@@ -171,10 +174,13 @@ export function App() {
         appearance={appearance}
         dataSource={dataSource}
         metrics={renderMetrics}
+        orderflowConnection={orderflowConnection}
+        initialTab={settingsInitialTab}
         onThemeChange={setTheme}
         onAppearanceChange={updateAppearance}
         onResetAppearance={resetAppearance}
         onDataSourceChange={setDataSource}
+        onOrderflowConnectionChange={setOrderflowConnection}
         onRun50kBenchmark={() => {
           trigger50kBenchmark();
           setSettingsModalOpen(false);
