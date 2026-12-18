@@ -1,11 +1,23 @@
 import type {
   ChartTheme,
+  Interval,
   OrderbookDepthSnapshot,
   OrderflowExchange,
 } from '@tradiya/shared';
 import type { IRendererBackend } from '../renderer/IRendererBackend';
+import type { ColumnarBarStore } from '../model/ColumnarBarStore';
+import type { TimeScale } from '../model/TimeScale';
 import type { PriceScale } from '../model/PriceScale';
-import { formatCompactUsd } from './orderflowPalettes';
+import { formatCompactUsd, timeToPlotX } from './orderflowPalettes';
+
+export interface OrderbookWallBarContext {
+  store: ColumnarBarStore;
+  timeScale: TimeScale;
+  chartInterval: Interval;
+  renderMode?: 'bars' | 'heatmap';
+  showBids?: boolean;
+  showAsks?: boolean;
+}
 
 const DEFAULT_MONO_FONT = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
 
@@ -30,6 +42,7 @@ export class OrderbookWallsOverlay {
     snapshot: OrderbookDepthSnapshot | null,
     minUsdThreshold: number,
     monoFontFamily?: string,
+    barContext?: OrderbookWallBarContext,
   ): void {
     const { width, height } = backend;
     if (!snapshot || width <= 0 || height <= 0) return;
@@ -40,6 +53,23 @@ export class OrderbookWallsOverlay {
     const bands = Array.isArray(snapshot.bands) ? snapshot.bands : [];
     if (walls.length === 0 && bands.length === 0) return;
 
+    const isBarsMode = barContext?.renderMode === 'bars';
+    const showBids = barContext?.showBids !== false;
+    const showAsks = barContext?.showAsks !== false;
+    const updatedAtSec = snapshot.timestamp
+      ? snapshot.timestamp > 1e12
+        ? Math.floor(snapshot.timestamp / 1000)
+        : Math.floor(snapshot.timestamp)
+      : Math.floor(Date.now() / 1000);
+    let maxWallUsd = 0;
+    if (isBarsMode) {
+      for (let i = 0; i < walls.length; i++) {
+        if (walls[i] && walls[i].usd > maxWallUsd) {
+          maxWallUsd = walls[i].usd;
+        }
+      }
+    }
+
     backend.save();
     try {
       backend.clipRect(0, 0, width, height);
@@ -48,11 +78,37 @@ export class OrderbookWallsOverlay {
         const wall = walls[i];
         if (!wall || wall.usd < minUsd) continue;
 
+        const isBid = wall.side === 'bid';
+        if ((isBid && !showBids) || (!isBid && !showAsks)) continue;
+
         const y = priceScale.priceToY(wall.price, height);
         if (y < -18 || y > height + 18) continue;
 
-        const isBid = wall.side === 'bid';
         const lineColor = isBid ? theme.upColor : theme.downColor;
+        if (isBarsMode && barContext) {
+          const startTimeSec = Math.max(0, updatedAtSec - Math.max(60, wall.persistenceSec || 0));
+          const rawStartX = timeToPlotX(
+            startTimeSec,
+            barContext.store,
+            barContext.timeScale,
+            barContext.chartInterval,
+            width,
+          );
+          const startX = Number.isFinite(rawStartX)
+            ? Math.max(0, Math.min(width - 12, rawStartX))
+            : 0;
+          const spanW = Math.max(12, width - startX);
+          const norm = maxWallUsd > 0 ? Math.min(1, Math.max(0.2, wall.usd / maxWallUsd)) : 0.6;
+          const barHalfH = Math.max(2, Math.min(5, Math.round(2 + norm * 3)));
+          const barAlpha = 0.22 + norm * 0.42;
+          const fillColor = isBid
+            ? `rgba(16, 185, 129, ${barAlpha.toFixed(2)})`
+            : `rgba(239, 68, 68, ${barAlpha.toFixed(2)})`;
+          backend.fillRect(startX, y - barHalfH, spanW, barHalfH * 2, fillColor);
+          backend.drawLine(startX, y, width, y, lineColor, 1);
+          continue;
+        }
+
         const bandColor = isBid ? 'rgba(8, 153, 129, 0.14)' : 'rgba(242, 54, 69, 0.14)';
         const bandHalfH = 5;
 

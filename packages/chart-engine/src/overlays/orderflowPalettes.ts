@@ -54,6 +54,26 @@ export const LIQUIDATION_HEATMAP_PALETTE: readonly string[] = buildPaletteLut([
   [1.0, 255, 243, 184, 0.96],
 ]);
 
+/** Coinglass Viridis 256-entry RGBA LUT: deep indigo -> slate blue -> teal -> emerald green -> bright yellow. */
+export const LIQUIDATION_VIRIDIS_PALETTE: readonly string[] = buildPaletteLut([
+  [0.0, 48, 12, 84, 0.06],
+  [0.2, 49, 104, 142, 0.4],
+  [0.45, 33, 145, 140, 0.64],
+  [0.75, 94, 201, 98, 0.84],
+  [1.0, 253, 231, 37, 0.96],
+]);
+
+/** Classic 256-entry RGBA LUT: deep purple -> cyan -> teal -> gold -> bright white. */
+export const LIQUIDATION_CLASSIC_PALETTE: readonly string[] = buildPaletteLut([
+  [0.0, 59, 7, 100, 0.1],
+  [0.25, 14, 165, 233, 0.38],
+  [0.5, 20, 184, 166, 0.6],
+  [0.75, 250, 204, 21, 0.82],
+  [1.0, 255, 255, 255, 0.96],
+]);
+
+export const LIQUIDATION_MAGMA_PALETTE: readonly string[] = LIQUIDATION_HEATMAP_PALETTE;
+
 /**
  * Maps a UTC epoch timestamp (seconds) to a plot X coordinate using binary search
  * on `store` and linear interpolation/extrapolation against `chartInterval`.

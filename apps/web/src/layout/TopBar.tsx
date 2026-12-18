@@ -757,6 +757,51 @@ export function TopBar() {
                     ))}
                   </select>
                 </div>
+
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                    {t(locale, 'orderflow.palette')}
+                  </span>
+                  <select
+                    value={orderflowOverlay.liquidationPalette ?? 'viridis'}
+                    onChange={(e) =>
+                      updateActiveOrderflowOverlay({
+                        liquidationPalette: e.target.value as 'viridis' | 'magma' | 'classic',
+                      })
+                    }
+                    className="tv-input h-7 px-2 text-[12px] w-28"
+                  >
+                    <option value="viridis">{t(locale, 'orderflow.paletteViridis')}</option>
+                    <option value="magma">{t(locale, 'orderflow.paletteMagma')}</option>
+                    <option value="classic">{t(locale, 'orderflow.paletteClassic')}</option>
+                  </select>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                    {t(locale, 'orderflow.obMode')}
+                  </span>
+                  <div className="flex items-center gap-1 w-28">
+                    <button
+                      type="button"
+                      onClick={() => updateActiveOrderflowOverlay({ orderbookRenderMode: 'heatmap' })}
+                      className={`tv-btn h-7 flex-1 text-[11px] px-1 ${
+                        (orderflowOverlay.orderbookRenderMode ?? 'heatmap') === 'heatmap' ? 'is-active' : ''
+                      }`}
+                    >
+                      {t(locale, 'orderflow.obModeHeatmap')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateActiveOrderflowOverlay({ orderbookRenderMode: 'bars' })}
+                      className={`tv-btn h-7 flex-1 text-[11px] px-1 ${
+                        orderflowOverlay.orderbookRenderMode === 'bars' ? 'is-active' : ''
+                      }`}
+                    >
+                      {t(locale, 'orderflow.obModeBars')}
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           )}

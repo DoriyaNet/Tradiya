@@ -669,14 +669,32 @@ function normalizeLiquidationEvents(raw: unknown): LiquidationEvent[] {
   return list.filter(isRecord).map(normalizeSingleLiquidationEvent);
 }
 
+function resolveWsMessageType(val: AnyRecord): OrderflowWsMessage['type'] | null {
+  const rawType = val.type;
+  if (typeof rawType === 'string' && VALID_WS_MESSAGE_TYPES.has(rawType as OrderflowWsMessage['type'])) {
+    return rawType as OrderflowWsMessage['type'];
+  }
+  if (val.op === 'pong') {
+    return 'pong';
+  }
+  const channel = val.channel;
+  if (typeof channel === 'string') {
+    if (channel === 'liq_events' || channel === 'liq_event') return 'liq_event';
+    if (channel === 'ob_heatmap_col') return 'ob_heatmap_col';
+    if (channel === 'liq_heatmap_col') return 'liq_heatmap_col';
+    if (channel === 'ob_depth') return 'ob_depth';
+  }
+  return null;
+}
+
 function normalizeWsMessage(val: unknown): OrderflowWsMessage | null {
   if (!isRecord(val)) return null;
-  const type = val.type;
-  if (typeof type !== 'string' || !VALID_WS_MESSAGE_TYPES.has(type as OrderflowWsMessage['type'])) {
+  const type = resolveWsMessageType(val);
+  if (!type) {
     return null;
   }
 
-  switch (type as OrderflowWsMessage['type']) {
+  switch (type) {
     case 'pong':
       return { type: 'pong', ts: asFiniteNumber(val.ts, Date.now()) };
     case 'ob_depth': {
@@ -695,18 +713,18 @@ function normalizeWsMessage(val: unknown): OrderflowWsMessage | null {
       return {
         type: 'liq_event',
         symbol,
-        data: normalized,
+        data: { ...normalized, symbol },
       };
     }
     case 'ob_heatmap_col': {
       const colRaw = isRecord(val.column) ? val.column : isRecord(val.data) ? val.data : {};
-      const binCountRaw = val.binCount ?? val.numPriceBins;
+      const binCountRaw = val.binCount ?? val.numPriceBins ?? colRaw.binCount ?? colRaw.numPriceBins;
       return {
         type: 'ob_heatmap_col',
         symbol: typeof val.symbol === 'string' ? val.symbol : '',
         interval: (val.interval ?? '1m') as OrderflowHeatmapInterval,
-        priceMin: asFiniteNumber(val.priceMin, 0),
-        priceStep: asFiniteNumber(val.priceStep, 1),
+        priceMin: asFiniteNumber(val.priceMin ?? colRaw.priceMin, 0),
+        priceStep: asFiniteNumber(val.priceStep ?? colRaw.priceStep, 1),
         binCount: binCountRaw !== undefined ? asFiniteNumber(binCountRaw, 0) : undefined,
         column: {
           time: asFiniteNumber(colRaw.time ?? colRaw.ts, 0),
@@ -717,14 +735,14 @@ function normalizeWsMessage(val: unknown): OrderflowWsMessage | null {
     }
     case 'liq_heatmap_col': {
       const colRaw = isRecord(val.column) ? val.column : isRecord(val.data) ? val.data : {};
-      const binCountRaw = val.binCount ?? val.numPriceBins;
+      const binCountRaw = val.binCount ?? val.numPriceBins ?? colRaw.binCount ?? colRaw.numPriceBins;
       return {
         type: 'liq_heatmap_col',
         symbol: typeof val.symbol === 'string' ? val.symbol : '',
         interval: (val.interval ?? '1m') as OrderflowHeatmapInterval,
         window: val.window as LiquidationWindow | undefined,
-        priceMin: asFiniteNumber(val.priceMin, 0),
-        priceStep: asFiniteNumber(val.priceStep, 1),
+        priceMin: asFiniteNumber(val.priceMin ?? colRaw.priceMin, 0),
+        priceStep: asFiniteNumber(val.priceStep ?? colRaw.priceStep, 1),
         binCount: binCountRaw !== undefined ? asFiniteNumber(binCountRaw, 0) : undefined,
         column: {
           time: asFiniteNumber(colRaw.time ?? colRaw.ts, 0),

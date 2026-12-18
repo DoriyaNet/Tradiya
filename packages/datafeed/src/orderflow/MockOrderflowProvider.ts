@@ -651,7 +651,7 @@ export class MockOrderflowProvider implements IOrderflowProvider {
         const shortTarget = anchor.price * (1 + offsetPct);
         const longBin = Math.floor((longTarget - priceMin) / priceStep);
         const shortBin = Math.floor((shortTarget - priceMin) / priceStep);
-        const amt = scaleUsd * anchor.strength * (0.35 + rng() * 0.55);
+        const amt = scaleUsd * anchor.strength * (0.06 + rng() * 0.08);
 
         if (longBin >= 0 && longBin < binCount && longTarget < currentPrice) {
           longGrid[longBin] += amt;
@@ -703,8 +703,8 @@ export class MockOrderflowProvider implements IOrderflowProvider {
           longGrid[binIdx] *= 0.05;
           shortGrid[binIdx] *= 0.05;
         } else {
-          longGrid[binIdx] *= 0.96;
-          shortGrid[binIdx] *= 0.96;
+          longGrid[binIdx] *= 0.988;
+          shortGrid[binIdx] *= 0.988;
         }
 
         if (binMid >= currentPrice) {

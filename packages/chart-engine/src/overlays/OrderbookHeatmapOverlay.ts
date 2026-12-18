@@ -77,9 +77,16 @@ export class OrderbookHeatmapOverlay {
     const invLogDenom = 1 / Math.log1p(Math.max(1, matrix.p95Usd));
     const colStepSec = heatmapIntervalToSeconds(matrix.interval);
     const columns = matrix.columns;
+    const isBarsMode = settings.orderbookRenderMode === 'bars';
+    const showBids = settings.showOrderbookBids !== false;
+    const showAsks = settings.showOrderbookAsks !== false;
+    const barsMinUsd =
+      isBarsMode && minUsd <= 0 ? Math.max(0, (matrix.p95Usd || 0) * 0.25) : minUsd;
 
     this.bidBatch.reset();
     this.askBatch.reset();
+
+    if (!showBids && !showAsks) return;
 
     for (let c = 0; c < columns.length; c++) {
       const col = columns[c];
@@ -87,15 +94,37 @@ export class OrderbookHeatmapOverlay {
       const x0 = timeToPlotX(col.time, store, timeScale, chartInterval, width);
       const x1 = timeToPlotX(col.time + colStepSec, store, timeScale, chartInterval, width);
       const rectX = x0 < x1 ? x0 : x1;
-      const rectW = Math.max(1, Math.abs(x1 - x0));
+      const rectW = Math.max(1, Math.abs(x1 - x0) + 0.6);
 
       if (rectX + rectW < 0 || rectX > width) continue;
 
-      if (Array.isArray(col.bids)) {
-        this.collectCells(col.bids, this.bidBatch, rectX, rectW, minVisBin, maxVisBin, height, minUsd, invLogDenom);
+      if (showBids && Array.isArray(col.bids)) {
+        this.collectCells(
+          col.bids,
+          this.bidBatch,
+          rectX,
+          rectW,
+          minVisBin,
+          maxVisBin,
+          height,
+          barsMinUsd,
+          invLogDenom,
+          isBarsMode,
+        );
       }
-      if (Array.isArray(col.asks)) {
-        this.collectCells(col.asks, this.askBatch, rectX, rectW, minVisBin, maxVisBin, height, minUsd, invLogDenom);
+      if (showAsks && Array.isArray(col.asks)) {
+        this.collectCells(
+          col.asks,
+          this.askBatch,
+          rectX,
+          rectW,
+          minVisBin,
+          maxVisBin,
+          height,
+          barsMinUsd,
+          invLogDenom,
+          isBarsMode,
+        );
       }
     }
 
@@ -155,6 +184,7 @@ export class OrderbookHeatmapOverlay {
     plotHeight: number,
     minUsd: number,
     invLogDenom: number,
+    isBarsMode = false,
   ): void {
     const binY = this.binYEdges;
     for (let i = 0; i < cells.length; i++) {
@@ -167,11 +197,19 @@ export class OrderbookHeatmapOverlay {
 
       const yA = binY[binIdx];
       const yB = binY[binIdx + 1];
-      const rectY = yA < yB ? yA : yB;
-      const rectH = Math.max(1, Math.abs(yB - yA));
+      let rectY = yA < yB ? yA : yB;
+      let rectH = Math.max(1, Math.abs(yB - yA));
+      if (isBarsMode) {
+        const clampedH = Math.min(6, Math.max(1.5, rectH * 0.72));
+        rectY += (rectH - clampedH) * 0.5;
+        rectH = clampedH;
+      }
       if (rectY + rectH < 0 || rectY > plotHeight) continue;
 
       let norm = Math.log1p(usd) * invLogDenom;
+      if (isBarsMode) {
+        norm = Math.pow(Math.max(0, Math.min(1, norm)), 0.72);
+      }
       if (norm < 0) norm = 0;
       else if (norm > 1) norm = 1;
       const colorIdx = Math.min(255, Math.max(0, Math.round(norm * 255)));

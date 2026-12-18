@@ -10,7 +10,12 @@ import type { IRendererBackend } from '../renderer/IRendererBackend';
 import type { ColumnarBarStore } from '../model/ColumnarBarStore';
 import type { TimeScale } from '../model/TimeScale';
 import type { PriceScale } from '../model/PriceScale';
-import { LIQUIDATION_HEATMAP_PALETTE, timeToPlotX } from './orderflowPalettes';
+import {
+  LIQUIDATION_CLASSIC_PALETTE,
+  LIQUIDATION_HEATMAP_PALETTE,
+  LIQUIDATION_VIRIDIS_PALETTE,
+  timeToPlotX,
+} from './orderflowPalettes';
 import {
   RectBatchBuffer,
   fillBinYEdges,
@@ -79,6 +84,18 @@ export class LiquidationHeatmapOverlay {
     const minUsd = Math.max(0, settings.minUsdThreshold);
     const scaleMax = Math.max(1, matrix.p95Usd || 0, (matrix.maxUsd || 0) * 0.75);
     const noiseFloor = minUsd > 0 ? minUsd : scaleMax * 0.035;
+    const minIntensity = Math.max(0, Math.min(99, settings.heatmapIntensityMinPct ?? 0)) / 100;
+    const maxIntensity = Math.max(
+      minIntensity + 0.01,
+      Math.min(1, (settings.heatmapIntensityMaxPct ?? 100) / 100),
+    );
+    const intensitySpan = maxIntensity - minIntensity;
+    const palette =
+      settings.liquidationPalette === 'viridis'
+        ? LIQUIDATION_VIRIDIS_PALETTE
+        : settings.liquidationPalette === 'classic'
+          ? LIQUIDATION_CLASSIC_PALETTE
+          : LIQUIDATION_HEATMAP_PALETTE;
     const colStepSec = heatmapIntervalToSeconds(matrix.interval);
     const columns = matrix.columns;
 
@@ -116,7 +133,9 @@ export class LiquidationHeatmapOverlay {
         const rectH = Math.max(1, Math.abs(yB - yA));
         if (rectY + rectH < 0 || rectY > height) continue;
 
-        let norm = Math.pow(Math.min(1, Math.max(0, totalUsd / scaleMax)), 0.62);
+        const rawNorm = Math.pow(Math.min(1, Math.max(0, totalUsd / scaleMax)), 0.62);
+        if (rawNorm < minIntensity) continue;
+        let norm = (rawNorm - minIntensity) / intensitySpan;
         if (norm < 0) norm = 0;
         else if (norm > 1) norm = 1;
         const colorIdx = Math.min(255, Math.max(0, Math.round(norm * 255)));
@@ -132,7 +151,7 @@ export class LiquidationHeatmapOverlay {
     try {
       backend.clipRect(0, 0, width, height);
       backend.setGlobalAlpha(alpha);
-      flushRectBatch(backend, this.batch, LIQUIDATION_HEATMAP_PALETTE);
+      flushRectBatch(backend, this.batch, palette);
     } finally {
       backend.restore();
     }

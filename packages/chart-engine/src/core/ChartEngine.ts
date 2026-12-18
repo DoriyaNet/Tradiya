@@ -231,6 +231,7 @@ export class ChartEngine implements InteractionHost {
   private rendererBackend: RendererBackendKind = 'canvas2d';
   private hideAllDrawings = false;
   private lockAllDrawings = false;
+  private showSeries = true;
 
   private seriesOptions: SeriesRenderOptions = {};
   private gridOptions: GridRenderOptions = { mode: 'both', style: 'solid' };
@@ -1057,6 +1058,16 @@ export class ChartEngine implements InteractionHost {
       exchanges: Array.isArray(settings.exchanges) ? settings.exchanges.slice() : [],
     };
     this.requestRender('full');
+  }
+
+  setShowSeries(visible: boolean): void {
+    if (this.destroyed || this.showSeries === visible) return;
+    this.showSeries = visible;
+    this.requestRender('full');
+  }
+
+  getShowSeries(): boolean {
+    return this.showSeries;
   }
 
   setOrderbookHeatmap(matrix: OrderbookHeatmapMatrix | null): void {
@@ -2347,15 +2358,17 @@ export class ChartEngine implements InteractionHost {
           }
         }
 
-        this.seriesRenderer.render(
-          pane.mainBackend,
-          this.store,
-          this.timeScale,
-          priceScale,
-          this.chartStyle,
-          this.theme,
-          this.seriesOptions,
-        );
+        if (this.showSeries) {
+          this.seriesRenderer.render(
+            pane.mainBackend,
+            this.store,
+            this.timeScale,
+            priceScale,
+            this.chartStyle,
+            this.theme,
+            this.seriesOptions,
+          );
+        }
       }
 
       this.indicatorEngine.renderResults(
@@ -2382,6 +2395,17 @@ export class ChartEngine implements InteractionHost {
         }
         if (this.orderflowSettings.showOrderbookWalls && this.orderbookDepth) {
           try {
+            const wallContext =
+              this.orderflowSettings.orderbookRenderMode === 'bars'
+                ? {
+                    store: this.store,
+                    timeScale: this.timeScale,
+                    chartInterval: this.interval,
+                    renderMode: 'bars' as const,
+                    showBids: this.orderflowSettings.showOrderbookBids,
+                    showAsks: this.orderflowSettings.showOrderbookAsks,
+                  }
+                : undefined;
             this.orderbookWallsOverlay.render(
               pane.mainBackend,
               priceScale,
@@ -2389,6 +2413,7 @@ export class ChartEngine implements InteractionHost {
               this.orderbookDepth,
               this.orderflowSettings.minUsdThreshold,
               this.monoFontFamily,
+              wallContext,
             );
           } catch {
             // Isolate orderflow overlay failures

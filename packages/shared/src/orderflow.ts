@@ -213,6 +213,9 @@ export interface OrderflowConnectionConfig {
   apiKey?: string;
 }
 
+export type LiquidationHeatmapPalette = 'viridis' | 'magma' | 'classic';
+export type OrderbookRenderMode = 'bars' | 'heatmap';
+
 export interface OrderflowOverlaySettings {
   showOrderbookHeatmap: boolean;
   showLiquidationHeatmap: boolean;
@@ -226,6 +229,18 @@ export interface OrderflowOverlaySettings {
   /** Range: 0.1 ~ 0.95 */
   heatmapOpacity: number;
   minUsdThreshold: number;
+  /** Liquidation heatmap color scheme (Coinglass-compatible viridis/magma/classic) */
+  liquidationPalette?: LiquidationHeatmapPalette;
+  /** Lower intensity percentage cutoff (0 ~ 99) for heatmap color scaling */
+  heatmapIntensityMinPct?: number;
+  /** Upper intensity percentage cutoff (1 ~ 100) for heatmap color saturation */
+  heatmapIntensityMaxPct?: number;
+  /** Orderbook display mode: crisp Coinglass horizontal wall bars or continuous 2D heatmap */
+  orderbookRenderMode?: OrderbookRenderMode;
+  /** Toggle bid (buy) side visibility for orderbook overlays (default true) */
+  showOrderbookBids?: boolean;
+  /** Toggle ask (sell) side visibility for orderbook overlays (default true) */
+  showOrderbookAsks?: boolean;
 }
 
 export const DEFAULT_ORDERFLOW_CONNECTION: OrderflowConnectionConfig = {
@@ -245,6 +260,12 @@ export const DEFAULT_ORDERFLOW_OVERLAY: OrderflowOverlaySettings = {
   liquidationWindow: '24h',
   heatmapOpacity: 0.65,
   minUsdThreshold: 50_000,
+  liquidationPalette: 'viridis',
+  heatmapIntensityMinPct: 0,
+  heatmapIntensityMaxPct: 100,
+  orderbookRenderMode: 'heatmap',
+  showOrderbookBids: true,
+  showOrderbookAsks: true,
 };
 
 export interface OrderbookDepthQuery {
