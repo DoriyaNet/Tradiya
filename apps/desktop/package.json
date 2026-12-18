@@ -1,0 +1,15 @@
+{
+  "name": "@tradiya/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "tauri": "tauri",
+    "typecheck": "node -e \"console.log('tauri desktop ok')\"",
+    "test": "node -e \"console.log('tauri desktop test skip')\"",
+    "build": "node -e \"console.log('use pnpm desktop:build for native bundle')\""
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.1.0"
+  }
+}

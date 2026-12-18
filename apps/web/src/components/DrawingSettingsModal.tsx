@@ -1,0 +1,427 @@
+import { useEffect, useState } from 'react';
+import type { DrawingObject, DrawingType } from '@tradiya/shared';
+import { IconClose, IconTrash } from './Icons';
+
+export interface DrawingSettingsModalProps {
+  drawing: DrawingObject | null;
+  onUpdate: (updated: DrawingObject) => void;
+  onDelete: (id: string) => void;
+  onClose: () => void;
+}
+
+const DRAWING_SWATCHES = [
+  '#2962FF',
+  '#089981',
+  '#F23645',
+  '#FF9800',
+  '#AB47BC',
+  '#00BCD4',
+  '#E91E63',
+  '#F4F6FA',
+  '#8A93A5',
+];
+
+const FILL_SUPPORTED_TYPES = new Set<DrawingType>([
+  'rect',
+  'channel',
+  'fib_retracement',
+  'price_range',
+]);
+
+const EXTEND_SUPPORTED_TYPES = new Set<DrawingType>([
+  'trendline',
+  'ray',
+  'channel',
+  'extended_line',
+]);
+
+const DRAWING_LABELS: Record<DrawingType, string> = {
+  trendline: 'Trend Line',
+  ray: 'Ray',
+  extended_line: 'Extended Line',
+  hline: 'Horizontal Line',
+  vline: 'Vertical Line',
+  channel: 'Parallel Channel',
+  fib_retracement: 'Fib Retracement',
+  rect: 'Rectangle',
+  price_range: 'Price Range',
+  text: 'Text Annotation',
+  arrow: 'Arrow',
+};
+
+export function DrawingSettingsModal({
+  drawing,
+  onUpdate,
+  onDelete,
+  onClose,
+}: DrawingSettingsModalProps) {
+  const [draft, setDraft] = useState<DrawingObject | null>(null);
+
+  useEffect(() => {
+    if (!drawing) {
+      setDraft(null);
+      return;
+    }
+    setDraft({
+      ...drawing,
+      style: { ...drawing.style },
+      points: drawing.points.map((p) => ({ ...p })),
+    });
+  }, [drawing]);
+
+  useEffect(() => {
+    if (!drawing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawing, onClose]);
+
+  if (!drawing || !draft) return null;
+
+  const supportsFill = FILL_SUPPORTED_TYPES.has(draft.type);
+  const supportsExtend = EXTEND_SUPPORTED_TYPES.has(draft.type);
+  const isText = draft.type === 'text';
+
+  const patchStyle = (patch: Partial<DrawingObject['style']>) => {
+    setDraft((prev) =>
+      prev ? { ...prev, style: { ...prev.style, ...patch } } : prev,
+    );
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onUpdate(draft);
+    onClose();
+  };
+
+  const handleDelete = () => {
+    onDelete(draft.id);
+    onClose();
+  };
+
+  const safeColor = /^#[0-9a-fA-F]{6}$/.test(draft.style.color)
+    ? draft.style.color
+    : '#2962FF';
+
+  const fillColorValue = draft.style.fillColor ?? safeColor;
+  const safeFillColor = /^#[0-9a-fA-F]{6}$/.test(fillColorValue)
+    ? fillColorValue
+    : safeColor;
+  const fillOpacity = draft.style.fillOpacity ?? 0.15;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center pt-16 bg-black/55"
+      onMouseDown={onClose}
+    >
+      <form
+        onSubmit={handleSubmit}
+        onMouseDown={(e) => e.stopPropagation()}
+        className="tv-popover w-[410px] max-w-[94vw] overflow-hidden flex flex-col"
+      >
+        {/* Header */}
+        <div
+          className="h-11 px-4 flex items-center justify-between"
+          style={{ borderBottom: '1px solid var(--tv-border)' }}
+        >
+          <span className="font-semibold text-[13px]">
+            {DRAWING_LABELS[draft.type] ?? draft.type} Settings
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="tv-btn h-7 w-7 p-0"
+            aria-label="Close"
+          >
+            <IconClose size={14} />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="p-4 flex flex-col gap-3.5 max-h-[65vh] overflow-y-auto">
+          {/* Stroke Color */}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                Color
+              </span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={safeColor}
+                  onChange={(e) => patchStyle({ color: e.target.value })}
+                  className="w-7 h-7 p-0 border-0 rounded cursor-pointer bg-transparent"
+                />
+                <input
+                  type="text"
+                  value={draft.style.color}
+                  onChange={(e) => patchStyle({ color: e.target.value })}
+                  className="tv-input tabular-nums w-24 uppercase"
+                />
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 justify-end">
+              {DRAWING_SWATCHES.map((swatch) => (
+                <button
+                  key={swatch}
+                  type="button"
+                  title={swatch}
+                  onClick={() => patchStyle({ color: swatch })}
+                  className="w-4 h-4 rounded-sm cursor-pointer p-0"
+                  style={{
+                    backgroundColor: swatch,
+                    border:
+                      draft.style.color.toLowerCase() === swatch.toLowerCase()
+                        ? '2px solid var(--tv-accent)'
+                        : '1px solid var(--tv-border)',
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Line Width */}
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+              Line Width
+            </span>
+            <div className="flex items-center gap-1">
+              {([1, 2, 3, 4] as const).map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => patchStyle({ lineWidth: w })}
+                  className={`tv-btn px-2.5 tabular-nums ${
+                    draft.style.lineWidth === w ? 'is-active' : ''
+                  }`}
+                  style={{ border: '1px solid var(--tv-border)' }}
+                >
+                  {w}px
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Line Style */}
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+              Line Style
+            </span>
+            <div className="flex items-center gap-1">
+              {(['solid', 'dashed', 'dotted'] as const).map((ls) => (
+                <button
+                  key={ls}
+                  type="button"
+                  onClick={() => patchStyle({ lineStyle: ls })}
+                  className={`tv-btn px-2.5 capitalize ${
+                    draft.style.lineStyle === ls ? 'is-active' : ''
+                  }`}
+                  style={{ border: '1px solid var(--tv-border)' }}
+                >
+                  {ls}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Fill Color & Opacity */}
+          {supportsFill && (
+            <div
+              className="flex flex-col gap-2 pt-2.5"
+              style={{ borderTop: '1px solid var(--tv-border)' }}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                  Background Fill
+                </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={safeFillColor}
+                    onChange={(e) => patchStyle({ fillColor: e.target.value })}
+                    className="w-7 h-7 p-0 border-0 rounded cursor-pointer bg-transparent"
+                  />
+                  <input
+                    type="text"
+                    value={fillColorValue}
+                    onChange={(e) => patchStyle({ fillColor: e.target.value })}
+                    className="tv-input tabular-nums w-24 uppercase"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                  Fill Opacity
+                </span>
+                <div className="flex items-center gap-2 w-48">
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={fillOpacity}
+                    onChange={(e) =>
+                      patchStyle({ fillOpacity: parseFloat(e.target.value) })
+                    }
+                    className="flex-1 accent-[#2962FF] cursor-pointer"
+                  />
+                  <span className="text-[11px] tabular-nums w-9 text-right">
+                    {Math.round(fillOpacity * 100)}%
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Extend Left / Right */}
+          {supportsExtend && (
+            <div
+              className="flex items-center justify-between gap-4 pt-2.5"
+              style={{ borderTop: '1px solid var(--tv-border)' }}
+            >
+              <label className="flex items-center gap-2 cursor-pointer text-[12px]">
+                <input
+                  type="checkbox"
+                  checked={Boolean(draft.style.extendLeft)}
+                  onChange={(e) => patchStyle({ extendLeft: e.target.checked })}
+                  className="w-4 h-4 accent-[#2962FF] cursor-pointer"
+                />
+                <span>Extend Left</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer text-[12px]">
+                <input
+                  type="checkbox"
+                  checked={Boolean(draft.style.extendRight)}
+                  onChange={(e) => patchStyle({ extendRight: e.target.checked })}
+                  className="w-4 h-4 accent-[#2962FF] cursor-pointer"
+                />
+                <span>Extend Right</span>
+              </label>
+            </div>
+          )}
+
+          {/* Text / Label */}
+          <div
+            className="flex flex-col gap-2 pt-2.5"
+            style={{ borderTop: '1px solid var(--tv-border)' }}
+          >
+            <label className="flex flex-col gap-1">
+              <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                {isText ? 'Annotation Text' : 'Text Label (optional)'}
+              </span>
+              {isText ? (
+                <textarea
+                  rows={3}
+                  value={draft.text ?? ''}
+                  onChange={(e) =>
+                    setDraft((prev) =>
+                      prev ? { ...prev, text: e.target.value } : prev,
+                    )
+                  }
+                  placeholder="Enter note text..."
+                  className="tv-input h-auto py-1.5 resize-y"
+                />
+              ) : (
+                <input
+                  type="text"
+                  value={draft.text ?? ''}
+                  onChange={(e) =>
+                    setDraft((prev) =>
+                      prev ? { ...prev, text: e.target.value } : prev,
+                    )
+                  }
+                  placeholder="Optional label"
+                  className="tv-input"
+                />
+              )}
+            </label>
+
+            {isText && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                  Font Size
+                </span>
+                <select
+                  value={draft.style.fontSize ?? 12}
+                  onChange={(e) =>
+                    patchStyle({ fontSize: parseInt(e.target.value, 10) })
+                  }
+                  className="tv-input w-24 tabular-nums"
+                >
+                  {[10, 12, 14, 16, 20, 24].map((sz) => (
+                    <option key={sz} value={sz}>
+                      {sz}px
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          {/* Visibility & Lock */}
+          <div
+            className="flex items-center justify-between gap-4 pt-2.5"
+            style={{ borderTop: '1px solid var(--tv-border)' }}
+          >
+            <label className="flex items-center gap-2 cursor-pointer text-[12px]">
+              <input
+                type="checkbox"
+                checked={draft.visible}
+                onChange={(e) =>
+                  setDraft((prev) =>
+                    prev ? { ...prev, visible: e.target.checked } : prev,
+                  )
+                }
+                className="w-4 h-4 accent-[#2962FF] cursor-pointer"
+              />
+              <span>Visible</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer text-[12px]">
+              <input
+                type="checkbox"
+                checked={draft.locked}
+                onChange={(e) =>
+                  setDraft((prev) =>
+                    prev ? { ...prev, locked: e.target.checked } : prev,
+                  )
+                }
+                className="w-4 h-4 accent-[#2962FF] cursor-pointer"
+              />
+              <span>Locked</span>
+            </label>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div
+          className="px-4 py-2.5 flex items-center justify-between"
+          style={{ borderTop: '1px solid var(--tv-border)' }}
+        >
+          <button
+            type="button"
+            onClick={handleDelete}
+            className="tv-btn px-2.5"
+            style={{ color: 'var(--tv-down)' }}
+          >
+            <IconTrash size={14} />
+            <span>Delete</span>
+          </button>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={onClose} className="tv-btn px-3">
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="tv-btn px-4 font-semibold text-white"
+              style={{ backgroundColor: 'var(--tv-accent)' }}
+            >
+              Apply
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}

@@ -1,0 +1,207 @@
+import { useEffect, useMemo } from 'react';
+import {
+  chartInstanceRegistry,
+  useWorkspaceStore,
+} from './stores/workspaceStore';
+import { TopBar } from './layout/TopBar';
+import { LeftDrawingBar } from './layout/LeftDrawingBar';
+import { WorkspaceGrid } from './workspace/WorkspaceGrid';
+import { RightPanel } from './layout/RightPanel';
+import { BottomPanel } from './layout/BottomPanel';
+import { SymbolSearchModal } from './components/SymbolSearchModal';
+import { IndicatorModal } from './components/IndicatorModal';
+import { AlertModal } from './components/AlertModal';
+import { ChartSettingsModal } from './components/ChartSettingsModal';
+import { IndicatorSettingsModal } from './components/IndicatorSettingsModal';
+import { DrawingSettingsModal } from './components/DrawingSettingsModal';
+import { FavoriteDrawingsBar } from './components/FavoriteDrawingsBar';
+
+export function App() {
+  const hydrate = useWorkspaceStore((s) => s.hydrate);
+  const theme = useWorkspaceStore((s) => s.theme);
+  const dataSource = useWorkspaceStore((s) => s.dataSource);
+  const appearance = useWorkspaceStore((s) => s.appearance);
+  const charts = useWorkspaceStore((s) => s.charts);
+  const drawingsBySymbol = useWorkspaceStore((s) => s.drawingsBySymbol);
+  const activeTool = useWorkspaceStore((s) => s.activeTool);
+  const favoriteTools = useWorkspaceStore((s) => s.favoriteTools);
+
+  const settingsModalOpen = useWorkspaceStore((s) => s.settingsModalOpen);
+  const editingIndicator = useWorkspaceStore((s) => s.editingIndicator);
+  const editingDrawing = useWorkspaceStore((s) => s.editingDrawing);
+  const renderMetrics = useWorkspaceStore((s) => s.renderMetrics);
+  const toasts = useWorkspaceStore((s) => s.toasts);
+
+  const dismissToast = useWorkspaceStore((s) => s.dismissToast);
+  const setSymbolModalOpen = useWorkspaceStore((s) => s.setSymbolModalOpen);
+  const setActiveTool = useWorkspaceStore((s) => s.setActiveTool);
+  const toggleFavoriteTool = useWorkspaceStore((s) => s.toggleFavoriteTool);
+  const setTheme = useWorkspaceStore((s) => s.setTheme);
+  const setDataSource = useWorkspaceStore((s) => s.setDataSource);
+  const updateAppearance = useWorkspaceStore((s) => s.updateAppearance);
+  const setSettingsModalOpen = useWorkspaceStore((s) => s.setSettingsModalOpen);
+  const trigger50kBenchmark = useWorkspaceStore((s) => s.trigger50kBenchmark);
+  const setEditingIndicator = useWorkspaceStore((s) => s.setEditingIndicator);
+  const updateIndicatorParams = useWorkspaceStore((s) => s.updateIndicatorParams);
+  const updateIndicatorColors = useWorkspaceStore((s) => s.updateIndicatorColors);
+  const recomputePineIndicator = useWorkspaceStore((s) => s.recomputePineIndicator);
+  const setEditingDrawing = useWorkspaceStore((s) => s.setEditingDrawing);
+
+  useEffect(() => {
+    void hydrate();
+  }, [hydrate]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditing =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT';
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSymbolModalOpen(true);
+        return;
+      }
+
+      if (isEditing) return;
+
+      if (e.key === 'Escape') {
+        setActiveTool(null);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        const s = useWorkspaceStore.getState();
+        const engine = chartInstanceRegistry.get(s.activeChartId);
+        if (!engine) return;
+        e.preventDefault();
+        if (e.shiftKey) {
+          engine.redo();
+        } else {
+          engine.undo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setSymbolModalOpen, setActiveTool]);
+
+  const activeEditingIndicator = useMemo(() => {
+    if (!editingIndicator) return null;
+    const ch = charts.find((c) => c.id === editingIndicator.chartId);
+    return ch?.indicators.find((i) => i.id === editingIndicator.indicatorId) ?? null;
+  }, [editingIndicator, charts]);
+
+  const activeEditingDrawing = useMemo(() => {
+    if (!editingDrawing) return null;
+    const list = drawingsBySymbol[editingDrawing.symbol] ?? [];
+    return list.find((d) => d.id === editingDrawing.drawingId) ?? null;
+  }, [editingDrawing, drawingsBySymbol]);
+
+  return (
+    <div
+      className="w-full h-full flex flex-col overflow-hidden"
+      style={{ backgroundColor: 'var(--tv-gutter)', color: 'var(--tv-text)' }}
+    >
+      <TopBar />
+
+      <div className="flex-1 flex min-h-0 min-w-0 relative">
+        <LeftDrawingBar />
+
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
+          <div className="flex-1 min-w-0 min-h-0 relative">
+            <WorkspaceGrid />
+            <FavoriteDrawingsBar
+              favorites={favoriteTools}
+              activeTool={activeTool}
+              onSelectTool={setActiveTool}
+              onRemoveFavorite={toggleFavoriteTool}
+            />
+          </div>
+          <BottomPanel />
+        </div>
+
+        <RightPanel />
+      </div>
+
+      <SymbolSearchModal />
+      <IndicatorModal />
+      <AlertModal />
+
+      <ChartSettingsModal
+        open={settingsModalOpen}
+        theme={theme}
+        appearance={appearance}
+        dataSource={dataSource}
+        metrics={renderMetrics}
+        onThemeChange={setTheme}
+        onAppearanceChange={updateAppearance}
+        onDataSourceChange={setDataSource}
+        onRun50kBenchmark={() => {
+          trigger50kBenchmark();
+          setSettingsModalOpen(false);
+        }}
+        onClose={() => setSettingsModalOpen(false)}
+      />
+
+      <IndicatorSettingsModal
+        indicator={activeEditingIndicator}
+        onUpdateParams={(indicatorId, params, newName) => {
+          if (!editingIndicator) return;
+          updateIndicatorParams(indicatorId, params, newName, editingIndicator.chartId);
+        }}
+        onUpdateColors={(indicatorId, colors) => {
+          if (!editingIndicator) return;
+          updateIndicatorColors(indicatorId, colors, editingIndicator.chartId);
+        }}
+        onUpdatePineInputs={(indicatorId, overrides) => {
+          if (!editingIndicator) return;
+          void recomputePineIndicator(editingIndicator.chartId, indicatorId, overrides);
+        }}
+        onClose={() => setEditingIndicator(null)}
+      />
+
+      <DrawingSettingsModal
+        drawing={activeEditingDrawing}
+        onUpdate={(updated) => {
+          if (!editingDrawing) return;
+          chartInstanceRegistry.get(editingDrawing.chartId)?.updateDrawing(updated);
+        }}
+        onDelete={(id) => {
+          if (!editingDrawing) return;
+          const eng = chartInstanceRegistry.get(editingDrawing.chartId);
+          eng?.selectDrawing(id);
+          eng?.deleteSelectedDrawing();
+          setEditingDrawing(null);
+        }}
+        onClose={() => setEditingDrawing(null)}
+      />
+
+      {/* Toast Stack */}
+      {toasts.length > 0 && (
+        <div className="fixed bottom-11 right-14 z-50 flex flex-col gap-1.5 pointer-events-none">
+          {toasts.map((t) => (
+            <div
+              key={t.id}
+              onClick={() => dismissToast(t.id)}
+              className="tv-popover pointer-events-auto px-3 py-2 w-64 cursor-pointer"
+              style={{
+                borderLeft: `3px solid ${
+                  t.kind === 'alert'
+                    ? 'var(--tv-down)'
+                    : t.kind === 'trade'
+                      ? 'var(--tv-up)'
+                      : 'var(--tv-accent)'
+                }`,
+              }}
+            >
+              <div className="font-semibold text-[12px]">{t.title}</div>
+              <div className="text-[11px] mt-0.5" style={{ color: 'var(--tv-text-sec)' }}>
+                {t.body}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

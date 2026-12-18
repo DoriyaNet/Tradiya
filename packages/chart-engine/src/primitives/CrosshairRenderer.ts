@@ -1,0 +1,103 @@
+import type { ChartTheme } from '@tradiya/shared';
+import type { IRendererBackend } from '../renderer/IRendererBackend';
+
+export interface CrosshairState {
+  x: number;
+  y: number | null;
+  visible: boolean;
+}
+
+export interface MeasurementState {
+  active: boolean;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  priceDiff: number;
+  pctDiff: number;
+  barCount: number;
+  timeText: string;
+}
+
+export class CrosshairRenderer {
+  render(
+    backend: IRendererBackend,
+    state: CrosshairState,
+    theme: ChartTheme,
+    measurement?: MeasurementState | null,
+  ): void {
+    const { width, height } = backend;
+    if (width <= 0 || height <= 0) return;
+
+    if (state.visible) {
+      backend.save();
+      backend.setLineDash([4, 4]);
+
+      if (state.x >= 0 && state.x <= width) {
+        backend.drawLine(state.x, 0, state.x, height, theme.crosshair, 1);
+      }
+
+      if (state.y !== null && state.y >= 0 && state.y <= height) {
+        backend.drawLine(0, state.y, width, state.y, theme.crosshair, 1);
+      }
+
+      backend.restore();
+    }
+
+    if (measurement && measurement.active) {
+      this.renderMeasurement(backend, measurement, theme);
+    }
+  }
+
+  private renderMeasurement(
+    backend: IRendererBackend,
+    m: MeasurementState,
+    theme: ChartTheme,
+  ): void {
+    const x = Math.min(m.startX, m.endX);
+    const y = Math.min(m.startY, m.endY);
+    const w = Math.abs(m.endX - m.startX);
+    const h = Math.abs(m.endY - m.startY);
+
+    const isUp = m.priceDiff >= 0;
+    const strokeColor = isUp ? theme.upColor : theme.downColor;
+    const fillColor = isUp ? 'rgba(8,153,129,0.16)' : 'rgba(242,54,69,0.16)';
+
+    backend.fillRect(x, y, w, h, fillColor);
+    backend.drawRect(x, y, w, h, strokeColor, 1);
+
+    // Center arrows
+    const midX = x + w * 0.5;
+    const midY = y + h * 0.5;
+    backend.save();
+    backend.setLineDash([3, 3]);
+    backend.drawLine(x, midY, x + w, midY, strokeColor, 1);
+    backend.drawLine(midX, y, midX, y + h, strokeColor, 1);
+    backend.restore();
+
+    const sign = m.priceDiff >= 0 ? '+' : '';
+    const line1 = `${sign}${m.priceDiff.toFixed(2)} (${sign}${m.pctDiff.toFixed(2)}%)`;
+    const line2 = `${m.barCount} bars · ${m.timeText}`;
+    const font = '600 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+    const boxW = Math.max(backend.measureText(line1, font), backend.measureText(line2, font)) + 16;
+    const boxH = 38;
+    const boxX = Math.max(4, Math.min(backend.width - boxW - 4, midX - boxW * 0.5));
+    const boxY = isUp
+      ? Math.max(4, y - boxH - 6)
+      : Math.min(backend.height - boxH - 4, y + h + 6);
+
+    backend.fillRect(boxX, boxY, boxW, boxH, strokeColor);
+    backend.drawText(line1, boxX + boxW * 0.5, boxY + 13, {
+      color: '#FFFFFF',
+      font,
+      align: 'center',
+      baseline: 'middle',
+    });
+    backend.drawText(line2, boxX + boxW * 0.5, boxY + 27, {
+      color: 'rgba(255,255,255,0.9)',
+      font: '10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      align: 'center',
+      baseline: 'middle',
+    });
+  }
+}

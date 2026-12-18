@@ -1,0 +1,1016 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChartEngine,
+  type CrosshairMoveEvent,
+} from '@tradiya/chart-engine';
+import { runScriptInWorker } from '@tradiya/script-engine';
+import type {
+  Bar,
+  ChartPaneWorkspaceState,
+  DrawingObject,
+  IndicatorConfig,
+  PaneRectInfo,
+} from '@tradiya/shared';
+import {
+  alertEngine,
+  chartInstanceRegistry,
+  hybridDatafeed,
+  paperEngine,
+  replayProxy,
+  useWorkspaceStore,
+} from '../stores/workspaceStore';
+import {
+  IconChevronDown,
+  IconChevronUp,
+  IconClose,
+  IconCopy,
+  IconEye,
+  IconEyeOff,
+  IconLock,
+  IconSettings,
+  IconUnlock,
+} from '../components/Icons';
+import { ChartContextMenu } from '../components/ChartContextMenu';
+
+interface ChartViewProps {
+  chart: ChartPaneWorkspaceState;
+  isActive: boolean;
+}
+
+const DRAWING_COLORS = [
+  '#2962FF',
+  '#F23645',
+  '#089981',
+  '#FF9800',
+  '#AB47BC',
+  '#F4F6FA',
+  '#5E6675',
+];
+
+function formatCompactPrice(v: number): string {
+  if (!Number.isFinite(v)) return '-';
+  if (Math.abs(v) >= 1000) {
+    return v.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  }
+  if (Math.abs(v) >= 1) return v.toFixed(4);
+  return v.toFixed(6);
+}
+
+function formatCompactVol(v: number): string {
+  if (!Number.isFinite(v)) return '-';
+  if (v >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(2)}B`;
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(2)}K`;
+  return v.toFixed(2);
+}
+
+function getIndicatorPaneId(ind: IndicatorConfig): string {
+  if (ind.type === 'PINE_SCRIPT' && ind.scriptResult) {
+    return ind.scriptResult.overlay ? 'main' : ind.paneId ?? `sub_${ind.id}`;
+  }
+  return ind.pane === 'main' ? 'main' : ind.paneId ?? `sub_${ind.id}`;
+}
+
+export function ChartView({ chart, isActive }: ChartViewProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<ChartEngine | null>(null);
+  const loadingMoreRef = useRef(false);
+  const noMoreHistoryRef = useRef(false);
+  const prevBarRef = useRef<Bar | null>(null);
+  const syncingRangeRef = useRef(false);
+  const lastBenchmarkHandledRef = useRef(0);
+
+  const theme = useWorkspaceStore((s) => s.theme);
+  const dataSource = useWorkspaceStore((s) => s.dataSource);
+  const appearance = useWorkspaceStore((s) => s.appearance);
+  const activeTool = useWorkspaceStore((s) => s.activeTool);
+  const magnetMode = useWorkspaceStore((s) => s.magnetMode);
+  const hideAllDrawings = useWorkspaceStore((s) => s.hideAllDrawings);
+  const lockAllDrawings = useWorkspaceStore((s) => s.lockAllDrawings);
+  const drawingsBySymbol = useWorkspaceStore((s) => s.drawingsBySymbol);
+  const selectedDrawingId = useWorkspaceStore((s) => s.selectedDrawingId);
+  const alerts = useWorkspaceStore((s) => s.alerts);
+  const paperAccount = useWorkspaceStore((s) => s.paperAccount);
+  const replayState = useWorkspaceStore((s) => s.replayState);
+  const benchmarkNonce = useWorkspaceStore((s) => s.benchmarkNonce);
+
+  const setActiveChartId = useWorkspaceStore((s) => s.setActiveChartId);
+  const setActiveTool = useWorkspaceStore((s) => s.setActiveTool);
+  const setDrawingsForSymbol = useWorkspaceStore((s) => s.setDrawingsForSymbol);
+  const setSelectedDrawingId = useWorkspaceStore((s) => s.setSelectedDrawingId);
+  const updateChartState = useWorkspaceStore((s) => s.updateChartState);
+  const toggleIndicatorVisibilityOnChart = useWorkspaceStore(
+    (s) => s.toggleIndicatorVisibilityOnChart,
+  );
+  const removeIndicatorFromChart = useWorkspaceStore(
+    (s) => s.removeIndicatorFromChart,
+  );
+  const setEditingIndicator = useWorkspaceStore((s) => s.setEditingIndicator);
+  const setEditingDrawing = useWorkspaceStore((s) => s.setEditingDrawing);
+  const setAlertModalOpen = useWorkspaceStore((s) => s.setAlertModalOpen);
+  const setSettingsModalOpen = useWorkspaceStore((s) => s.setSettingsModalOpen);
+  const setRenderMetrics = useWorkspaceStore((s) => s.setRenderMetrics);
+  const pushAlertEvents = useWorkspaceStore((s) => s.pushAlertEvents);
+  const syncPaperAccount = useWorkspaceStore((s) => s.syncPaperAccount);
+  const updateLastPrice = useWorkspaceStore((s) => s.updateLastPrice);
+  const pushToast = useWorkspaceStore((s) => s.pushToast);
+
+  const [legendBar, setLegendBar] = useState<Bar | null>(null);
+  const [legendInds, setLegendInds] = useState<
+    Array<{
+      id: string;
+      name: string;
+      values: Array<{ title: string; value: number | null; color: string }>;
+    }>
+  >([]);
+  const [paneRects, setPaneRects] = useState<PaneRectInfo[]>([]);
+  const [autoScaleOn, setAutoScaleOn] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    price: number | null;
+    drawing: DrawingObject | null;
+  } | null>(null);
+
+  const symbolDrawings = useMemo(
+    () => drawingsBySymbol[chart.symbol] ?? [],
+    [drawingsBySymbol, chart.symbol],
+  );
+
+  const selectedDrawing: DrawingObject | null = useMemo(() => {
+    if (!selectedDrawingId || !isActive) return null;
+    return symbolDrawings.find((d) => d.id === selectedDrawingId) ?? null;
+  }, [selectedDrawingId, isActive, symbolDrawings]);
+
+  // Mount ChartEngine once per ChartView
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const engine = new ChartEngine(el, {
+      theme,
+      interval: chart.interval,
+      chartStyle: chart.chartStyle,
+      priceScaleMode: chart.priceScaleMode,
+      priceAxisSide: appearance.priceAxisSide,
+      showCountdown: appearance.showCountdown,
+    });
+    engineRef.current = engine;
+    chartInstanceRegistry.set(chart.id, engine);
+
+    engine.setShowGrid(appearance.showGrid);
+    engine.setShowWatermark(appearance.showWatermark);
+    engine.setCandleColorScheme(appearance.candleColorScheme);
+    if (appearance.rendererBackend !== 'canvas2d') {
+      engine.setRendererBackend(appearance.rendererBackend);
+    }
+
+    engine.setCallbacks({
+      onCrosshairMove: (ev: CrosshairMoveEvent) => {
+        if (ev.bar) {
+          setLegendBar(ev.bar);
+        } else if (engine.store.length > 0) {
+          setLegendBar(engine.store.getBar(engine.store.length - 1));
+        }
+        const vals = engine.getIndicatorValuesAt(
+          ev.index ?? Math.max(0, engine.store.length - 1),
+        );
+        setLegendInds(
+          vals.map((v) => ({
+            id: v.id,
+            name: v.name,
+            values: v.values,
+          })),
+        );
+
+        const state = useWorkspaceStore.getState();
+        if (state.sync.crosshair) {
+          for (const [otherId, otherEngine] of chartInstanceRegistry.entries()) {
+            if (otherId !== chart.id) {
+              otherEngine.syncCrosshair(ev.time, ev.price);
+            }
+          }
+        }
+      },
+      onVisibleRangeChange: (range) => {
+        if (syncingRangeRef.current) return;
+        const state = useWorkspaceStore.getState();
+        if (state.sync.timeRange) {
+          syncingRangeRef.current = true;
+          for (const [otherId, otherEngine] of chartInstanceRegistry.entries()) {
+            if (otherId !== chart.id) {
+              otherEngine.syncVisibleRange(range.from, range.to);
+            }
+          }
+          syncingRangeRef.current = false;
+        }
+      },
+      onNeedMoreHistory: async (earliestTime) => {
+        if (loadingMoreRef.current || noMoreHistoryRef.current || engineRef.current !== engine) return;
+        loadingMoreRef.current = true;
+        try {
+          const feed = replayProxy.getState().active ? replayProxy : hybridDatafeed;
+          const activeCfg = useWorkspaceStore
+            .getState()
+            .charts.find((c) => c.id === chart.id);
+          const res = await feed.getHistory({
+            symbol: activeCfg?.symbol ?? chart.symbol,
+            interval: activeCfg?.interval ?? chart.interval,
+            to: earliestTime - 1,
+            limit: 500,
+          });
+          if (engineRef.current !== engine) return;
+          if (res.bars.length > 0) {
+            engine.prependBars(res.bars);
+          }
+          if (res.noMoreData || res.bars.length === 0) {
+            noMoreHistoryRef.current = true;
+          }
+        } catch {
+          // ignore lazy history failure
+        } finally {
+          loadingMoreRef.current = false;
+        }
+      },
+      onDrawingsChange: (nextDrawings) => {
+        const currentSym =
+          useWorkspaceStore.getState().charts.find((c) => c.id === chart.id)?.symbol ??
+          chart.symbol;
+        setDrawingsForSymbol(currentSym, nextDrawings);
+        if (engine.getActiveTool() === null) {
+          setActiveTool(null);
+        }
+      },
+      onSelectionChange: (selId) => {
+        setSelectedDrawingId(selId);
+      },
+      onLayoutChange: (rects) => {
+        setPaneRects(rects);
+      },
+      onRenderMetrics: (metrics) => {
+        if (useWorkspaceStore.getState().activeChartId === chart.id) {
+          setRenderMetrics(metrics);
+        }
+      },
+      onOrderDrag: (orderId, newPrice, field) => {
+        if (field === 'takeProfit' || field === 'stopLoss') {
+          paperEngine.modifyPositionTpSl(
+            orderId,
+            field === 'takeProfit' ? newPrice : undefined,
+            field === 'stopLoss' ? newPrice : undefined,
+          );
+        } else {
+          paperEngine.modifyOrderPrice(orderId, newPrice);
+        }
+        syncPaperAccount();
+      },
+      onClosePositionClick: (sym) => {
+        const px = useWorkspaceStore.getState().lastPrices[sym];
+        if (px) {
+          paperEngine.closePosition(sym, px);
+          syncPaperAccount();
+          pushToast('Position Closed', `${sym} closed @ ${px.toFixed(2)}`, 'trade');
+        }
+      },
+      onCancelOrderClick: (orderId) => {
+        paperEngine.cancelOrder(orderId);
+        syncPaperAccount();
+      },
+      onContextMenu: (payload) => {
+        setActiveChartId(chart.id);
+        setContextMenu({
+          x: payload.clientX,
+          y: payload.clientY,
+          price: payload.price,
+          drawing: payload.drawing,
+        });
+      },
+    });
+
+    setPaneRects(engine.getPaneRects());
+
+    return () => {
+      chartInstanceRegistry.delete(chart.id);
+      engine.destroy();
+      engineRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chart.id]);
+
+  // Load history + subscribe to real-time updates
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
+    noMoreHistoryRef.current = false;
+    loadingMoreRef.current = false;
+    setLoading(true);
+
+    const feed =
+      replayState.active && replayState.symbol === chart.symbol
+        ? replayProxy
+        : hybridDatafeed;
+
+    (async () => {
+      try {
+        const symInfo = await feed.resolveSymbol(chart.symbol);
+        if (cancelled || engineRef.current !== engine) return;
+        if (symInfo) {
+          engine.setSymbol(symInfo);
+        }
+        engine.setInterval(chart.interval);
+
+        const hist = await feed.getHistory({
+          symbol: chart.symbol,
+          interval: chart.interval,
+          limit: 600,
+        });
+        if (cancelled || engineRef.current !== engine) return;
+
+        engine.setBars(hist.bars);
+        engine.scrollToRealTime();
+        noMoreHistoryRef.current = hist.noMoreData;
+
+        // Recompute any Pine-Lite scripts against the newly loaded symbol/interval bars
+        const latestInds = useWorkspaceStore
+          .getState()
+          .charts.find((c) => c.id === chart.id)?.indicators ?? [];
+        const pineInds = latestInds.filter(
+          (ind) => ind.type === 'PINE_SCRIPT' && ind.scriptSource,
+        );
+        if (pineInds.length > 0 && hist.bars.length > 0) {
+          const updatedMap = new Map<string, IndicatorConfig>();
+          for (const pi of pineInds) {
+            const res = await runScriptInWorker(pi.scriptSource!, hist.bars, pi.params);
+            if (cancelled || engineRef.current !== engine) return;
+            if (res.ok) {
+              updatedMap.set(pi.id, { ...pi, scriptResult: res });
+            }
+          }
+          if (updatedMap.size > 0) {
+            const merged = (
+              useWorkspaceStore.getState().charts.find((c) => c.id === chart.id)
+                ?.indicators ?? latestInds
+            ).map((ind) => updatedMap.get(ind.id) ?? ind);
+            updateChartState(chart.id, { indicators: merged });
+          }
+        }
+
+        const tail = hist.bars[hist.bars.length - 1] ?? null;
+        prevBarRef.current = hist.bars[hist.bars.length - 2] ?? tail;
+        if (tail) {
+          setLegendBar(tail);
+          updateLastPrice(chart.symbol, tail.close);
+        }
+
+        const vals = engine.getIndicatorValuesAt(Math.max(0, engine.store.length - 1));
+        setLegendInds(
+          vals.map((v) => ({
+            id: v.id,
+            name: v.name,
+            values: v.values,
+          })),
+        );
+        setLoading(false);
+
+        unsub = feed.subscribeBars(chart.symbol, chart.interval, (bar) => {
+          if (cancelled) return;
+          engine.updateBar(bar);
+          updateLastPrice(chart.symbol, bar.close);
+
+          if (engine.store.length > 0) {
+            setLegendBar(engine.store.getBar(engine.store.length - 1));
+            const nextVals = engine.getIndicatorValuesAt(engine.store.length - 1);
+            setLegendInds(
+              nextVals.map((v) => ({
+                id: v.id,
+                name: v.name,
+                values: v.values,
+              })),
+            );
+          }
+
+          if (useWorkspaceStore.getState().activeChartId === chart.id) {
+            const events = alertEngine.evaluateBar(
+              chart.symbol,
+              chart.interval,
+              bar,
+              prevBarRef.current ?? undefined,
+            );
+            if (events.length > 0) {
+              pushAlertEvents(events);
+            }
+            const beforeTrades = paperEngine.getAccount().trades.length;
+            paperEngine.onPriceTick(chart.symbol, bar);
+            const acct = paperEngine.getAccount();
+            if (acct.trades.length !== beforeTrades || Object.keys(acct.positions).length > 0) {
+              syncPaperAccount();
+            }
+          }
+          prevBarRef.current = bar;
+        });
+      } catch (err) {
+        if (!cancelled) {
+          setLoading(false);
+          pushToast(
+            'Datafeed Notice',
+            err instanceof Error ? err.message : 'Unable to load bars',
+            'info',
+          );
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
+  }, [
+    chart.id,
+    chart.symbol,
+    chart.interval,
+    dataSource,
+    replayState.active,
+    replayState.symbol,
+    replayState.cutoffTime,
+    pushAlertEvents,
+    syncPaperAccount,
+    updateLastPrice,
+    pushToast,
+  ]);
+
+  // 50,000-bar stress benchmark trigger
+  useEffect(() => {
+    if (!isActive || benchmarkNonce === 0 || benchmarkNonce === lastBenchmarkHandledRef.current) {
+      return;
+    }
+    lastBenchmarkHandledRef.current = benchmarkNonce;
+    const engine = engineRef.current;
+    if (!engine) return;
+
+    (async () => {
+      const t0 = performance.now();
+      const bars = await hybridDatafeed.getBenchmarkBars(
+        chart.symbol,
+        chart.interval,
+        50_000,
+      );
+      engine.setBars(bars);
+      engine.fitContent();
+      const elapsed = performance.now() - t0;
+      noMoreHistoryRef.current = true;
+      pushToast(
+        '50,000-Bar Benchmark Loaded',
+        `${chart.symbol} (${bars.length.toLocaleString()} bars) loaded & fit in ${elapsed.toFixed(1)}ms`,
+        'info',
+      );
+    })();
+  }, [benchmarkNonce, isActive, chart.symbol, chart.interval, pushToast]);
+
+  // Sync theme, style, appearance, indicators, drawings, tools, overlays
+  useEffect(() => {
+    engineRef.current?.setTheme(theme);
+  }, [theme]);
+
+  useEffect(() => {
+    engineRef.current?.setChartStyle(chart.chartStyle);
+  }, [chart.chartStyle]);
+
+  useEffect(() => {
+    engineRef.current?.setPriceScaleMode(chart.priceScaleMode);
+  }, [chart.priceScaleMode]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setShowGrid(appearance.showGrid);
+    engine.setShowWatermark(appearance.showWatermark);
+    engine.setShowCountdown(appearance.showCountdown);
+    engine.setPriceAxisSide(appearance.priceAxisSide);
+    engine.setCandleColorScheme(appearance.candleColorScheme);
+    engine.setRendererBackend(appearance.rendererBackend);
+  }, [appearance]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setIndicators(chart.indicators);
+    setPaneRects(engine.getPaneRects());
+    if (engine.store.length > 0) {
+      const vals = engine.getIndicatorValuesAt(engine.store.length - 1);
+      setLegendInds(
+        vals.map((v) => ({
+          id: v.id,
+          name: v.name,
+          values: v.values,
+        })),
+      );
+    }
+  }, [chart.indicators]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const existing = engine.getDrawings();
+    if (JSON.stringify(existing) !== JSON.stringify(symbolDrawings)) {
+      engine.setDrawings(symbolDrawings);
+    }
+  }, [symbolDrawings]);
+
+  useEffect(() => {
+    if (isActive) {
+      engineRef.current?.setActiveTool(activeTool);
+    } else {
+      engineRef.current?.setActiveTool(null);
+    }
+  }, [activeTool, isActive]);
+
+  useEffect(() => {
+    engineRef.current?.setMagnetMode(magnetMode);
+  }, [magnetMode]);
+
+  useEffect(() => {
+    engineRef.current?.setHideAllDrawings(hideAllDrawings);
+  }, [hideAllDrawings]);
+
+  useEffect(() => {
+    engineRef.current?.setLockAllDrawings(lockAllDrawings);
+  }, [lockAllDrawings]);
+
+  useEffect(() => {
+    const posList = Object.values(paperAccount.positions).filter(
+      (p) => p.symbol === chart.symbol,
+    );
+    const orderList = paperAccount.orders.filter(
+      (o) => o.symbol === chart.symbol && o.status === 'open',
+    );
+    const alertList = alerts.filter((a) => a.symbol === chart.symbol);
+    engineRef.current?.setTradingOverlays(posList, orderList, alertList);
+  }, [paperAccount, alerts, chart.symbol]);
+
+  const isUp = legendBar ? legendBar.close >= legendBar.open : true;
+  const change = legendBar ? legendBar.close - legendBar.open : 0;
+  const changePct =
+    legendBar && legendBar.open !== 0 ? (change / legendBar.open) * 100 : 0;
+
+  const mainIndicators = chart.indicators.filter(
+    (ind) => getIndicatorPaneId(ind) === 'main',
+  );
+  const subPanes = paneRects.filter((p) => !p.isMain);
+
+  const legendLeftOffset = appearance.priceAxisSide === 'left' ? 'left-[78px]' : 'left-2.5';
+  const legendRightOffset = appearance.priceAxisSide === 'right' ? 'right-20' : 'right-3';
+
+  return (
+    <div
+      className="relative w-full h-full overflow-hidden flex flex-col"
+      style={{
+        backgroundColor: 'var(--tv-bg)',
+        outline: isActive ? '1px solid var(--tv-accent)' : '1px solid transparent',
+        outlineOffset: '-1px',
+      }}
+      onMouseDown={() => setActiveChartId(chart.id)}
+    >
+      {/* Canvas Mount Host */}
+      <div ref={containerRef} className="w-full h-full relative" />
+
+      {/* Main Pane Top-Left Floating OHLCV + Main Indicators Legend */}
+      <div
+        className={`pointer-events-none absolute top-1.5 ${legendLeftOffset} ${legendRightOffset} z-10 flex flex-col gap-0.5`}
+      >
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-tight">
+          <span className="font-semibold tracking-tight" style={{ color: 'var(--tv-text)' }}>
+            {chart.symbol}
+          </span>
+          <span className="text-[11px] font-medium" style={{ color: 'var(--tv-text-sec)' }}>
+            {chart.interval}
+          </span>
+          <span
+            className="text-[10px] px-1 rounded"
+            style={{
+              color: 'var(--tv-text-sec)',
+              border: '1px solid var(--tv-border)',
+            }}
+          >
+            {replayState.active && replayState.symbol === chart.symbol
+              ? 'REPLAY'
+              : dataSource.toUpperCase()}
+          </span>
+
+          {legendBar && (
+            <div className="flex items-center gap-1.5 tabular-nums text-[11px]">
+              <span style={{ color: 'var(--tv-text-sec)' }}>
+                O
+                <span
+                  className="ml-0.5"
+                  style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}
+                >
+                  {formatCompactPrice(legendBar.open)}
+                </span>
+              </span>
+              <span style={{ color: 'var(--tv-text-sec)' }}>
+                H
+                <span
+                  className="ml-0.5"
+                  style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}
+                >
+                  {formatCompactPrice(legendBar.high)}
+                </span>
+              </span>
+              <span style={{ color: 'var(--tv-text-sec)' }}>
+                L
+                <span
+                  className="ml-0.5"
+                  style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}
+                >
+                  {formatCompactPrice(legendBar.low)}
+                </span>
+              </span>
+              <span style={{ color: 'var(--tv-text-sec)' }}>
+                C
+                <span
+                  className="ml-0.5"
+                  style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}
+                >
+                  {formatCompactPrice(legendBar.close)}
+                </span>
+              </span>
+              <span style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}>
+                {change >= 0 ? '+' : ''}
+                {formatCompactPrice(change)} ({changePct >= 0 ? '+' : ''}
+                {changePct.toFixed(2)}%)
+              </span>
+              <span style={{ color: 'var(--tv-text-sec)' }}>
+                Vol{' '}
+                <span style={{ color: 'var(--tv-text)' }}>
+                  {formatCompactVol(legendBar.volume)}
+                </span>
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Main-pane indicator rows */}
+        {mainIndicators.map((ind) => {
+          const computed = legendInds.find((v) => v.id === ind.id);
+          return (
+            <div
+              key={ind.id}
+              className="pointer-events-auto inline-flex items-center gap-1.5 w-fit px-1 py-0.5 rounded text-[11px] leading-none"
+            >
+              <span
+                className="font-medium"
+                style={{
+                  color: ind.visible ? 'var(--tv-text)' : 'var(--tv-text-sec)',
+                  opacity: ind.visible ? 1 : 0.55,
+                }}
+              >
+                {ind.name}
+              </span>
+              {ind.visible &&
+                computed?.values.map((v, idx) => (
+                  <span key={idx} className="tabular-nums" style={{ color: v.color }}>
+                    {v.value !== null && Number.isFinite(v.value)
+                      ? Math.abs(v.value) >= 100
+                        ? v.value.toFixed(2)
+                        : v.value.toFixed(4)
+                      : '—'}
+                  </span>
+                ))}
+              <span className="inline-flex items-center gap-0.5 ml-1 opacity-75 hover:opacity-100">
+                <button
+                  type="button"
+                  title={ind.visible ? 'Hide indicator' : 'Show indicator'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleIndicatorVisibilityOnChart(chart.id, ind.id);
+                  }}
+                  className="p-0.5 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
+                >
+                  {ind.visible ? <IconEye size={12} /> : <IconEyeOff size={12} />}
+                </button>
+                <button
+                  type="button"
+                  title="Indicator settings"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditingIndicator({ chartId: chart.id, indicatorId: ind.id });
+                  }}
+                  className="p-0.5 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
+                >
+                  <IconSettings size={11} />
+                </button>
+                <button
+                  type="button"
+                  title="Remove indicator"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    removeIndicatorFromChart(chart.id, ind.id);
+                  }}
+                  className="p-0.5 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
+                >
+                  <IconClose size={11} />
+                </button>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Per-Sub-Pane Floating Legends rendered directly inside each sub-pane */}
+      {subPanes.map((paneRect) => {
+        const paneIndicators = chart.indicators.filter(
+          (ind) => getIndicatorPaneId(ind) === paneRect.id,
+        );
+        if (paneIndicators.length === 0) return null;
+
+        return (
+          <div
+            key={paneRect.id}
+            style={{ top: `${paneRect.top + 3}px` }}
+            className={`pointer-events-none absolute ${legendLeftOffset} ${legendRightOffset} z-10 flex flex-col gap-0.5`}
+          >
+            {paneIndicators.map((ind) => {
+              const computed = legendInds.find((v) => v.id === ind.id);
+              return (
+                <div
+                  key={ind.id}
+                  className="pointer-events-auto inline-flex items-center gap-1.5 w-fit px-1 py-0.5 rounded text-[11px] leading-none"
+                >
+                  <span className="font-medium" style={{ color: 'var(--tv-text)' }}>
+                    {ind.name}
+                  </span>
+                  {!paneRect.collapsed &&
+                    computed?.values.map((v, idx) => (
+                      <span key={idx} className="tabular-nums" style={{ color: v.color }}>
+                        {v.value !== null && Number.isFinite(v.value)
+                          ? Math.abs(v.value) >= 100
+                            ? v.value.toFixed(2)
+                            : v.value.toFixed(4)
+                          : '—'}
+                      </span>
+                    ))}
+                  <span className="inline-flex items-center gap-0.5 ml-1 opacity-75 hover:opacity-100">
+                    <button
+                      type="button"
+                      title={paneRect.collapsed ? 'Expand pane' : 'Collapse pane'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        engineRef.current?.collapsePane(paneRect.id);
+                      }}
+                      className="p-0.5 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
+                    >
+                      {paneRect.collapsed ? (
+                        <IconChevronUp size={11} />
+                      ) : (
+                        <IconChevronDown size={11} />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      title="Indicator settings"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingIndicator({ chartId: chart.id, indicatorId: ind.id });
+                      }}
+                      className="p-0.5 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
+                    >
+                      <IconSettings size={11} />
+                    </button>
+                    <button
+                      type="button"
+                      title="Remove sub-pane indicator"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeIndicatorFromChart(chart.id, ind.id);
+                      }}
+                      className="p-0.5 rounded hover:bg-[var(--tv-hover)] cursor-pointer border-0 bg-transparent text-[var(--tv-text-sec)]"
+                    >
+                      <IconClose size={11} />
+                    </button>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
+
+      {/* Floating Selected Drawing Toolbar */}
+      {selectedDrawing && (
+        <div
+          className="tv-popover absolute top-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 px-2 py-1"
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <span className="text-[11px] font-medium px-1" style={{ color: 'var(--tv-text-sec)' }}>
+            {selectedDrawing.type}
+          </span>
+          <div className="tv-divider-v" />
+          {DRAWING_COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() =>
+                engineRef.current?.updateDrawingStyle(selectedDrawing.id, { color: c })
+              }
+              className="w-3.5 h-3.5 rounded-full cursor-pointer border"
+              style={{
+                backgroundColor: c,
+                borderColor:
+                  selectedDrawing.style.color === c ? '#FFFFFF' : 'var(--tv-border)',
+              }}
+              title={`Color ${c}`}
+            />
+          ))}
+          <div className="tv-divider-v" />
+          {[1, 2, 3].map((lw) => (
+            <button
+              key={lw}
+              type="button"
+              onClick={() =>
+                engineRef.current?.updateDrawingStyle(selectedDrawing.id, {
+                  lineWidth: lw,
+                })
+              }
+              className={`tv-btn h-6 px-1.5 text-[11px] ${
+                selectedDrawing.style.lineWidth === lw ? 'is-active' : ''
+              }`}
+            >
+              {lw}px
+            </button>
+          ))}
+          <div className="tv-divider-v" />
+          <button
+            type="button"
+            title="Drawing Properties"
+            onClick={() =>
+              setEditingDrawing({
+                chartId: chart.id,
+                symbol: chart.symbol,
+                drawingId: selectedDrawing.id,
+              })
+            }
+            className="tv-btn h-6 w-6 p-0"
+          >
+            <IconSettings size={13} />
+          </button>
+          <button
+            type="button"
+            title={selectedDrawing.locked ? 'Unlock' : 'Lock'}
+            onClick={() => engineRef.current?.toggleDrawingLocked(selectedDrawing.id)}
+            className={`tv-btn h-6 w-6 p-0 ${selectedDrawing.locked ? 'is-active' : ''}`}
+          >
+            {selectedDrawing.locked ? <IconLock size={12} /> : <IconUnlock size={12} />}
+          </button>
+          <button
+            type="button"
+            title="Clone Drawing"
+            onClick={() => engineRef.current?.cloneDrawing(selectedDrawing.id)}
+            className="tv-btn h-6 w-6 p-0"
+          >
+            <IconCopy size={12} />
+          </button>
+          <button
+            type="button"
+            onClick={() => engineRef.current?.deleteSelectedDrawing()}
+            className="tv-btn h-6 px-1.5 text-[11px]"
+            style={{ color: 'var(--tv-down)' }}
+          >
+            Delete
+          </button>
+        </div>
+      )}
+
+      {/* Bottom-Right Price Scale Quick Toggles (% / log / auto) */}
+      {appearance.priceAxisSide !== 'none' && (
+        <div
+          className="absolute bottom-[4px] z-10 flex items-center gap-0.5 px-1"
+          style={{
+            backgroundColor: 'var(--tv-surface)',
+            height: '22px',
+            right: appearance.priceAxisSide === 'right' ? '4px' : undefined,
+            left: appearance.priceAxisSide === 'left' ? '4px' : undefined,
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            title="Percentage scale"
+            onClick={() =>
+              updateChartState(chart.id, {
+                priceScaleMode:
+                  chart.priceScaleMode === 'percentage' ? 'normal' : 'percentage',
+              })
+            }
+            className={`px-1 h-4 text-[10px] rounded border-0 cursor-pointer bg-transparent ${
+              chart.priceScaleMode === 'percentage'
+                ? 'text-[var(--tv-accent)] font-semibold'
+                : 'text-[var(--tv-text-sec)] hover:text-[var(--tv-text)]'
+            }`}
+          >
+            %
+          </button>
+          <button
+            type="button"
+            title="Logarithmic scale"
+            onClick={() =>
+              updateChartState(chart.id, {
+                priceScaleMode:
+                  chart.priceScaleMode === 'logarithmic' ? 'normal' : 'logarithmic',
+              })
+            }
+            className={`px-1 h-4 text-[10px] rounded border-0 cursor-pointer bg-transparent ${
+              chart.priceScaleMode === 'logarithmic'
+                ? 'text-[var(--tv-accent)] font-semibold'
+                : 'text-[var(--tv-text-sec)] hover:text-[var(--tv-text)]'
+            }`}
+          >
+            log
+          </button>
+          <button
+            type="button"
+            title="Auto fit price scale"
+            onClick={() => {
+              const next = engineRef.current?.toggleAutoScale() ?? true;
+              setAutoScaleOn(next);
+            }}
+            className={`px-1 h-4 text-[10px] rounded border-0 cursor-pointer bg-transparent ${
+              autoScaleOn
+                ? 'text-[var(--tv-accent)] font-semibold'
+                : 'text-[var(--tv-text-sec)] hover:text-[var(--tv-text)]'
+            }`}
+          >
+            auto
+          </button>
+        </div>
+      )}
+
+      {/* Right-Click Context Menu */}
+      {contextMenu && (
+        <ChartContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          price={contextMenu.price}
+          symbol={chart.symbol}
+          drawing={contextMenu.drawing}
+          onAddAlertAtPrice={(px) => setAlertModalOpen(true, px)}
+          onPlaceLimitOrder={(side, px) => {
+            const mark =
+              useWorkspaceStore.getState().lastPrices[chart.symbol] ?? px;
+            paperEngine.placeOrder(
+              {
+                symbol: chart.symbol,
+                side,
+                type: 'limit',
+                quantity: 0.1,
+                price: px,
+              },
+              mark,
+            );
+            syncPaperAccount();
+            pushToast(
+              'Limit Order Placed',
+              `${side.toUpperCase()} 0.1 ${chart.symbol} @ ${px.toFixed(2)}`,
+              'trade',
+            );
+          }}
+          onResetView={() => engineRef.current?.resetChartView()}
+          onCopyPrice={(px) => {
+            void navigator.clipboard?.writeText(px.toFixed(2));
+            pushToast('Price Copied', `${px.toFixed(2)} copied to clipboard`, 'info');
+          }}
+          onEditDrawing={(d) =>
+            setEditingDrawing({
+              chartId: chart.id,
+              symbol: chart.symbol,
+              drawingId: d.id,
+            })
+          }
+          onToggleLockDrawing={(id) => engineRef.current?.toggleDrawingLocked(id)}
+          onCloneDrawing={(id) => engineRef.current?.cloneDrawing(id)}
+          onDeleteDrawing={(id) => {
+            engineRef.current?.selectDrawing(id);
+            engineRef.current?.deleteSelectedDrawing();
+          }}
+          onOpenSettings={() => setSettingsModalOpen(true)}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
+
+      {loading && (
+        <div
+          className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs"
+          style={{ color: 'var(--tv-text-sec)' }}
+        >
+          Loading {chart.symbol}...
+        </div>
+      )}
+    </div>
+  );
+}

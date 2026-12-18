@@ -1,0 +1,579 @@
+export interface Bar {
+  /** UTC epoch seconds */
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export type Interval =
+  | '1m'
+  | '3m'
+  | '5m'
+  | '15m'
+  | '30m'
+  | '1h'
+  | '2h'
+  | '4h'
+  | '1d'
+  | '1w';
+
+export const ALL_INTERVALS: readonly Interval[] = [
+  '1m',
+  '3m',
+  '5m',
+  '15m',
+  '30m',
+  '1h',
+  '2h',
+  '4h',
+  '1d',
+  '1w',
+] as const;
+
+export function intervalToSeconds(interval: Interval): number {
+  switch (interval) {
+    case '1m':
+      return 60;
+    case '3m':
+      return 180;
+    case '5m':
+      return 300;
+    case '15m':
+      return 900;
+    case '30m':
+      return 1800;
+    case '1h':
+      return 3600;
+    case '2h':
+      return 7200;
+    case '4h':
+      return 14400;
+    case '1d':
+      return 86400;
+    case '1w':
+      return 604800;
+  }
+}
+
+export interface SymbolInfo {
+  symbol: string;
+  ticker: string;
+  name: string;
+  exchange: string;
+  type: 'crypto' | 'spot' | 'futures' | 'mock';
+  pricescale: number;
+  minMove: number;
+  baseAsset?: string;
+  quoteAsset?: string;
+}
+
+export interface Ticker24h {
+  symbol: string;
+  lastPrice: number;
+  priceChange: number;
+  priceChangePercent: number;
+  high24h: number;
+  low24h: number;
+  volume24h: number;
+}
+
+export type ChartStyle =
+  | 'candles'
+  | 'hollow'
+  | 'bars'
+  | 'line'
+  | 'area'
+  | 'heikin_ashi';
+
+export type PriceScaleMode =
+  | 'normal'
+  | 'logarithmic'
+  | 'percentage'
+  | 'indexed100';
+
+export type PriceAxisSide = 'right' | 'left' | 'none';
+
+export type ThemeMode = 'dark' | 'pure-black' | 'light';
+
+export interface ChartTheme {
+  mode: ThemeMode;
+  bg: string;
+  surface: string;
+  hover: string;
+  gutter: string;
+  border: string;
+  textPrimary: string;
+  textSecondary: string;
+  grid: string;
+  crosshair: string;
+  crosshairLabelBg: string;
+  crosshairLabelText: string;
+  upColor: string;
+  downColor: string;
+  accent: string;
+  selectionBg: string;
+}
+
+export const DARK_THEME: ChartTheme = {
+  mode: 'dark',
+  bg: '#060709',
+  surface: '#0B0D12',
+  hover: '#131720',
+  gutter: '#0F1218',
+  border: '#1D222D',
+  textPrimary: '#F4F6FA',
+  textSecondary: '#8A93A5',
+  grid: 'rgba(255,255,255,0.045)',
+  crosshair: 'rgba(255,255,255,0.42)',
+  crosshairLabelBg: '#1A1E29',
+  crosshairLabelText: '#FFFFFF',
+  upColor: '#089981',
+  downColor: '#F23645',
+  accent: '#2962FF',
+  selectionBg: 'rgba(41,98,255,0.18)',
+};
+
+export const PURE_BLACK_THEME: ChartTheme = {
+  mode: 'pure-black',
+  bg: '#000000',
+  surface: '#07080B',
+  hover: '#11141B',
+  gutter: '#0A0C10',
+  border: '#1A1E28',
+  textPrimary: '#FFFFFF',
+  textSecondary: '#8A93A5',
+  grid: 'rgba(255,255,255,0.04)',
+  crosshair: 'rgba(255,255,255,0.44)',
+  crosshairLabelBg: '#161922',
+  crosshairLabelText: '#FFFFFF',
+  upColor: '#089981',
+  downColor: '#F23645',
+  accent: '#2962FF',
+  selectionBg: 'rgba(41,98,255,0.2)',
+};
+
+export const LIGHT_THEME: ChartTheme = {
+  mode: 'light',
+  bg: '#FFFFFF',
+  surface: '#FFFFFF',
+  hover: '#F5F6F8',
+  gutter: '#EBECEF',
+  border: '#E5E7EB',
+  textPrimary: '#0B0D11',
+  textSecondary: '#5E6675',
+  grid: 'rgba(0,0,0,0.045)',
+  crosshair: 'rgba(11,13,17,0.42)',
+  crosshairLabelBg: '#111318',
+  crosshairLabelText: '#FFFFFF',
+  upColor: '#089981',
+  downColor: '#F23645',
+  accent: '#2962FF',
+  selectionBg: 'rgba(41,98,255,0.12)',
+};
+
+export function getThemeTokens(mode: ThemeMode): ChartTheme {
+  switch (mode) {
+    case 'pure-black':
+      return PURE_BLACK_THEME;
+    case 'light':
+      return LIGHT_THEME;
+    case 'dark':
+    default:
+      return DARK_THEME;
+  }
+}
+
+export type DataSourceKind = 'mock' | 'binance' | 'okx';
+
+export interface HistoryRequest {
+  symbol: string;
+  interval: Interval;
+  to?: number;
+  limit?: number;
+}
+
+export interface HistoryResponse {
+  bars: Bar[];
+  noMoreData: boolean;
+}
+
+export type BarCallback = (bar: Bar) => void;
+export type TickerCallback = (ticker: Ticker24h) => void;
+
+export interface IDatafeed {
+  readonly id: string;
+  getSymbols(query?: string): Promise<SymbolInfo[]>;
+  resolveSymbol(symbol: string): Promise<SymbolInfo | null>;
+  getHistory(req: HistoryRequest): Promise<HistoryResponse>;
+  subscribeBars(
+    symbol: string,
+    interval: Interval,
+    onBar: BarCallback,
+  ): () => void;
+  subscribeTickers?(symbols: string[], onTicker: TickerCallback): () => void;
+  getTickers?(symbols: string[]): Promise<Ticker24h[]>;
+}
+
+export interface IStorageAdapter {
+  get<T>(store: string, key: string): Promise<T | null>;
+  set<T>(store: string, key: string, value: T): Promise<void>;
+  delete(store: string, key: string): Promise<void>;
+  getAll<T>(store: string): Promise<Array<{ key: string; value: T }>>;
+  clear(store: string): Promise<void>;
+}
+
+// ============================================================================
+// Drawings
+// ============================================================================
+
+export type MagnetMode = 'off' | 'weak' | 'strong';
+
+export type DrawingType =
+  | 'trendline'
+  | 'ray'
+  | 'extended_line'
+  | 'hline'
+  | 'vline'
+  | 'channel'
+  | 'fib_retracement'
+  | 'rect'
+  | 'price_range'
+  | 'text'
+  | 'arrow';
+
+export interface DrawingPoint {
+  time: number;
+  price: number;
+  logicalFallback?: number;
+}
+
+export interface DrawingStyle {
+  color: string;
+  lineWidth: number;
+  lineStyle: 'solid' | 'dashed' | 'dotted';
+  fillColor?: string;
+  fillOpacity?: number;
+  fontSize?: number;
+  showLabels?: boolean;
+  extendLeft?: boolean;
+  extendRight?: boolean;
+}
+
+export interface DrawingObject {
+  id: string;
+  type: DrawingType;
+  paneId: string;
+  points: DrawingPoint[];
+  style: DrawingStyle;
+  text?: string;
+  visible: boolean;
+  locked: boolean;
+  zIndex: number;
+  createdAt: number;
+}
+
+// ============================================================================
+// Indicators & Scripts
+// ============================================================================
+
+export type BuiltinIndicatorType =
+  | 'MA'
+  | 'EMA'
+  | 'WMA'
+  | 'BOLL'
+  | 'VWAP'
+  | 'SAR'
+  | 'VOL'
+  | 'MACD'
+  | 'RSI'
+  | 'KDJ'
+  | 'ATR'
+  | 'OBV';
+
+export type IndicatorType = BuiltinIndicatorType | 'PINE_SCRIPT';
+
+export interface IndicatorConfig {
+  id: string;
+  type: IndicatorType;
+  name: string;
+  pane: 'main' | 'sub';
+  paneId?: string;
+  visible: boolean;
+  params: Record<string, number | string | boolean>;
+  colors?: Record<string, string>;
+  scriptSource?: string;
+  scriptResult?: ScriptExecutionResult;
+}
+
+export interface PlotSeries {
+  id: string;
+  title: string;
+  values: (number | null)[];
+  color: string;
+  lineWidth: number;
+  style: 'line' | 'histogram' | 'area' | 'circles' | 'stepline';
+  colors?: (string | null)[];
+}
+
+export interface PlotHLine {
+  id: string;
+  price: number;
+  title?: string;
+  color: string;
+  lineStyle: 'solid' | 'dashed' | 'dotted';
+  lineWidth: number;
+}
+
+export interface PlotShape {
+  id: string;
+  title?: string;
+  indices: number[];
+  shape: 'triangleup' | 'triangledown' | 'circle' | 'cross' | 'diamond';
+  location: 'abovebar' | 'belowbar' | 'top' | 'bottom' | 'absolute';
+  color: string;
+  text?: string;
+  values?: (number | null)[];
+}
+
+export interface PlotFill {
+  id: string;
+  plot1Id: string;
+  plot2Id: string;
+  color: string;
+  opacity: number;
+}
+
+export interface BgColorPoint {
+  index: number;
+  color: string;
+}
+
+export interface IndicatorComputeResult {
+  id: string;
+  name: string;
+  pane: 'main' | 'sub';
+  plots: PlotSeries[];
+  hlines: PlotHLine[];
+  shapes: PlotShape[];
+  fills: PlotFill[];
+  bgcolors: BgColorPoint[];
+  lastValues: Array<{ title: string; value: number | null; color: string }>;
+}
+
+export interface ScriptDiagnostic {
+  line: number;
+  column: number;
+  endLine?: number;
+  endColumn?: number;
+  severity: 'error' | 'warning';
+  message: string;
+}
+
+export interface ScriptInputDef {
+  id: string;
+  title: string;
+  type: 'int' | 'float' | 'bool' | 'color';
+  defaultValue: number | boolean | string;
+  min?: number;
+  max?: number;
+  step?: number;
+}
+
+export interface ScriptExecutionResult {
+  ok: boolean;
+  title: string;
+  overlay: boolean;
+  inputs: ScriptInputDef[];
+  plots: PlotSeries[];
+  hlines: PlotHLine[];
+  shapes: PlotShape[];
+  fills: PlotFill[];
+  bgcolors: BgColorPoint[];
+  diagnostics: ScriptDiagnostic[];
+  executionMs: number;
+}
+
+// ============================================================================
+// Alerts
+// ============================================================================
+
+export type AlertCondition =
+  | 'price_above'
+  | 'price_below'
+  | 'crossing_up'
+  | 'crossing_down'
+  | 'percent_change';
+
+export type AlertFrequency = 'once' | 'once_per_bar' | 'every_time';
+
+export interface AlertRule {
+  id: string;
+  symbol: string;
+  interval: Interval;
+  condition: AlertCondition;
+  targetValue: number;
+  frequency: AlertFrequency;
+  active: boolean;
+  note?: string;
+  lastBarTimeTriggered?: number;
+  triggerCount: number;
+  createdAt: number;
+}
+
+export interface AlertTriggerEvent {
+  alertId: string;
+  symbol: string;
+  interval: Interval;
+  condition: AlertCondition;
+  targetValue: number;
+  actualPrice: number;
+  barTime: number;
+  triggeredAt: number;
+  note?: string;
+}
+
+// ============================================================================
+// Paper Trading
+// ============================================================================
+
+export type OrderSide = 'buy' | 'sell';
+export type OrderType = 'market' | 'limit' | 'stop';
+export type OrderStatus = 'open' | 'filled' | 'cancelled';
+
+export interface PaperOrder {
+  id: string;
+  symbol: string;
+  side: OrderSide;
+  type: OrderType;
+  quantity: number;
+  price?: number;
+  stopPrice?: number;
+  takeProfit?: number;
+  stopLoss?: number;
+  status: OrderStatus;
+  filledPrice?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PaperPosition {
+  symbol: string;
+  side: 'long' | 'short';
+  quantity: number;
+  entryPrice: number;
+  markPrice: number;
+  unrealizedPnl: number;
+  unrealizedPnlPercent: number;
+  takeProfit?: number;
+  stopLoss?: number;
+  updatedAt: number;
+}
+
+export interface PaperTrade {
+  id: string;
+  orderId: string;
+  symbol: string;
+  side: OrderSide;
+  quantity: number;
+  price: number;
+  realizedPnl: number;
+  fee: number;
+  timestamp: number;
+}
+
+export interface PaperAccount {
+  initialBalance: number;
+  balance: number;
+  equity: number;
+  realizedPnl: number;
+  unrealizedPnl: number;
+  positions: Record<string, PaperPosition>;
+  orders: PaperOrder[];
+  trades: PaperTrade[];
+}
+
+// ============================================================================
+// Workspace, Appearance, Engine Metrics & Multi-Chart Sync
+// ============================================================================
+
+export type LayoutMode = '1' | '2h' | '2v' | '3' | '4' | '6';
+
+export type Locale = 'zh-CN' | 'en-US';
+
+export type TimeRangePreset =
+  | '1D'
+  | '5D'
+  | '1M'
+  | '3M'
+  | '6M'
+  | 'YTD'
+  | '1Y'
+  | '5Y'
+  | 'ALL';
+
+export type RendererBackendKind = 'canvas2d' | 'webgl2';
+
+export type CandleColorScheme = 'international' | 'asian';
+
+export interface ChartAppearanceSettings {
+  locale: Locale;
+  showGrid: boolean;
+  showWatermark: boolean;
+  showCountdown: boolean;
+  showHighLowLabels: boolean;
+  showIndicatorAxisLabels: boolean;
+  priceAxisSide: PriceAxisSide;
+  candleColorScheme: CandleColorScheme;
+  rendererBackend: RendererBackendKind;
+  proxyUrl: string;
+}
+
+export interface PaneRectInfo {
+  id: string;
+  isMain: boolean;
+  top: number;
+  height: number;
+  collapsed: boolean;
+}
+
+export interface RenderMetrics {
+  backend: RendererBackendKind;
+  lastFrameMs: number;
+  avgFrameMs: number;
+  barCount: number;
+  visibleBars: number;
+}
+
+export interface SyncOptions {
+  crosshair: boolean;
+  symbol: boolean;
+  interval: boolean;
+  timeRange: boolean;
+}
+
+export interface ChartPaneWorkspaceState {
+  id: string;
+  symbol: string;
+  interval: Interval;
+  chartStyle: ChartStyle;
+  priceScaleMode: PriceScaleMode;
+  indicators: IndicatorConfig[];
+}
+
+export interface WorkspaceSnapshot {
+  version: number;
+  layout: LayoutMode;
+  activeChartId: string;
+  theme: ThemeMode;
+  dataSource: DataSourceKind;
+  sync: SyncOptions;
+  watchlist: string[];
+  charts: ChartPaneWorkspaceState[];
+  drawingsBySymbol: Record<string, DrawingObject[]>;
+  appearance?: ChartAppearanceSettings;
+  favoriteTools?: DrawingType[];
+  savedAt: number;
+}

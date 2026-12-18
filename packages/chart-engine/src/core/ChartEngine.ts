@@ -1,0 +1,1450 @@
+import {
+  DARK_THEME,
+  getThemeTokens,
+  intervalToSeconds,
+  type AlertRule,
+  type Bar,
+  type CandleColorScheme,
+  type ChartStyle,
+  type ChartTheme,
+  type DrawingObject,
+  type DrawingStyle,
+  type DrawingType,
+  type IndicatorComputeResult,
+  type IndicatorConfig,
+  type Interval,
+  type MagnetMode,
+  type PaneRectInfo,
+  type PaperOrder,
+  type PaperPosition,
+  type PriceAxisSide,
+  type PriceScaleMode,
+  type RenderMetrics,
+  type RendererBackendKind,
+  type SymbolInfo,
+  type ThemeMode,
+} from '@tradiya/shared';
+import { ColumnarBarStore } from '../model/ColumnarBarStore';
+import { TimeScale, type LogicalRange, type TimeTickMark } from '../model/TimeScale';
+import { createCanvasBackend } from '../renderer/Canvas2DBackend';
+import type { IRendererBackend } from '../renderer/IRendererBackend';
+import { GridRenderer } from '../primitives/GridRenderer';
+import { SeriesRenderer, formatBarCountdown } from '../primitives/SeriesRenderer';
+import { AxisRenderer } from '../primitives/AxisRenderer';
+import { CrosshairRenderer, type MeasurementState } from '../primitives/CrosshairRenderer';
+import { IndicatorEngine } from '../indicators/IndicatorEngine';
+import { DrawingManager } from '../drawings/DrawingManager';
+import { DrawingRenderer } from '../drawings/DrawingRenderer';
+import { TradingOverlay } from '../overlays/TradingOverlay';
+import {
+  InteractionController,
+  type ContextMenuPayload,
+  type InteractionHost,
+} from '../interaction/InteractionController';
+import { InvalidationScheduler, type InvalidationLevel } from './InvalidationScheduler';
+import { Pane } from './Pane';
+
+export interface CrosshairMoveEvent {
+  time: number | null;
+  price: number | null;
+  index: number | null;
+  bar: Bar | null;
+  paneId: string | null;
+  indicatorValues: ReturnType<IndicatorEngine['getValuesAt']>;
+}
+
+export interface ChartEngineCallbacks {
+  onCrosshairMove?: (event: CrosshairMoveEvent) => void;
+  onVisibleRangeChange?: (range: LogicalRange) => void;
+  onNeedMoreHistory?: (earliestTime: number) => void;
+  onDrawingsChange?: (drawings: DrawingObject[]) => void;
+  onSelectionChange?: (selectedId: string | null) => void;
+  onOrderDrag?: (
+    orderId: string,
+    newPrice: number,
+    field?: 'price' | 'takeProfit' | 'stopLoss',
+  ) => void;
+  onOrderLineDragged?: (
+    orderId: string,
+    newPrice: number,
+    field?: 'price' | 'takeProfit' | 'stopLoss',
+  ) => void;
+  onClosePositionClick?: (symbol: string) => void;
+  onCancelOrderClick?: (orderId: string) => void;
+  onContextMenu?: (payload: ContextMenuPayload) => void;
+  onLayoutChange?: (panes: PaneRectInfo[]) => void;
+  onRenderMetrics?: (metrics: RenderMetrics) => void;
+}
+
+export interface ChartEngineOptions extends ChartEngineCallbacks {
+  symbol?: SymbolInfo;
+  interval?: Interval;
+  theme?: ChartTheme | ThemeMode;
+  chartStyle?: ChartStyle;
+  priceScaleMode?: PriceScaleMode;
+  priceAxisSide?: PriceAxisSide;
+  showGrid?: boolean;
+  showWatermark?: boolean;
+  showCountdown?: boolean;
+  candleColorScheme?: CandleColorScheme;
+  rendererBackend?: RendererBackendKind;
+}
+
+const TIME_AXIS_HEIGHT = 28;
+const PRICE_AXIS_WIDTH = 72;
+const DIVIDER_HEIGHT = 4;
+const MIN_PANE_HEIGHT = 60;
+
+export class ChartEngine implements InteractionHost {
+  readonly store = new ColumnarBarStore();
+  readonly timeScale = new TimeScale();
+  readonly drawingManager = new DrawingManager();
+  readonly indicatorEngine = new IndicatorEngine();
+  readonly tradingOverlay = new TradingOverlay();
+
+  private readonly gridRenderer = new GridRenderer();
+  private readonly seriesRenderer = new SeriesRenderer();
+  private readonly axisRenderer = new AxisRenderer();
+  private readonly crosshairRenderer = new CrosshairRenderer();
+  private readonly drawingRenderer = new DrawingRenderer();
+
+  private readonly scheduler: InvalidationScheduler;
+  private readonly interaction: InteractionController;
+
+  private readonly doc: Document;
+  private readonly rootEl: HTMLDivElement;
+  private readonly panesEl: HTMLDivElement;
+  private readonly timeAxisRowEl: HTMLDivElement;
+  private readonly timeAxisCanvas: HTMLCanvasElement;
+  private readonly timeAxisSpacerEl: HTMLDivElement;
+  private readonly timeAxisBackend: IRendererBackend;
+
+  private resizeObserver: ResizeObserver | null = null;
+  private countdownTimer: ReturnType<typeof setInterval> | null = null;
+
+  private panes: Pane[] = [];
+  private dividers: HTMLDivElement[] = [];
+
+  private symbolInfo: SymbolInfo = {
+    symbol: 'BTCUSDT',
+    ticker: 'BTCUSDT',
+    name: 'BTC / USDT',
+    exchange: 'MOCK',
+    type: 'crypto',
+    pricescale: 100,
+    minMove: 0.01,
+  };
+  private interval: Interval = '15m';
+  private theme: ChartTheme = DARK_THEME;
+  private chartStyle: ChartStyle = 'candles';
+  private priceAxisSide: PriceAxisSide = 'right';
+  private showGrid = true;
+  private showWatermark = true;
+  private showCountdown = true;
+  private candleColorScheme: CandleColorScheme = 'international';
+  private rendererBackend: RendererBackendKind = 'canvas2d';
+  private hideAllDrawings = false;
+  private lockAllDrawings = false;
+
+  private frameTimesMs: number[] = [];
+  private lastLayoutSignature = '';
+
+  private indicatorConfigs: IndicatorConfig[] = [];
+  private positions: PaperPosition[] = [];
+  private orders: PaperOrder[] = [];
+  private alerts: AlertRule[] = [];
+
+  private activeTool: DrawingType | null = null;
+  private magnetMode: MagnetMode = 'off';
+  private draftDrawing: DrawingObject | null = null;
+  private measurement: MeasurementState | null = null;
+
+  private crosshairX: number | null = null;
+  private crosshairY: number | null = null;
+  private crosshairPaneId: string | null = null;
+  private crosshairTime: number | null = null;
+  private crosshairPrice: number | null = null;
+
+  private containerWidth = 800;
+  private containerHeight = 500;
+  private dpr = 1;
+  private lastHistoryRequestTime: number | null = null;
+  private callbacks: ChartEngineCallbacks = {};
+  private destroyed = false;
+
+  constructor(
+    private readonly container: HTMLElement,
+    options: ChartEngineOptions = {},
+  ) {
+    this.doc = container.ownerDocument ?? document;
+    if (options.symbol) this.symbolInfo = options.symbol;
+    if (options.interval) this.interval = options.interval;
+    if (options.candleColorScheme) this.candleColorScheme = options.candleColorScheme;
+    if (options.rendererBackend) this.rendererBackend = options.rendererBackend;
+    if (options.theme) {
+      const baseTheme =
+        typeof options.theme === 'string' ? getThemeTokens(options.theme) : options.theme;
+      this.theme = this.applyCandleColorScheme(baseTheme);
+    } else {
+      this.theme = this.applyCandleColorScheme(DARK_THEME);
+    }
+    if (options.chartStyle) this.chartStyle = options.chartStyle;
+    if (options.priceAxisSide) this.priceAxisSide = options.priceAxisSide;
+    if (options.showGrid !== undefined) this.showGrid = options.showGrid;
+    if (options.showWatermark !== undefined) this.showWatermark = options.showWatermark;
+    if (options.showCountdown !== undefined) this.showCountdown = options.showCountdown;
+
+    this.callbacks = {
+      onCrosshairMove: options.onCrosshairMove,
+      onVisibleRangeChange: options.onVisibleRangeChange,
+      onNeedMoreHistory: options.onNeedMoreHistory,
+      onDrawingsChange: options.onDrawingsChange,
+      onSelectionChange: options.onSelectionChange,
+      onOrderDrag: options.onOrderDrag,
+      onOrderLineDragged: options.onOrderLineDragged,
+      onClosePositionClick: options.onClosePositionClick,
+      onCancelOrderClick: options.onCancelOrderClick,
+      onContextMenu: options.onContextMenu,
+      onLayoutChange: options.onLayoutChange,
+      onRenderMetrics: options.onRenderMetrics,
+    };
+
+    // Build DOM skeleton
+    this.rootEl = this.doc.createElement('div');
+    this.rootEl.style.position = 'relative';
+    this.rootEl.style.display = 'flex';
+    this.rootEl.style.flexDirection = 'column';
+    this.rootEl.style.width = '100%';
+    this.rootEl.style.height = '100%';
+    this.rootEl.style.overflow = 'hidden';
+    this.rootEl.style.userSelect = 'none';
+    this.rootEl.style.backgroundColor = this.theme.bg;
+
+    this.panesEl = this.doc.createElement('div');
+    this.panesEl.style.position = 'relative';
+    this.panesEl.style.flex = '1 1 auto';
+    this.panesEl.style.display = 'flex';
+    this.panesEl.style.flexDirection = 'column';
+    this.panesEl.style.overflow = 'hidden';
+
+    this.timeAxisRowEl = this.doc.createElement('div');
+    this.timeAxisRowEl.style.display = 'flex';
+    this.timeAxisRowEl.style.flexDirection = 'row';
+    this.timeAxisRowEl.style.height = `${TIME_AXIS_HEIGHT}px`;
+    this.timeAxisRowEl.style.flex = `0 0 ${TIME_AXIS_HEIGHT}px`;
+    this.timeAxisRowEl.style.width = '100%';
+
+    this.timeAxisCanvas = this.doc.createElement('canvas');
+    this.timeAxisCanvas.style.flex = '1 1 auto';
+    this.timeAxisCanvas.style.display = 'block';
+    this.timeAxisBackend = createCanvasBackend(this.timeAxisCanvas);
+
+    this.timeAxisSpacerEl = this.doc.createElement('div');
+    this.timeAxisSpacerEl.style.flex = `0 0 ${PRICE_AXIS_WIDTH}px`;
+    this.timeAxisSpacerEl.style.backgroundColor = this.theme.surface;
+    this.timeAxisSpacerEl.style.borderTop = `1px solid ${this.theme.border}`;
+    this.timeAxisSpacerEl.style.borderLeft = `1px solid ${this.theme.border}`;
+    this.timeAxisSpacerEl.style.boxSizing = 'border-box';
+
+    this.syncTimeAxisRowOrder();
+    this.rootEl.appendChild(this.panesEl);
+    this.rootEl.appendChild(this.timeAxisRowEl);
+    this.container.appendChild(this.rootEl);
+
+    this.scheduler = new InvalidationScheduler((level) => this.performRender(level));
+    this.interaction = new InteractionController(this);
+    this.interaction.attachTimeAxis(this.timeAxisCanvas);
+
+    // Main pane
+    const mainPane = new Pane(this.doc, {
+      id: 'main',
+      isMain: true,
+      heightRatio: 1,
+      priceScaleMode: options.priceScaleMode ?? 'normal',
+      priceAxisSide: this.priceAxisSide,
+      backendKind: this.rendererBackend,
+    });
+    this.panes.push(mainPane);
+    this.interaction.attachPane(mainPane);
+    this.rebuildPaneDOM();
+
+    this.measureContainer();
+    this.layoutPanes();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        this.measureContainer();
+        this.requestRender('layout');
+      });
+      this.resizeObserver.observe(this.container);
+    }
+
+    if (typeof setInterval === 'function' && typeof window !== 'undefined') {
+      this.countdownTimer = setInterval(() => {
+        if (!this.destroyed && this.showCountdown && this.store.length > 0) {
+          this.renderPriceAxes();
+        }
+      }, 1000);
+    }
+  }
+
+  // =========================================================================
+  // Public API
+  // =========================================================================
+
+  setCallbacks(callbacks: ChartEngineCallbacks): void {
+    this.callbacks = { ...this.callbacks, ...callbacks };
+  }
+
+  setSymbol(symbolInfo: SymbolInfo): void {
+    if (this.destroyed || this.panes.length === 0) return;
+    this.symbolInfo = symbolInfo;
+    this.lastHistoryRequestTime = null;
+    this.requestRender('full');
+  }
+
+  setInterval(interval: Interval): void {
+    if (this.destroyed || this.panes.length === 0) return;
+    this.interval = interval;
+    this.lastHistoryRequestTime = null;
+    this.requestRender('full');
+  }
+
+  getInterval(): Interval {
+    return this.interval;
+  }
+
+  setBars(bars: Bar[]): void {
+    if (this.destroyed || this.panes.length === 0) return;
+    this.store.setBars(bars);
+    this.timeScale.setBaseIndex(Math.max(0, this.store.length - 1));
+    this.lastHistoryRequestTime = null;
+    this.recomputeIndicators();
+    this.requestRender('full');
+  }
+
+  prependBars(bars: Bar[]): number {
+    if (this.destroyed || this.panes.length === 0) return 0;
+    const added = this.store.prependBars(bars);
+    if (added > 0) {
+      this.timeScale.onBarsPrepended(added);
+      this.lastHistoryRequestTime = null;
+      this.recomputeIndicators();
+      this.requestRender('full');
+    }
+    return added;
+  }
+
+  updateBar(bar: Bar): void {
+    if (this.destroyed || this.panes.length === 0) return;
+    const action = this.store.updateBar(bar);
+    if (action === 'ignore') return;
+    this.timeScale.setBaseIndex(Math.max(0, this.store.length - 1));
+    this.recomputeIndicators();
+    this.requestRender('full');
+  }
+
+  setTheme(theme: ChartTheme | ThemeMode): void {
+    if (this.destroyed || this.panes.length === 0) return;
+    const baseTheme = typeof theme === 'string' ? getThemeTokens(theme) : theme;
+    this.theme = this.applyCandleColorScheme(baseTheme);
+    this.rootEl.style.backgroundColor = this.theme.bg;
+    this.timeAxisSpacerEl.style.backgroundColor = this.theme.surface;
+    this.timeAxisSpacerEl.style.borderTop = `1px solid ${this.theme.border}`;
+    this.timeAxisSpacerEl.style.borderLeft = `1px solid ${this.theme.border}`;
+    for (let i = 0; i < this.dividers.length; i++) {
+      this.dividers[i].style.backgroundColor = this.theme.border;
+    }
+    this.recomputeIndicators();
+    this.requestRender('full');
+  }
+
+  getTheme(): ChartTheme {
+    return this.theme;
+  }
+
+  setShowGrid(show: boolean): void {
+    this.showGrid = show;
+    this.requestRender('full');
+  }
+
+  setShowWatermark(show: boolean): void {
+    this.showWatermark = show;
+    this.requestRender('full');
+  }
+
+  setShowCountdown(show: boolean): void {
+    this.showCountdown = show;
+    this.requestRender('light');
+  }
+
+  setCandleColorScheme(scheme: CandleColorScheme): void {
+    this.candleColorScheme = scheme;
+    this.theme = this.applyCandleColorScheme(this.theme);
+    this.recomputeIndicators();
+    this.requestRender('full');
+  }
+
+  getCandleColorScheme(): CandleColorScheme {
+    return this.candleColorScheme;
+  }
+
+  setRendererBackend(kind: RendererBackendKind): void {
+    this.rendererBackend = kind;
+    for (let i = 0; i < this.panes.length; i++) {
+      this.panes[i].setBackendKind(kind);
+    }
+    this.requestRender('full');
+  }
+
+  getRendererBackend(): RendererBackendKind {
+    return this.rendererBackend;
+  }
+
+  setChartStyle(style: ChartStyle): void {
+    this.chartStyle = style;
+    this.requestRender('full');
+  }
+
+  setPriceScaleMode(mode: PriceScaleMode): void {
+    if (this.destroyed || this.panes.length === 0) return;
+    const main = this.getMainPane();
+    main.priceScale.mode = mode;
+    main.priceScale.resetAutoScale();
+    this.requestRender('full');
+  }
+
+  setPriceAxisSide(side: PriceAxisSide): void {
+    if (this.destroyed || this.panes.length === 0) return;
+    this.priceAxisSide = side;
+    for (let i = 0; i < this.panes.length; i++) {
+      this.panes[i].setAxisSide(side);
+    }
+    this.syncTimeAxisRowOrder();
+    this.layoutPanes();
+    this.requestRender('full');
+  }
+
+  toggleAutoScale(): boolean {
+    if (this.destroyed || this.panes.length === 0) return true;
+    const main = this.getMainPane();
+    main.priceScale.autoScale = !main.priceScale.autoScale;
+    this.requestRender('full');
+    return main.priceScale.autoScale;
+  }
+
+  fitContent(): void {
+    if (this.destroyed || this.panes.length === 0) return;
+    const width = this.getMainPane().plotWidth || this.containerWidth - this.getAxisWidth();
+    this.timeScale.fitContent(width, this.store.length);
+    this.requestRender('full');
+    this.notifyVisibleRangeChange();
+  }
+
+  resetChartView(): void {
+    if (this.destroyed || this.panes.length === 0) return;
+    const width = this.getMainPane().plotWidth || this.containerWidth - this.getAxisWidth();
+    this.timeScale.fitContent(width, this.store.length);
+    for (let i = 0; i < this.panes.length; i++) {
+      this.panes[i].priceScale.resetAutoScale();
+    }
+    this.requestRender('full');
+    this.notifyVisibleRangeChange();
+  }
+
+  scrollToRealTime(): void {
+    if (this.destroyed || this.panes.length === 0) return;
+    this.timeScale.scrollToRealTime();
+    this.requestRender('full');
+    this.notifyVisibleRangeChange();
+  }
+
+  setIndicators(configs: IndicatorConfig[]): void {
+    if (this.destroyed || this.panes.length === 0) return;
+    this.indicatorConfigs = configs.map((c) => ({ ...c, params: { ...c.params } }));
+    this.syncPanesWithIndicators();
+    this.recomputeIndicators();
+    this.layoutPanes();
+    this.requestRender('layout');
+  }
+
+  getIndicatorValuesAt(index: number) {
+    return this.indicatorEngine.getValuesAt(index);
+  }
+
+  setDrawings(drawings: DrawingObject[]): void {
+    this.drawingManager.setDrawings(drawings);
+    this.requestRender('full');
+  }
+
+  getDrawings(): DrawingObject[] {
+    return this.drawingManager.getDrawings();
+  }
+
+  setActiveTool(tool: DrawingType | null): void {
+    this.activeTool = tool;
+    if (!tool) {
+      this.draftDrawing = null;
+    }
+    for (let i = 0; i < this.panes.length; i++) {
+      this.panes[i].plotContainerEl.style.cursor = tool ? 'crosshair' : 'default';
+    }
+    this.requestRender('light');
+  }
+
+  getActiveTool(): DrawingType | null {
+    return this.activeTool;
+  }
+
+  setMagnetMode(mode: MagnetMode): void {
+    this.magnetMode = mode;
+  }
+
+  getMagnetMode(): MagnetMode {
+    return this.magnetMode;
+  }
+
+  selectDrawing(id: string | null): void {
+    this.drawingManager.selectDrawing(id);
+    this.notifySelectionChange(this.drawingManager.getSelectedId());
+    this.requestRender('full');
+  }
+
+  deleteSelectedDrawing(): boolean {
+    const deleted = this.drawingManager.deleteSelected();
+    if (deleted) {
+      this.notifySelectionChange(null);
+      this.notifyDrawingsChange();
+      this.requestRender('full');
+    }
+    return deleted;
+  }
+
+  updateDrawingStyle(id: string, partialStyle: Partial<DrawingStyle>): boolean {
+    const updated = this.drawingManager.updateDrawingStyle(id, partialStyle);
+    if (updated) {
+      this.notifyDrawingsChange();
+      this.requestRender('full');
+    }
+    return updated;
+  }
+
+  setHideAllDrawings(hidden: boolean): void {
+    this.hideAllDrawings = hidden;
+    this.requestRender('full');
+  }
+
+  getHideAllDrawings(): boolean {
+    return this.hideAllDrawings;
+  }
+
+  setLockAllDrawings(locked: boolean): void {
+    this.lockAllDrawings = locked;
+    this.requestRender('full');
+  }
+
+  getLockAllDrawings(): boolean {
+    return this.lockAllDrawings;
+  }
+
+  toggleDrawingLocked(id: string): boolean {
+    const existing = this.drawingManager.getDrawing(id);
+    if (!existing) return false;
+    const updated: DrawingObject = { ...existing, locked: !existing.locked };
+    const ok = this.drawingManager.updateDrawing(updated);
+    if (ok) {
+      this.notifyDrawingsChange();
+      this.requestRender('full');
+    }
+    return ok;
+  }
+
+  toggleDrawingVisible(id: string): boolean {
+    const existing = this.drawingManager.getDrawing(id);
+    if (!existing) return false;
+    const updated: DrawingObject = { ...existing, visible: !existing.visible };
+    const ok = this.drawingManager.updateDrawing(updated);
+    if (ok) {
+      this.notifyDrawingsChange();
+      this.requestRender('full');
+    }
+    return ok;
+  }
+
+  cloneDrawing(id: string): DrawingObject | null {
+    const existing = this.drawingManager.getDrawing(id);
+    if (!existing) return null;
+
+    const pane = this.panes.find((p) => p.id === existing.paneId) ?? this.getMainPane();
+    const stepSec = intervalToSeconds(this.interval);
+    const timeOffset = stepSec * 2;
+    const refPrice = existing.points[0]?.price ?? 0;
+    const span = pane.priceScale.maxPrice - pane.priceScale.minPrice;
+    const inScaleRange =
+      span > 0 &&
+      refPrice >= pane.priceScale.minPrice * 0.5 &&
+      refPrice <= pane.priceScale.maxPrice * 1.5;
+    const priceOffset = inScaleRange
+      ? span * 0.025
+      : Math.max(this.symbolInfo.minMove || 0.01, Math.abs(refPrice || 1) * 0.005);
+
+    const newId = `drw_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    const cloned: DrawingObject = {
+      ...existing,
+      id: newId,
+      points: existing.points.map((pt) => ({
+        ...pt,
+        time: pt.time + timeOffset,
+        price: pt.price + priceOffset,
+        logicalFallback: pt.logicalFallback !== undefined ? pt.logicalFallback + 2 : undefined,
+      })),
+      style: { ...existing.style },
+      visible: true,
+      locked: false,
+      zIndex: this.drawingManager.allocateZIndex(),
+      createdAt: Date.now(),
+    };
+
+    const added = this.drawingManager.addDrawing(cloned);
+    this.drawingManager.selectDrawing(added.id);
+    this.notifySelectionChange(added.id);
+    this.notifyDrawingsChange();
+    this.requestRender('full');
+    return added;
+  }
+
+  updateDrawingText(id: string, text: string): boolean {
+    const existing = this.drawingManager.getDrawing(id);
+    if (!existing) return false;
+    const updated: DrawingObject = { ...existing, text };
+    const ok = this.drawingManager.updateDrawing(updated);
+    if (ok) {
+      this.notifyDrawingsChange();
+      this.requestRender('full');
+    }
+    return ok;
+  }
+
+  updateDrawing(drawing: DrawingObject): boolean {
+    const ok = this.drawingManager.updateDrawing(drawing);
+    if (ok) {
+      this.notifyDrawingsChange();
+      this.requestRender('full');
+    }
+    return ok;
+  }
+
+  undo(): boolean {
+    const ok = this.drawingManager.undo();
+    if (ok) {
+      this.notifySelectionChange(this.drawingManager.getSelectedId());
+      this.notifyDrawingsChange();
+      this.requestRender('full');
+    }
+    return ok;
+  }
+
+  redo(): boolean {
+    const ok = this.drawingManager.redo();
+    if (ok) {
+      this.notifySelectionChange(this.drawingManager.getSelectedId());
+      this.notifyDrawingsChange();
+      this.requestRender('full');
+    }
+    return ok;
+  }
+
+  canUndo(): boolean {
+    return this.drawingManager.canUndo();
+  }
+
+  canRedo(): boolean {
+    return this.drawingManager.canRedo();
+  }
+
+  setTradingOverlays(
+    positions: PaperPosition[],
+    orders: PaperOrder[],
+    alerts: AlertRule[],
+  ): void {
+    this.positions = positions.slice();
+    this.orders = orders.slice();
+    this.alerts = alerts.slice();
+    this.requestRender('full');
+  }
+
+  /**
+   * Synchronizes crosshair from an external chart without re-emitting onCrosshairMove.
+   */
+  syncCrosshair(time: number | null, price?: number | null): void {
+    if (this.destroyed || this.panes.length === 0) return;
+    if (time === null || this.store.length === 0) {
+      this.crosshairX = null;
+      this.crosshairY = null;
+      this.crosshairPaneId = null;
+      this.crosshairTime = null;
+      this.crosshairPrice = null;
+      this.requestRender('light');
+      return;
+    }
+
+    const main = this.getMainPane();
+    const idx = this.store.findNearestIndexByTime(time);
+    if (idx === -1) return;
+
+    this.crosshairX = this.timeScale.indexToX(idx, main.plotWidth);
+    this.crosshairTime = this.store.times[idx];
+    if (price !== undefined && price !== null) {
+      this.crosshairY = main.priceScale.priceToY(price, main.height);
+      this.crosshairPrice = price;
+      this.crosshairPaneId = main.id;
+    } else {
+      this.crosshairY = null;
+      this.crosshairPrice = null;
+      this.crosshairPaneId = main.id;
+    }
+    this.requestRender('light');
+  }
+
+  /**
+   * Synchronizes visible logical range from an external chart without re-emitting onVisibleRangeChange.
+   */
+  syncVisibleRange(from: number, to: number): void {
+    if (this.destroyed || this.panes.length === 0) return;
+    const width = this.getMainPane().plotWidth || this.containerWidth - this.getAxisWidth();
+    this.timeScale.setVisibleLogicalRange(from, to, width);
+    this.requestRender('full');
+  }
+
+  getVisibleLogicalRange(): LogicalRange {
+    if (this.destroyed || this.panes.length === 0) return { from: 0, to: 0 };
+    const width = this.getMainPane().plotWidth || this.containerWidth - this.getAxisWidth();
+    return this.timeScale.getVisibleLogicalRange(width);
+  }
+
+  getPaneRects(): PaneRectInfo[] {
+    const rects: PaneRectInfo[] = [];
+    let top = 0;
+    for (let i = 0; i < this.panes.length; i++) {
+      const p = this.panes[i];
+      rects.push({
+        id: p.id,
+        isMain: p.isMain,
+        top,
+        height: p.height,
+        collapsed: p.collapsed,
+      });
+      top += p.height;
+      if (i < this.panes.length - 1) {
+        top += DIVIDER_HEIGHT;
+      }
+    }
+    return rects;
+  }
+
+  collapsePane(paneId: string, collapsed?: boolean): void {
+    const pane = this.panes.find((p) => p.id === paneId && !p.isMain);
+    if (!pane) return;
+    pane.collapsed = collapsed ?? !pane.collapsed;
+    this.layoutPanes();
+    this.requestRender('layout');
+  }
+
+  removeSubPane(paneId: string): void {
+    const pane = this.panes.find((p) => p.id === paneId && !p.isMain);
+    if (!pane) return;
+    this.indicatorConfigs = this.indicatorConfigs.filter(
+      (c) => (c.paneId ?? `sub_${c.id}`) !== paneId,
+    );
+    this.syncPanesWithIndicators();
+    this.recomputeIndicators();
+    this.layoutPanes();
+    this.requestRender('layout');
+  }
+
+  reorderSubPanes(orderedSubPaneIds: string[]): void {
+    const main = this.getMainPane();
+    const subMap = new Map(this.panes.filter((p) => !p.isMain).map((p) => [p.id, p]));
+    const next: Pane[] = [main];
+    for (let i = 0; i < orderedSubPaneIds.length; i++) {
+      const p = subMap.get(orderedSubPaneIds[i]);
+      if (p) {
+        next.push(p);
+        subMap.delete(orderedSubPaneIds[i]);
+      }
+    }
+    for (const remaining of subMap.values()) {
+      next.push(remaining);
+    }
+    this.panes = next;
+    this.rebuildPaneDOM();
+    this.layoutPanes();
+    this.requestRender('layout');
+  }
+
+  exportDataURL(): string {
+    if (this.destroyed || this.panes.length === 0) return '';
+    this.scheduler.flushNow();
+    const outCanvas = this.doc.createElement('canvas');
+    const totalW = Math.max(1, Math.round(this.containerWidth * this.dpr));
+    const totalH = Math.max(1, Math.round(this.containerHeight * this.dpr));
+    outCanvas.width = totalW;
+    outCanvas.height = totalH;
+
+    const ctx = outCanvas.getContext('2d');
+    if (!ctx) return '';
+
+    ctx.fillStyle = this.theme.bg;
+    ctx.fillRect(0, 0, totalW, totalH);
+
+    const axisW = this.getAxisWidth();
+    let yCursor = 0;
+
+    for (let i = 0; i < this.panes.length; i++) {
+      const pane = this.panes[i];
+      (pane.mainBackend as { flush?: () => void }).flush?.();
+      const paneH = Math.round(pane.height * this.dpr);
+      const plotW = Math.round(pane.plotWidth * this.dpr);
+      const axisPxW = Math.round(axisW * this.dpr);
+
+      const plotX = this.priceAxisSide === 'left' ? axisPxW : 0;
+      const axisX = this.priceAxisSide === 'left' ? 0 : plotW;
+
+      ctx.drawImage(pane.mainCanvas, plotX, yCursor, plotW, paneH);
+      if (pane.backendKind === 'webgl2') {
+        ctx.drawImage(pane.textOverlayCanvas, plotX, yCursor, plotW, paneH);
+      }
+      ctx.drawImage(pane.topCanvas, plotX, yCursor, plotW, paneH);
+      if (axisPxW > 0) {
+        ctx.drawImage(pane.priceAxisCanvas, axisX, yCursor, axisPxW, paneH);
+      }
+
+      yCursor += paneH;
+      if (i < this.panes.length - 1) {
+        ctx.fillStyle = this.theme.border;
+        ctx.fillRect(0, yCursor, totalW, Math.round(DIVIDER_HEIGHT * this.dpr));
+        yCursor += Math.round(DIVIDER_HEIGHT * this.dpr);
+      }
+    }
+
+    const timeH = Math.round(TIME_AXIS_HEIGHT * this.dpr);
+    const timePlotW = Math.round((this.containerWidth - axisW) * this.dpr);
+    const timeX = this.priceAxisSide === 'left' ? Math.round(axisW * this.dpr) : 0;
+    ctx.drawImage(this.timeAxisCanvas, timeX, yCursor, timePlotW, timeH);
+
+    return outCanvas.toDataURL('image/png');
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    if (this.countdownTimer !== null) {
+      clearInterval(this.countdownTimer);
+      this.countdownTimer = null;
+    }
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    this.scheduler.destroy();
+    this.interaction.destroy();
+    for (let i = 0; i < this.panes.length; i++) {
+      this.panes[i].destroy();
+    }
+    this.panes = [];
+    this.rootEl.remove();
+  }
+
+  // =========================================================================
+  // InteractionHost implementation
+  // =========================================================================
+
+  getPanes(): readonly Pane[] {
+    return this.panes;
+  }
+
+  getTimeAxisCanvas(): HTMLCanvasElement {
+    return this.timeAxisCanvas;
+  }
+
+  setCrosshair(x: number, y: number, paneId: string | null): void {
+    this.crosshairX = x;
+    this.crosshairY = y;
+    this.crosshairPaneId = paneId;
+
+    const pane = this.panes.find((p) => p.id === paneId) ?? this.getMainPane();
+    const width = pane.plotWidth;
+    const height = pane.height;
+
+    const roundedIdx = this.timeScale.xToRoundedIndex(x, width);
+    const clampedIdx =
+      this.store.length > 0 ? Math.max(0, Math.min(this.store.length - 1, roundedIdx)) : null;
+
+    // Snap crosshair X to bar center when within store bounds
+    const snappedX = clampedIdx !== null ? this.timeScale.indexToX(clampedIdx, width) : x;
+    this.crosshairX = snappedX;
+    this.crosshairTime =
+      clampedIdx !== null
+        ? this.store.times[clampedIdx]
+        : this.timeScale.indexToTime(roundedIdx, this.store, this.interval);
+    this.crosshairPrice = pane.priceScale.yToPrice(y, height);
+
+    this.requestRender('light');
+
+    this.callbacks.onCrosshairMove?.({
+      time: this.crosshairTime,
+      price: this.crosshairPrice,
+      index: clampedIdx,
+      bar: clampedIdx !== null ? this.store.getBar(clampedIdx) : null,
+      paneId,
+      indicatorValues: clampedIdx !== null ? this.indicatorEngine.getValuesAt(clampedIdx) : [],
+    });
+  }
+
+  clearCrosshair(): void {
+    this.crosshairX = null;
+    this.crosshairY = null;
+    this.crosshairPaneId = null;
+    this.crosshairTime = null;
+    this.crosshairPrice = null;
+    this.requestRender('light');
+    this.callbacks.onCrosshairMove?.({
+      time: null,
+      price: null,
+      index: null,
+      bar: null,
+      paneId: null,
+      indicatorValues: [],
+    });
+  }
+
+  setMeasurement(m: MeasurementState | null): void {
+    this.measurement = m;
+  }
+
+  setDraftDrawing(d: DrawingObject | null): void {
+    this.draftDrawing = d;
+  }
+
+  resizePaneDivider(upperPaneId: string, lowerPaneId: string, deltaY: number): void {
+    const upper = this.panes.find((p) => p.id === upperPaneId);
+    const lower = this.panes.find((p) => p.id === lowerPaneId);
+    if (!upper || !lower || upper.collapsed || lower.collapsed) return;
+
+    const totalContentH = Math.max(1, this.containerHeight - TIME_AXIS_HEIGHT);
+    const upperH = Math.max(MIN_PANE_HEIGHT, upper.height + deltaY);
+    const lowerH = Math.max(MIN_PANE_HEIGHT, lower.height - deltaY);
+    const sumH = upper.height + lower.height;
+    if (sumH <= MIN_PANE_HEIGHT * 2) return;
+
+    const clampedUpper = Math.min(sumH - MIN_PANE_HEIGHT, Math.max(MIN_PANE_HEIGHT, upperH));
+    const clampedLower = sumH - clampedUpper;
+
+    upper.heightRatio = clampedUpper / totalContentH;
+    lower.heightRatio = clampedLower / totalContentH;
+    this.layoutPanes();
+    this.requestRender('layout');
+  }
+
+  requestRender(level: InvalidationLevel): void {
+    this.scheduler.invalidate(level);
+  }
+
+  notifyVisibleRangeChange(): void {
+    const range = this.getVisibleLogicalRange();
+    this.callbacks.onVisibleRangeChange?.(range);
+
+    if (this.store.length > 0 && range.from < 20) {
+      const earliest = this.store.times[0];
+      if (this.lastHistoryRequestTime !== earliest) {
+        this.lastHistoryRequestTime = earliest;
+        this.callbacks.onNeedMoreHistory?.(earliest);
+      }
+    }
+  }
+
+  notifyDrawingsChange(): void {
+    this.callbacks.onDrawingsChange?.(this.drawingManager.getDrawings());
+  }
+
+  notifySelectionChange(id: string | null): void {
+    this.callbacks.onSelectionChange?.(id);
+  }
+
+  notifyOrderDrag(
+    orderId: string,
+    newPrice: number,
+    field?: 'price' | 'takeProfit' | 'stopLoss',
+  ): void {
+    this.callbacks.onOrderDrag?.(orderId, newPrice, field);
+    this.callbacks.onOrderLineDragged?.(orderId, newPrice, field);
+  }
+
+  notifyClosePosition(symbol: string): void {
+    this.callbacks.onClosePositionClick?.(symbol);
+  }
+
+  notifyCancelOrder(orderId: string): void {
+    this.callbacks.onCancelOrderClick?.(orderId);
+  }
+
+  notifyContextMenu(payload: ContextMenuPayload): void {
+    this.callbacks.onContextMenu?.(payload);
+  }
+
+  // =========================================================================
+  // Internal Layout, Compute & Render Pipeline
+  // =========================================================================
+
+  private applyCandleColorScheme(baseTheme: ChartTheme): ChartTheme {
+    const upColor = this.candleColorScheme === 'asian' ? '#F23645' : '#089981';
+    const downColor = this.candleColorScheme === 'asian' ? '#089981' : '#F23645';
+    return {
+      ...baseTheme,
+      upColor,
+      downColor,
+    };
+  }
+
+  private getMainPane(): Pane {
+    return this.panes[0];
+  }
+
+  private getAxisWidth(): number {
+    return this.priceAxisSide === 'none' ? 0 : PRICE_AXIS_WIDTH;
+  }
+
+  private syncTimeAxisRowOrder(): void {
+    const axisW = this.getAxisWidth();
+    this.timeAxisSpacerEl.style.display = axisW > 0 ? 'block' : 'none';
+    this.timeAxisSpacerEl.style.flex = `0 0 ${axisW}px`;
+
+    while (this.timeAxisRowEl.firstChild) {
+      this.timeAxisRowEl.removeChild(this.timeAxisRowEl.firstChild);
+    }
+    if (this.priceAxisSide === 'left') {
+      this.timeAxisRowEl.appendChild(this.timeAxisSpacerEl);
+      this.timeAxisRowEl.appendChild(this.timeAxisCanvas);
+    } else {
+      this.timeAxisRowEl.appendChild(this.timeAxisCanvas);
+      this.timeAxisRowEl.appendChild(this.timeAxisSpacerEl);
+    }
+  }
+
+  private syncPanesWithIndicators(): void {
+    const neededSubIds: string[] = [];
+    for (let i = 0; i < this.indicatorConfigs.length; i++) {
+      const cfg = this.indicatorConfigs[i];
+      if (!cfg.visible) continue;
+      const isSub =
+        cfg.type === 'PINE_SCRIPT'
+          ? cfg.scriptResult
+            ? !cfg.scriptResult.overlay
+            : cfg.pane === 'sub'
+          : cfg.pane === 'sub';
+      if (isSub) {
+        const pid = cfg.paneId ?? `sub_${cfg.id}`;
+        if (!neededSubIds.includes(pid)) {
+          neededSubIds.push(pid);
+        }
+      }
+    }
+
+    const existingSubMap = new Map(
+      this.panes.filter((p) => !p.isMain).map((p) => [p.id, p]),
+    );
+    const nextPanes: Pane[] = [this.getMainPane()];
+
+    for (let i = 0; i < neededSubIds.length; i++) {
+      const id = neededSubIds[i];
+      const existing = existingSubMap.get(id);
+      if (existing) {
+        nextPanes.push(existing);
+        existingSubMap.delete(id);
+      } else {
+        const sub = new Pane(this.doc, {
+          id,
+          isMain: false,
+          heightRatio: 0.2,
+          priceScaleMode: 'normal',
+          priceAxisSide: this.priceAxisSide,
+          backendKind: this.rendererBackend,
+        });
+        this.interaction.attachPane(sub);
+        nextPanes.push(sub);
+      }
+    }
+
+    for (const removed of existingSubMap.values()) {
+      removed.destroy();
+    }
+
+    this.panes = nextPanes;
+
+    // Normalize height ratios cleanly
+    if (this.panes.length === 1) {
+      this.panes[0].heightRatio = 1;
+    } else {
+      const subCount = this.panes.length - 1;
+      const subShare = Math.min(0.45, subCount * 0.18);
+      this.panes[0].heightRatio = 1 - subShare;
+      for (let i = 1; i < this.panes.length; i++) {
+        this.panes[i].heightRatio = subShare / subCount;
+      }
+    }
+
+    this.rebuildPaneDOM();
+  }
+
+  private rebuildPaneDOM(): void {
+    while (this.panesEl.firstChild) {
+      this.panesEl.removeChild(this.panesEl.firstChild);
+    }
+    this.dividers = [];
+
+    for (let i = 0; i < this.panes.length; i++) {
+      this.panesEl.appendChild(this.panes[i].rowEl);
+      if (i < this.panes.length - 1) {
+        const div = this.doc.createElement('div');
+        div.style.height = `${DIVIDER_HEIGHT}px`;
+        div.style.flex = `0 0 ${DIVIDER_HEIGHT}px`;
+        div.style.width = '100%';
+        div.style.cursor = 'row-resize';
+        div.style.backgroundColor = this.theme.border;
+        this.panesEl.appendChild(div);
+        this.dividers.push(div);
+        this.interaction.attachDivider(div, this.panes[i].id, this.panes[i + 1].id);
+      }
+    }
+  }
+
+  private measureContainer(): void {
+    const rect = this.container.getBoundingClientRect();
+    const w = rect.width > 0 ? rect.width : this.container.clientWidth || 800;
+    const h = rect.height > 0 ? rect.height : this.container.clientHeight || 500;
+    this.containerWidth = Math.max(120, Math.floor(w));
+    this.containerHeight = Math.max(120, Math.floor(h));
+    this.dpr = typeof window !== 'undefined' && window.devicePixelRatio ? window.devicePixelRatio : 1;
+  }
+
+  private layoutPanes(): void {
+    const axisW = this.getAxisWidth();
+    const plotW = Math.max(40, this.containerWidth - axisW);
+    const totalDividerH = Math.max(0, this.panes.length - 1) * DIVIDER_HEIGHT;
+    const availH = Math.max(MIN_PANE_HEIGHT, this.containerHeight - TIME_AXIS_HEIGHT - totalDividerH);
+
+    let sumRatio = 0;
+    for (let i = 0; i < this.panes.length; i++) {
+      sumRatio += this.panes[i].collapsed ? 0 : this.panes[i].heightRatio;
+    }
+    if (sumRatio <= 0) sumRatio = 1;
+
+    let remainingH = availH;
+    for (let i = 0; i < this.panes.length; i++) {
+      const p = this.panes[i];
+      let h: number;
+      if (p.collapsed) {
+        h = 24;
+      } else if (i === this.panes.length - 1) {
+        h = Math.max(MIN_PANE_HEIGHT, remainingH);
+      } else {
+        h = Math.max(MIN_PANE_HEIGHT, Math.round((p.heightRatio / sumRatio) * availH));
+        remainingH = Math.max(MIN_PANE_HEIGHT, remainingH - h);
+      }
+      p.resize(plotW, h, axisW, this.dpr);
+    }
+
+    this.timeAxisBackend.resize(plotW, TIME_AXIS_HEIGHT, this.dpr);
+    this.emitLayoutChangeIfNeeded();
+  }
+
+  private emitLayoutChangeIfNeeded(): void {
+    const rects = this.getPaneRects();
+    const sig = rects
+      .map((r) => `${r.id}:${r.isMain ? 1 : 0}:${r.top}:${r.height}:${r.collapsed ? 1 : 0}`)
+      .join('|');
+    if (sig !== this.lastLayoutSignature) {
+      this.lastLayoutSignature = sig;
+      this.callbacks.onLayoutChange?.(rects);
+    }
+  }
+
+  private recomputeIndicators(): void {
+    const allResults = this.indicatorEngine.computeAll(
+      this.indicatorConfigs,
+      this.store,
+      this.theme,
+    );
+
+    const byPane = new Map<string, IndicatorComputeResult[]>();
+    for (let i = 0; i < allResults.length; i++) {
+      const res = allResults[i];
+      const cfg = this.indicatorConfigs.find((c) => c.id === res.id);
+      const targetPaneId =
+        res.pane === 'main' ? 'main' : cfg?.paneId ?? `sub_${res.id}`;
+      const list = byPane.get(targetPaneId) ?? [];
+      list.push(res);
+      byPane.set(targetPaneId, list);
+    }
+
+    for (let i = 0; i < this.panes.length; i++) {
+      const pane = this.panes[i];
+      pane.indicatorResults = byPane.get(pane.id) ?? [];
+    }
+  }
+
+  private performRender(level: InvalidationLevel): void {
+    if (this.destroyed) return;
+
+    const startTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+    if (level === 'layout') {
+      this.measureContainer();
+      this.layoutPanes();
+    }
+
+    const mainPane = this.getMainPane();
+    const plotW = mainPane.plotWidth;
+    if (plotW <= 0) return;
+
+    const timeTicks = this.timeScale.generateTickMarks(this.store, plotW, this.interval);
+
+    if (level === 'full' || level === 'layout') {
+      this.renderMainCanvases(timeTicks);
+    }
+
+    this.renderTopOverlays();
+    this.renderPriceAxes();
+    this.renderTimeAxis(timeTicks);
+
+    if (level === 'full' || level === 'layout') {
+      const endTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const lastFrameMs = Math.max(0, endTime - startTime);
+      this.frameTimesMs.push(lastFrameMs);
+      if (this.frameTimesMs.length > 30) {
+        this.frameTimesMs.shift();
+      }
+      let sum = 0;
+      for (let i = 0; i < this.frameTimesMs.length; i++) {
+        sum += this.frameTimesMs[i];
+      }
+      const avgFrameMs = sum / this.frameTimesMs.length;
+      const barCount = this.store.length;
+      const { from, to } = this.timeScale.getVisibleBarRange(plotW, barCount);
+      const visibleBars = barCount > 0 && to >= from ? to - from + 1 : 0;
+
+      this.callbacks.onRenderMetrics?.({
+        backend: this.rendererBackend,
+        lastFrameMs,
+        avgFrameMs,
+        barCount,
+        visibleBars,
+      });
+    }
+  }
+
+  private renderMainCanvases(timeTicks: TimeTickMark[]): void {
+    const len = this.store.length;
+    const minMove = this.symbolInfo.minMove || 0.01;
+
+    for (let i = 0; i < this.panes.length; i++) {
+      const pane = this.panes[i];
+      if (pane.collapsed) {
+        pane.mainBackend.clear(this.theme.surface);
+        continue;
+      }
+
+      const { plotWidth, height, priceScale } = pane;
+      const { from, to } = this.timeScale.getVisibleBarRange(plotWidth, len);
+
+      if (pane.isMain) {
+        if (len > 0 && from <= to) {
+          const firstVisIdx = Math.max(0, from);
+          priceScale.basePrice = this.store.closes[firstVisIdx];
+          const mm = this.store.getRangeMinMax(from, to);
+          if (mm) {
+            let minVal = mm.min;
+            let maxVal = mm.max;
+            const indMM = this.indicatorEngine.getVisibleMinMax(
+              pane.indicatorResults,
+              from,
+              to,
+            );
+            if (indMM) {
+              if (indMM.min < minVal) minVal = indMM.min;
+              if (indMM.max > maxVal) maxVal = indMM.max;
+            }
+            priceScale.updateAutoRange(minVal, maxVal);
+          }
+        }
+      } else if (len > 0 && from <= to) {
+        const indMM = this.indicatorEngine.getVisibleMinMax(pane.indicatorResults, from, to);
+        if (indMM) {
+          priceScale.updateAutoRange(indMM.min, indMM.max);
+        }
+      }
+
+      const priceTicks = priceScale.generateTicks(height, minMove);
+
+      pane.mainBackend.clear(this.theme.bg);
+      if (this.showGrid) {
+        this.gridRenderer.render(pane.mainBackend, this.theme, timeTicks, priceTicks);
+      }
+
+      if (pane.isMain && this.showWatermark) {
+        const fontSize = Math.max(22, Math.min(54, Math.round(Math.min(plotWidth, height) * 0.12)));
+        pane.mainBackend.save();
+        pane.mainBackend.setGlobalAlpha(0.06);
+        pane.mainBackend.drawText(
+          `${this.symbolInfo.symbol} · ${this.interval}`,
+          plotWidth * 0.5,
+          height * 0.5,
+          {
+            color: this.theme.textPrimary,
+            font: `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`,
+            align: 'center',
+            baseline: 'middle',
+          },
+        );
+        pane.mainBackend.restore();
+      }
+
+      if (pane.isMain) {
+        this.seriesRenderer.render(
+          pane.mainBackend,
+          this.store,
+          this.timeScale,
+          priceScale,
+          this.chartStyle,
+          this.theme,
+        );
+      }
+
+      this.indicatorEngine.renderResults(
+        pane.mainBackend,
+        pane.indicatorResults,
+        this.store,
+        this.timeScale,
+        priceScale,
+      );
+
+      if (pane.isMain) {
+        this.tradingOverlay.render(
+          pane.mainBackend,
+          priceScale,
+          minMove,
+          this.theme,
+          this.positions,
+          this.orders,
+          this.alerts,
+          this.symbolInfo.symbol,
+        );
+      }
+
+      if (!this.hideAllDrawings) {
+        this.drawingRenderer.render(
+          pane.mainBackend,
+          this.drawingManager.getDrawingsRef(),
+          pane.id,
+          this.store,
+          this.timeScale,
+          priceScale,
+          this.interval,
+          minMove,
+          this.theme,
+          this.drawingManager.getSelectedId(),
+          null,
+        );
+      }
+
+      (pane.mainBackend as { flush?: () => void }).flush?.();
+    }
+  }
+
+  private renderTopOverlays(): void {
+    const minMove = this.symbolInfo.minMove || 0.01;
+    for (let i = 0; i < this.panes.length; i++) {
+      const pane = this.panes[i];
+      pane.topBackend.clear();
+      if (pane.collapsed) continue;
+
+      if (this.draftDrawing && this.draftDrawing.paneId === pane.id) {
+        this.drawingRenderer.render(
+          pane.topBackend,
+          [],
+          pane.id,
+          this.store,
+          this.timeScale,
+          pane.priceScale,
+          this.interval,
+          minMove,
+          this.theme,
+          null,
+          this.draftDrawing,
+        );
+      }
+
+      const visible = this.crosshairX !== null;
+      const yInThisPane = pane.id === this.crosshairPaneId ? this.crosshairY : null;
+      this.crosshairRenderer.render(
+        pane.topBackend,
+        {
+          x: this.crosshairX ?? -1,
+          y: yInThisPane,
+          visible,
+        },
+        this.theme,
+        pane.id === this.crosshairPaneId ? this.measurement : null,
+      );
+    }
+  }
+
+  private renderPriceAxes(): void {
+    if (this.priceAxisSide === 'none') return;
+    const minMove = this.symbolInfo.minMove || 0.01;
+    const len = this.store.length;
+    const hasLast = len > 0;
+    const lastClose = hasLast ? this.store.closes[len - 1] : undefined;
+    const lastOpen = hasLast ? this.store.opens[len - 1] : undefined;
+    const lastTime = hasLast ? this.store.times[len - 1] : undefined;
+    const countdown =
+      hasLast && this.showCountdown && lastTime !== undefined
+        ? formatBarCountdown(this.interval, lastTime)
+        : undefined;
+
+    for (let i = 0; i < this.panes.length; i++) {
+      const pane = this.panes[i];
+      if (pane.priceAxisWidth <= 0) continue;
+
+      const ticks = pane.priceScale.generateTicks(pane.height, minMove);
+      const crosshairP =
+        pane.id === this.crosshairPaneId ? this.crosshairPrice : null;
+
+      this.axisRenderer.renderPriceAxis(pane.priceAxisBackend, {
+        side: this.priceAxisSide,
+        ticks,
+        priceScale: pane.priceScale,
+        minMove,
+        lastPrice: pane.isMain ? lastClose : undefined,
+        isLastUp:
+          pane.isMain && lastClose !== undefined && lastOpen !== undefined
+            ? lastClose >= lastOpen
+            : undefined,
+        countdown: pane.isMain ? countdown : undefined,
+        crosshairPrice: crosshairP,
+        theme: this.theme,
+      });
+    }
+  }
+
+  private renderTimeAxis(timeTicks: TimeTickMark[]): void {
+    const plotW = this.getMainPane().plotWidth;
+    this.axisRenderer.renderTimeAxis(this.timeAxisBackend, {
+      ticks: timeTicks,
+      crosshairTime: this.crosshairTime,
+      crosshairX: this.crosshairX,
+      interval: this.interval,
+      timeScale: this.timeScale,
+      chartWidth: plotW,
+      theme: this.theme,
+    });
+  }
+}

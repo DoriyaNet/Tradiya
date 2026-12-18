@@ -1,0 +1,418 @@
+import { describe, expect, it, vi, afterEach } from 'vitest';
+import type { Bar } from '@tradiya/shared';
+import {
+  BUILTIN_SYMBOLS,
+  BinanceDatafeed,
+  HybridDatafeed,
+  MockDatafeed,
+  OkxDatafeed,
+  ReplayDatafeedProxy,
+  fromOkxBar,
+  fromOkxInstId,
+  toOkxBar,
+  toOkxInstId,
+} from '../src/index';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('symbols catalog', () => {
+  it('contains all 12 built-in crypto symbols with valid scales', () => {
+    const expected = [
+      'BTCUSDT',
+      'ETHUSDT',
+      'SOLUSDT',
+      'BNBUSDT',
+      'XRPUSDT',
+      'DOGEUSDT',
+      'ADAUSDT',
+      'AVAXUSDT',
+      'LINKUSDT',
+      'DOTUSDT',
+      'SUIUSDT',
+      'TONUSDT',
+    ];
+    expect(BUILTIN_SYMBOLS).toHaveLength(12);
+    expect(BUILTIN_SYMBOLS.map((s) => s.symbol)).toEqual(expected);
+
+    for (const s of BUILTIN_SYMBOLS) {
+      expect(s.pricescale).toBeGreaterThanOrEqual(100);
+      expect(s.minMove).toBe(1);
+      expect(s.baseAsset).toBeTruthy();
+      expect(s.quoteAsset).toBe('USDT');
+      expect(s.basePrice).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('MockDatafeed', () => {
+  it('generates deterministic identical OHLCV bars for the same symbol, interval, and anchor', async () => {
+    const anchor = 1_735_000_000;
+    const feedA = new MockDatafeed({ anchorTimeSec: anchor });
+    const feedB = new MockDatafeed({ anchorTimeSec: anchor });
+
+    const resA = await feedA.getHistory({ symbol: 'BTCUSDT', interval: '1h', limit: 200 });
+    const resB = await feedB.getHistory({ symbol: 'BTCUSDT', interval: '1h', limit: 200 });
+
+    expect(resA.bars).toHaveLength(200);
+    expect(resA.bars).toEqual(resB.bars);
+  });
+
+  it('supports full 50,000-bar backward pagination with chronological sorting and noMoreData', async () => {
+    const anchor = 1_735_000_000;
+    const feed = new MockDatafeed({ anchorTimeSec: anchor });
+    const step = 3600; // 1h
+    const pageSize = 5000;
+
+    let totalCollected: Bar[] = [];
+    let to: number | undefined = undefined;
+    let pages = 0;
+
+    while (true) {
+      const res = await feed.getHistory({
+        symbol: 'ETHUSDT',
+        interval: '1h',
+        to,
+        limit: pageSize,
+      });
+      pages += 1;
+
+      if (res.bars.length > 0) {
+        // Every bar aligned to UTC 1h boundary & strictly ascending
+        for (let i = 0; i < res.bars.length; i++) {
+          const b = res.bars[i];
+          expect(b.time % step).toBe(0);
+          expect(b.high).toBeGreaterThanOrEqual(Math.max(b.open, b.close));
+          expect(b.low).toBeLessThanOrEqual(Math.min(b.open, b.close));
+          expect(b.low).toBeGreaterThan(0);
+          expect(b.volume).toBeGreaterThan(0);
+          if (i > 0) {
+            expect(b.time).toBeGreaterThan(res.bars[i - 1].time);
+            expect(b.time - res.bars[i - 1].time).toBe(step);
+          }
+        }
+
+        if (totalCollected.length > 0) {
+          // Next older chunk connects seamlessly to previous oldest bar
+          expect(res.bars[res.bars.length - 1].time).toBe(totalCollected[0].time - step);
+        }
+
+        totalCollected = [...res.bars, ...totalCollected];
+        to = res.bars[0].time - 1;
+      }
+
+      if (res.noMoreData) {
+        break;
+      }
+      expect(pages).toBeLessThan(20);
+    }
+
+    expect(pages).toBe(10);
+    expect(totalCollected).toHaveLength(50_000);
+
+    // Asking before the earliest bar returns empty + noMoreData: true
+    const pastEnd = await feed.getHistory({
+      symbol: 'ETHUSDT',
+      interval: '1h',
+      to: totalCollected[0].time - 1,
+      limit: 500,
+    });
+    expect(pastEnd.bars).toEqual([]);
+    expect(pastEnd.noMoreData).toBe(true);
+  });
+
+  it('emits intra-bar ticks via subscribeBars and cleans up on unsubscribe', async () => {
+    vi.useFakeTimers();
+    const anchor = Math.floor(Date.now() / 1000);
+    const feed = new MockDatafeed({ anchorTimeSec: anchor, tickIntervalMs: 250 });
+
+    const ticks: Bar[] = [];
+    const unsub = feed.subscribeBars('SOLUSDT', '1m', (bar) => {
+      ticks.push(bar);
+    });
+
+    await vi.advanceTimersByTimeAsync(760);
+    expect(ticks.length).toBeGreaterThanOrEqual(3);
+
+    const countBeforeUnsub = ticks.length;
+    unsub();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ticks.length).toBe(countBeforeUnsub);
+  });
+
+  it('returns 24h tickers and streams ticker updates', async () => {
+    vi.useFakeTimers();
+    const feed = new MockDatafeed({ anchorTimeSec: 1_735_000_000, tickerIntervalMs: 200 });
+    const tickers = await feed.getTickers(['BTCUSDT', 'ETHUSDT']);
+    expect(tickers).toHaveLength(2);
+    expect(tickers[0].symbol).toBe('BTCUSDT');
+    expect(tickers[0].high24h).toBeGreaterThanOrEqual(tickers[0].low24h);
+
+    const streamed: string[] = [];
+    const unsub = feed.subscribeTickers(['BTCUSDT'], (t) => streamed.push(t.symbol));
+    await vi.advanceTimersByTimeAsync(450);
+    expect(streamed.length).toBeGreaterThanOrEqual(2);
+    unsub();
+  });
+});
+
+describe('ReplayDatafeedProxy', () => {
+  const sampleBars: Bar[] = [
+    { time: 1000, open: 100, high: 105, low: 98, close: 103, volume: 10 },
+    { time: 1060, open: 103, high: 110, low: 101, close: 108, volume: 20 }, // bullish
+    { time: 1120, open: 108, high: 109, low: 95, close: 97, volume: 30 },  // bearish
+    { time: 1180, open: 97, high: 102, low: 96, close: 101, volume: 40 },
+  ];
+
+  it('slices history at cutoffTime, steps forward, seeks, and stops cleanly', async () => {
+    const upstream = new MockDatafeed({ anchorTimeSec: 2000, maxBars: 100 });
+    const proxy = new ReplayDatafeedProxy(upstream);
+
+    // Inactive -> delegates to upstream
+    const upstreamRes = await proxy.getHistory({ symbol: 'BTCUSDT', interval: '1m', limit: 10 });
+    expect(upstreamRes.bars).toHaveLength(10);
+
+    const states: boolean[] = [];
+    const unsubState = proxy.onStateChange((s) => states.push(s.active));
+
+    proxy.startReplay('BTCUSDT', '1m', 1060, sampleBars);
+    expect(proxy.getState().active).toBe(true);
+    expect(proxy.getState().currentIndex).toBe(1);
+
+    const sliced = await proxy.getHistory({ symbol: 'BTCUSDT', interval: '1m', limit: 100 });
+    expect(sliced.bars).toHaveLength(2);
+    expect(sliced.bars.map((b) => b.time)).toEqual([1000, 1060]);
+
+    const emitted: Bar[] = [];
+    const unsubBars = proxy.subscribeBars('BTCUSDT', '1m', (b) => emitted.push(b));
+
+    const stepped = proxy.stepForward();
+    expect(stepped?.time).toBe(1120);
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toEqual(sampleBars[2]);
+
+    const afterStep = await proxy.getHistory({ symbol: 'BTCUSDT', interval: '1m', limit: 100 });
+    expect(afterStep.bars).toHaveLength(3);
+
+    // Seek backwards to first bar
+    proxy.seek(1000);
+    const afterSeek = await proxy.getHistory({ symbol: 'BTCUSDT', interval: '1m', limit: 100 });
+    expect(afterSeek.bars).toHaveLength(1);
+    expect(afterSeek.bars[0].time).toBe(1000);
+
+    proxy.stopReplay();
+    expect(proxy.getState().active).toBe(false);
+    expect(states[states.length - 1]).toBe(false);
+
+    const resumedUpstream = await proxy.getHistory({ symbol: 'BTCUSDT', interval: '1m', limit: 10 });
+    expect(resumedUpstream.bars).toHaveLength(10);
+
+    unsubBars();
+    unsubState();
+  });
+
+  it('simulates 4 micro-steps per bar during play(speedMultiplier) and pauses at end', async () => {
+    vi.useFakeTimers();
+    const upstream = new MockDatafeed({ anchorTimeSec: 2000, maxBars: 50 });
+    const proxy = new ReplayDatafeedProxy(upstream, { baseBarDurationMs: 400 });
+
+    proxy.startReplay('BTCUSDT', '1m', 1000, sampleBars);
+    const emitted: Bar[] = [];
+    const unsub = proxy.subscribeBars('BTCUSDT', '1m', (b) => emitted.push(b));
+
+    // Speed 1x -> 100ms per micro-step
+    proxy.play(1);
+    expect(proxy.getState().playing).toBe(true);
+
+    // 4 micro-steps for bar[1] (bullish: open -> low -> high -> close)
+    await vi.advanceTimersByTimeAsync(410);
+    expect(emitted).toHaveLength(4);
+    expect(emitted[0].close).toBe(sampleBars[1].open);
+    expect(emitted[1].close).toBe(sampleBars[1].low);
+    expect(emitted[2].close).toBe(sampleBars[1].high);
+    expect(emitted[3]).toEqual(sampleBars[1]);
+
+    // 4 micro-steps for bar[2] (bearish: open -> high -> low -> close)
+    await vi.advanceTimersByTimeAsync(400);
+    expect(emitted).toHaveLength(8);
+    expect(emitted[4].close).toBe(sampleBars[2].open);
+    expect(emitted[5].close).toBe(sampleBars[2].high);
+    expect(emitted[6].close).toBe(sampleBars[2].low);
+    expect(emitted[7]).toEqual(sampleBars[2]);
+
+    // Remaining bar[3] finishes and auto-pauses
+    await vi.advanceTimersByTimeAsync(500);
+    expect(emitted).toHaveLength(12);
+    expect(emitted[11]).toEqual(sampleBars[3]);
+    expect(proxy.getState().playing).toBe(false);
+
+    unsub();
+  });
+});
+
+describe('OkxDatafeed', () => {
+  it('maps symbols and intervals accurately between Tradiya and OKX formats', () => {
+    expect(toOkxInstId('BTCUSDT')).toBe('BTC-USDT');
+    expect(toOkxInstId('ethusdt')).toBe('ETH-USDT');
+    expect(toOkxInstId('SOL-USDT')).toBe('SOL-USDT');
+    expect(fromOkxInstId('BTC-USDT')).toBe('BTCUSDT');
+
+    expect(toOkxBar('1m')).toBe('1m');
+    expect(toOkxBar('15m')).toBe('15m');
+    expect(toOkxBar('1h')).toBe('1H');
+    expect(toOkxBar('2h')).toBe('2H');
+    expect(toOkxBar('4h')).toBe('4H');
+    expect(toOkxBar('1d')).toBe('1D');
+    expect(toOkxBar('1w')).toBe('1W');
+
+    expect(fromOkxBar('1H')).toBe('1h');
+    expect(fromOkxBar('1D')).toBe('1d');
+    expect(fromOkxBar('1W')).toBe('1w');
+  });
+
+  it('fetches candles sorted chronologically and tickers using mapped instId/bar', async () => {
+    const requestedUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+
+      if (url.includes('/api/v5/market/candles')) {
+        return new Response(
+          JSON.stringify({
+            code: '0',
+            data: [
+              ['1700003600000', '35010', '35100', '34950', '35080', '120.5'],
+              ['1700000000000', '34900', '35050', '34880', '35010', '98.2'],
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          code: '0',
+          data: [
+            {
+              instId: 'BTC-USDT',
+              last: '95000',
+              open24h: '90000',
+              high24h: '96000',
+              low24h: '89500',
+              vol24h: '12345.6',
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    };
+
+    const okx = new OkxDatafeed({ fetchFn: mockFetch });
+    const history = await okx.getHistory({ symbol: 'BTCUSDT', interval: '1h', limit: 2 });
+
+    expect(requestedUrls[0]).toContain('instId=BTC-USDT');
+    expect(requestedUrls[0]).toContain('bar=1H');
+    expect(history.bars).toHaveLength(2);
+    expect(history.bars[0].time).toBe(1700000000);
+    expect(history.bars[1].time).toBe(1700003600);
+    expect(history.noMoreData).toBe(false);
+
+    const tickers = await okx.getTickers(['BTCUSDT']);
+    expect(tickers).toHaveLength(1);
+    expect(tickers[0].symbol).toBe('BTCUSDT');
+    expect(tickers[0].lastPrice).toBe(95000);
+    expect(tickers[0].priceChange).toBe(5000);
+  });
+});
+
+describe('BinanceDatafeed & HybridDatafeed', () => {
+  it('falls back from api.binance.com to data-api.binance.vision on network failure', async () => {
+    const calledUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      calledUrls.push(url);
+      if (url.startsWith('https://api.binance.com')) {
+        throw new Error('Blocked region');
+      }
+      return new Response(
+        JSON.stringify([
+          [1700000000000, '94000', '94500', '93800', '94250', '55.1', 1700003599999],
+        ]),
+        { status: 200 },
+      );
+    };
+
+    const binance = new BinanceDatafeed({ fetchFn: mockFetch });
+    const res = await binance.getHistory({ symbol: 'BTCUSDT', interval: '1h', limit: 10 });
+
+    expect(calledUrls).toHaveLength(2);
+    expect(calledUrls[0]).toContain('https://api.binance.com/api/v3/klines');
+    expect(calledUrls[1]).toContain('https://data-api.binance.vision/api/v3/klines');
+    expect(res.bars).toHaveLength(1);
+    expect(res.bars[0].close).toBe(94250);
+    expect(res.noMoreData).toBe(true);
+  });
+
+  it('switches sources at runtime and surfaces or falls back cleanly on errors', async () => {
+    const failingFetch: typeof fetch = async () => {
+      throw new Error('Offline');
+    };
+
+    const hybrid = new HybridDatafeed({
+      initialSource: 'mock',
+      fallbackToMock: false,
+      mockOptions: { anchorTimeSec: 1_735_000_000, maxBars: 500 },
+    });
+
+    const mockBars = await hybrid.getHistory({ symbol: 'BTCUSDT', interval: '1h', limit: 20 });
+    expect(mockBars.bars).toHaveLength(20);
+
+    hybrid.setCustomFetch(failingFetch);
+    hybrid.setSource('binance');
+    expect(hybrid.getSource()).toBe('binance');
+
+    await expect(
+      hybrid.getHistory({ symbol: 'BTCUSDT', interval: '1h', limit: 20 }),
+    ).rejects.toThrow(/\[binance\]/);
+
+    hybrid.setFallbackToMock(true);
+    const fallbackBars = await hybrid.getHistory({ symbol: 'BTCUSDT', interval: '1h', limit: 20 });
+    expect(fallbackBars.bars).toHaveLength(20);
+  });
+
+  it('generates exact 50,000 contiguous strictly increasing benchmark bars under 300ms', async () => {
+    const mockFeed = new MockDatafeed();
+    const hybrid = new HybridDatafeed({ initialSource: 'binance' });
+    const step = 900; // 15m
+
+    const startMock = performance.now();
+    const mockBars = await mockFeed.getBenchmarkBars('BTCUSDT', '15m', 50_000);
+    const mockElapsed = performance.now() - startMock;
+
+    expect(mockBars).toHaveLength(50_000);
+    expect(mockElapsed).toBeLessThan(300);
+
+    for (let i = 0; i < mockBars.length; i++) {
+      const b = mockBars[i];
+      expect(b.time % step).toBe(0);
+      expect(b.high).toBeGreaterThanOrEqual(Math.max(b.open, b.close));
+      expect(b.low).toBeLessThanOrEqual(Math.min(b.open, b.close));
+      expect(b.low).toBeGreaterThan(0);
+      expect(b.volume).toBeGreaterThan(0);
+      if (i > 0) {
+        expect(b.time).toBeGreaterThan(mockBars[i - 1].time);
+        expect(b.time - mockBars[i - 1].time).toBe(step);
+      }
+    }
+
+    const startHybrid = performance.now();
+    const hybridBars = await hybrid.getBenchmarkBars('BTCUSDT', '15m', 50_000);
+    const hybridElapsed = performance.now() - startHybrid;
+
+    expect(hybridBars).toHaveLength(50_000);
+    expect(hybridElapsed).toBeLessThan(300);
+    expect(hybridBars[0].time % step).toBe(0);
+    expect(hybridBars[hybridBars.length - 1].time - hybridBars[0].time).toBe(49_999 * step);
+  });
+});

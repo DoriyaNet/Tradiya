@@ -1,0 +1,767 @@
+import { useEffect, useRef, useState } from 'react';
+import { runScriptInWorker } from '@tradiya/script-engine';
+import {
+  intervalToSeconds,
+  type OrderSide,
+  type OrderType,
+  type ScriptDiagnostic,
+} from '@tradiya/shared';
+import {
+  chartInstanceRegistry,
+  paperEngine,
+  replayProxy,
+  useWorkspaceStore,
+} from '../stores/workspaceStore';
+import {
+  IconClose,
+  IconCode,
+  IconPause,
+  IconPlay,
+  IconStepForward,
+  IconTrading,
+} from '../components/Icons';
+
+export function BottomPanel() {
+  const bottomTab = useWorkspaceStore((s) => s.bottomTab);
+  const bottomHeight = useWorkspaceStore((s) => s.bottomHeight);
+  const activeChartId = useWorkspaceStore((s) => s.activeChartId);
+  const charts = useWorkspaceStore((s) => s.charts);
+  const scripts = useWorkspaceStore((s) => s.scripts);
+  const activeScriptId = useWorkspaceStore((s) => s.activeScriptId);
+  const paperAccount = useWorkspaceStore((s) => s.paperAccount);
+  const lastPrices = useWorkspaceStore((s) => s.lastPrices);
+  const replayState = useWorkspaceStore((s) => s.replayState);
+  const appearance = useWorkspaceStore((s) => s.appearance);
+
+  const setBottomTab = useWorkspaceStore((s) => s.setBottomTab);
+  const setBottomHeight = useWorkspaceStore((s) => s.setBottomHeight);
+  const setActiveScriptId = useWorkspaceStore((s) => s.setActiveScriptId);
+  const updateScriptSource = useWorkspaceStore((s) => s.updateScriptSource);
+  const createNewScript = useWorkspaceStore((s) => s.createNewScript);
+  const addIndicatorToActive = useWorkspaceStore((s) => s.addIndicatorToActive);
+  const syncPaperAccount = useWorkspaceStore((s) => s.syncPaperAccount);
+  const setReplayState = useWorkspaceStore((s) => s.setReplayState);
+  const pushToast = useWorkspaceStore((s) => s.pushToast);
+
+  const activeChart = charts.find((c) => c.id === activeChartId) ?? charts[0];
+  const activeScript = scripts.find((s) => s.id === activeScriptId) ?? scripts[0];
+  const markPrice = lastPrices[activeChart.symbol] ?? 0;
+
+  const [diagnostics, setDiagnostics] = useState<ScriptDiagnostic[]>([]);
+  const [scriptStatus, setScriptStatus] = useState<string>('');
+  const [runningScript, setRunningScript] = useState(false);
+  const gutterRef = useRef<HTMLDivElement | null>(null);
+
+  // Paper trading form state
+  const [orderSide, setOrderSide] = useState<OrderSide>('buy');
+  const [orderType, setOrderType] = useState<OrderType>('market');
+  const [qty, setQty] = useState('0.5');
+  const [limitPrice, setLimitPrice] = useState('');
+  const [tpPrice, setTpPrice] = useState('');
+  const [slPrice, setSlPrice] = useState('');
+  const [paperTab, setPaperTab] = useState<'positions' | 'orders' | 'history'>('positions');
+
+  useEffect(() => {
+    const unsub = replayProxy.onStateChange((st) => setReplayState(st));
+    return unsub;
+  }, [setReplayState]);
+
+  const handleRunScript = async () => {
+    if (!activeScript) return;
+    const engine = chartInstanceRegistry.get(activeChart.id);
+    const bars = engine?.store.getAllBars() ?? [];
+    if (bars.length === 0) return;
+
+    setRunningScript(true);
+    try {
+      const res = await runScriptInWorker(activeScript.source, bars);
+      setDiagnostics(res.diagnostics);
+      if (!res.ok) {
+        setScriptStatus(`Error (${res.diagnostics.length})`);
+        return;
+      }
+      setScriptStatus(`Compiled in ${res.executionMs.toFixed(1)}ms`);
+      addIndicatorToActive({
+        id: `pine_${activeScript.id}_${Date.now()}`,
+        type: 'PINE_SCRIPT',
+        name: res.title || activeScript.name,
+        pane: res.overlay ? 'main' : 'sub',
+        paneId: res.overlay ? 'main' : `sub_pine_${activeScript.id}`,
+        visible: true,
+        params: {},
+        scriptSource: activeScript.source,
+        scriptResult: res,
+      });
+      pushToast('Pine-Lite Added', `${res.title || activeScript.name} added to ${activeChart.symbol}`, 'info');
+    } finally {
+      setRunningScript(false);
+    }
+  };
+
+  const handlePlaceOrder = () => {
+    const q = Number(qty);
+    if (!Number.isFinite(q) || q <= 0 || markPrice <= 0) return;
+    const px = limitPrice ? Number(limitPrice) : markPrice;
+    const tp = tpPrice ? Number(tpPrice) : undefined;
+    const sl = slPrice ? Number(slPrice) : undefined;
+
+    paperEngine.placeOrder(
+      {
+        symbol: activeChart.symbol,
+        side: orderSide,
+        type: orderType,
+        quantity: q,
+        price: orderType === 'limit' ? px : undefined,
+        stopPrice: orderType === 'stop' ? px : undefined,
+        takeProfit: tp,
+        stopLoss: sl,
+      },
+      markPrice,
+    );
+    syncPaperAccount();
+    pushToast(
+      'Order Submitted',
+      `${orderSide.toUpperCase()} ${q} ${activeChart.symbol} (${orderType})`,
+      'trade',
+    );
+  };
+
+  const startResize = (e: React.MouseEvent) => {
+    const startY = e.clientY;
+    const startH = bottomHeight;
+    const onMove = (ev: MouseEvent) => {
+      setBottomHeight(startH + (startY - ev.clientY));
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const positions = Object.values(paperAccount.positions);
+  const openOrders = paperAccount.orders.filter((o) => o.status === 'open');
+
+  return (
+    <div className="shrink-0 flex flex-col select-none">
+      {/* Bar Replay Floating Control Strip when active */}
+      {replayState.active && (
+        <div
+          className="h-9 px-3 flex items-center justify-between text-[12px]"
+          style={{
+            backgroundColor: 'var(--tv-surface)',
+            borderTop: '1px solid var(--tv-accent)',
+          }}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="font-semibold shrink-0" style={{ color: 'var(--tv-accent)' }}>
+              Bar Replay
+            </span>
+            <span className="tabular-nums text-[11px] shrink-0" style={{ color: 'var(--tv-text-sec)' }}>
+              {replayState.symbol} ({replayState.currentIndex + 1} / {replayState.totalBars})
+            </span>
+            {replayState.currentBarTime && (
+              <span className="tabular-nums text-[11px] hidden md:inline shrink-0" style={{ color: 'var(--tv-text)' }}>
+                {new Date(replayState.currentBarTime * 1000).toISOString().slice(0, 16).replace('T', ' ')}
+              </span>
+            )}
+            {replayState.totalBars > 25 && replayState.currentBarTime && replayState.interval && (
+              <input
+                type="range"
+                min={20}
+                max={Math.max(20, replayState.totalBars - 1)}
+                value={Math.max(20, replayState.currentIndex)}
+                onChange={(e) => {
+                  const nextIdx = Number(e.target.value);
+                  const stepSec = intervalToSeconds(replayState.interval!);
+                  const nextTime =
+                    replayState.currentBarTime! + (nextIdx - replayState.currentIndex) * stepSec;
+                  replayProxy.seek(nextTime);
+                }}
+                className="w-36 accent-[#2962FF] cursor-pointer hidden sm:block"
+                title="Scrub replay bar"
+              />
+            )}
+          </div>
+          <div className="flex items-center gap-1">
+            {replayState.playing ? (
+              <button
+                type="button"
+                onClick={() => replayProxy.pause()}
+                className="tv-btn is-active"
+              >
+                <IconPause size={13} /> Pause
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => replayProxy.play(replayState.speedMultiplier)}
+                className="tv-btn is-active"
+              >
+                <IconPlay size={13} /> Play
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => replayProxy.stepForward()}
+              className="tv-btn"
+              title="Step Forward 1 Bar"
+            >
+              <IconStepForward size={13} /> Step
+            </button>
+            {[1, 2, 5].map((sp) => (
+              <button
+                key={sp}
+                type="button"
+                onClick={() => replayProxy.play(sp)}
+                className={`tv-btn px-1.5 text-[11px] ${
+                  replayState.speedMultiplier === sp && replayState.playing ? 'is-active' : ''
+                }`}
+              >
+                {sp}x
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => replayProxy.stopReplay()}
+              className="tv-btn text-[11px]"
+              style={{ color: 'var(--tv-down)' }}
+            >
+              Exit Replay
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Expanded Bottom Drawer */}
+      {bottomTab !== null && (
+        <div
+          className="relative flex flex-col shrink-0"
+          style={{
+            height: `${bottomHeight}px`,
+            backgroundColor: 'var(--tv-surface)',
+            borderTop: '1px solid var(--tv-border)',
+          }}
+        >
+          {/* Top resize handle */}
+          <div
+            onMouseDown={startResize}
+            className="absolute top-0 left-0 w-full h-1 cursor-row-resize hover:bg-[var(--tv-accent)] z-10"
+          />
+
+          {/* Pine-Lite Script Editor */}
+          {bottomTab === 'pine' && activeScript && (
+            <div className="flex-1 flex flex-col min-h-0">
+              <div
+                className="h-9 px-3 flex items-center justify-between shrink-0 gap-2"
+                style={{ borderBottom: '1px solid var(--tv-border)' }}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <select
+                    value={activeScript.id}
+                    onChange={(e) => setActiveScriptId(e.target.value)}
+                    className="tv-input h-6 text-[11px]"
+                  >
+                    {scripts.map((sc) => (
+                      <option key={sc.id} value={sc.id}>
+                        {sc.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => createNewScript()}
+                    className="tv-btn h-6 text-[11px]"
+                  >
+                    + New
+                  </button>
+                  {scriptStatus && (
+                    <span
+                      className="text-[11px]"
+                      style={{
+                        color:
+                          diagnostics.length > 0 ? 'var(--tv-down)' : 'var(--tv-up)',
+                      }}
+                    >
+                      {scriptStatus}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={runningScript}
+                    onClick={handleRunScript}
+                    className="tv-btn h-6 px-3 text-[11px] font-semibold text-white"
+                    style={{ backgroundColor: 'var(--tv-accent)' }}
+                  >
+                    {runningScript ? 'Running...' : 'Add to Chart'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBottomTab(null)}
+                    className="tv-btn h-6 w-6 p-0"
+                  >
+                    <IconClose size={13} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 flex min-h-0">
+                {/* Synchronized Line Number Gutter */}
+                <div
+                  ref={gutterRef}
+                  className="w-10 py-2.5 pr-2 text-right font-mono text-[12px] leading-relaxed select-none overflow-hidden shrink-0 tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--tv-surface)',
+                    color: 'var(--tv-text-sec)',
+                    borderRight: '1px solid var(--tv-border)',
+                  }}
+                >
+                  {activeScript.source.split('\n').map((_, idx) => (
+                    <div key={idx}>{idx + 1}</div>
+                  ))}
+                </div>
+                <textarea
+                  value={activeScript.source}
+                  onChange={(e) => updateScriptSource(activeScript.id, e.target.value)}
+                  onScroll={(e) => {
+                    if (gutterRef.current) {
+                      gutterRef.current.scrollTop = e.currentTarget.scrollTop;
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleRunScript();
+                    }
+                  }}
+                  spellCheck={false}
+                  title="Press Ctrl+Enter (or Cmd+Enter) to compile and add to chart"
+                  className="flex-1 h-full p-2.5 resize-none border-0 outline-none font-mono text-[12px] leading-relaxed"
+                  style={{
+                    backgroundColor: 'var(--tv-bg)',
+                    color: 'var(--tv-text)',
+                  }}
+                />
+                {diagnostics.length > 0 && (
+                  <div
+                    className="w-72 p-2 overflow-y-auto text-[11px]"
+                    style={{
+                      backgroundColor: 'var(--tv-surface)',
+                      borderLeft: '1px solid var(--tv-border)',
+                    }}
+                  >
+                    <div className="font-semibold mb-1" style={{ color: 'var(--tv-down)' }}>
+                      Diagnostics
+                    </div>
+                    {diagnostics.map((d, i) => (
+                      <div key={i} className="mb-1.5">
+                        <span className="font-mono" style={{ color: 'var(--tv-text-sec)' }}>
+                          L{d.line}:{d.column}
+                        </span>{' '}
+                        <span>{d.message}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Paper Trading Terminal */}
+          {bottomTab === 'trading' && (
+            <div className="flex-1 flex flex-col min-h-0">
+              <div
+                className="h-9 px-3 flex items-center justify-between shrink-0"
+                style={{ borderBottom: '1px solid var(--tv-border)' }}
+              >
+                <div className="flex items-center gap-4 text-[11px] tabular-nums">
+                  <span className="font-semibold text-[12px]">Paper Trading</span>
+                  <span>
+                    Balance:{' '}
+                    <strong>${paperAccount.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                  </span>
+                  <span>
+                    Equity:{' '}
+                    <strong>${paperAccount.equity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                  </span>
+                  <span>
+                    Unrealized PnL:{' '}
+                    <strong
+                      style={{
+                        color:
+                          paperAccount.unrealizedPnl >= 0 ? 'var(--tv-up)' : 'var(--tv-down)',
+                      }}
+                    >
+                      {paperAccount.unrealizedPnl >= 0 ? '+' : ''}
+                      ${paperAccount.unrealizedPnl.toFixed(2)}
+                    </strong>
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      paperEngine.reset(100_000);
+                      syncPaperAccount();
+                    }}
+                    className="tv-btn h-6 text-[11px]"
+                  >
+                    Reset $100k
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBottomTab(null)}
+                    className="tv-btn h-6 w-6 p-0"
+                  >
+                    <IconClose size={13} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 flex min-h-0">
+                {/* Order Ticket */}
+                <div
+                  className="w-64 shrink-0 p-2.5 flex flex-col gap-2 overflow-y-auto"
+                  style={{ borderRight: '1px solid var(--tv-border)' }}
+                >
+                  <div className="grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setOrderSide('buy')}
+                      className="h-7 rounded border-0 font-semibold text-[11px] cursor-pointer text-white"
+                      style={{
+                        backgroundColor:
+                          orderSide === 'buy' ? 'var(--tv-up)' : 'var(--tv-hover)',
+                        color: orderSide === 'buy' ? '#FFFFFF' : 'var(--tv-text-sec)',
+                      }}
+                    >
+                      Buy / Long
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOrderSide('sell')}
+                      className="h-7 rounded border-0 font-semibold text-[11px] cursor-pointer text-white"
+                      style={{
+                        backgroundColor:
+                          orderSide === 'sell' ? 'var(--tv-down)' : 'var(--tv-hover)',
+                        color: orderSide === 'sell' ? '#FFFFFF' : 'var(--tv-text-sec)',
+                      }}
+                    >
+                      Sell / Short
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1">
+                    {(['market', 'limit', 'stop'] as OrderType[]).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setOrderType(t)}
+                        className={`tv-btn h-6 text-[11px] capitalize ${
+                          orderType === t ? 'is-active' : ''
+                        }`}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                    <label className="flex flex-col gap-0.5">
+                      <span style={{ color: 'var(--tv-text-sec)' }}>Qty ({activeChart.symbol})</span>
+                      <input
+                        value={qty}
+                        onChange={(e) => setQty(e.target.value)}
+                        className="tv-input h-6 tabular-nums"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span style={{ color: 'var(--tv-text-sec)' }}>
+                        {orderType === 'market' ? 'Market Price' : 'Trigger Price'}
+                      </span>
+                      <input
+                        disabled={orderType === 'market'}
+                        value={orderType === 'market' ? markPrice.toFixed(2) : limitPrice}
+                        onChange={(e) => setLimitPrice(e.target.value)}
+                        placeholder={markPrice.toFixed(2)}
+                        className="tv-input h-6 tabular-nums"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                    <label className="flex flex-col gap-0.5">
+                      <span style={{ color: 'var(--tv-text-sec)' }}>Take Profit</span>
+                      <input
+                        value={tpPrice}
+                        onChange={(e) => setTpPrice(e.target.value)}
+                        placeholder="Optional"
+                        className="tv-input h-6 tabular-nums"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span style={{ color: 'var(--tv-text-sec)' }}>Stop Loss</span>
+                      <input
+                        value={slPrice}
+                        onChange={(e) => setSlPrice(e.target.value)}
+                        placeholder="Optional"
+                        className="tv-input h-6 tabular-nums"
+                      />
+                    </label>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handlePlaceOrder}
+                    className="h-7 rounded border-0 font-semibold text-[11px] text-white cursor-pointer mt-auto"
+                    style={{
+                      backgroundColor:
+                        orderSide === 'buy' ? 'var(--tv-up)' : 'var(--tv-down)',
+                    }}
+                  >
+                    {orderSide === 'buy' ? 'Place Buy Order' : 'Place Sell Order'}
+                  </button>
+                </div>
+
+                {/* Positions / Orders / History */}
+                <div className="flex-1 flex flex-col min-w-0">
+                  <div
+                    className="h-8 px-2 flex items-center gap-1"
+                    style={{ borderBottom: '1px solid var(--tv-border)' }}
+                  >
+                    {(
+                      [
+                        { id: 'positions', label: `Positions (${positions.length})` },
+                        { id: 'orders', label: `Open Orders (${openOrders.length})` },
+                        { id: 'history', label: `Trades (${paperAccount.trades.length})` },
+                      ] as const
+                    ).map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setPaperTab(t.id)}
+                        className={`tv-btn h-6 text-[11px] ${
+                          paperTab === t.id ? 'is-active' : ''
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex-1 overflow-auto p-2 text-[11px] tabular-nums">
+                    {paperTab === 'positions' &&
+                      (positions.length === 0 ? (
+                        <div className="py-4 text-center" style={{ color: 'var(--tv-text-sec)' }}>
+                          No open positions. Place a Market or Limit order to start.
+                        </div>
+                      ) : (
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr style={{ color: 'var(--tv-text-sec)' }}>
+                              <th className="py-1">Symbol</th>
+                              <th>Side</th>
+                              <th>Qty</th>
+                              <th>Entry</th>
+                              <th>Mark</th>
+                              <th>Unrealized PnL</th>
+                              <th></th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {positions.map((pos) => (
+                              <tr key={pos.symbol} style={{ borderTop: '1px solid var(--tv-border)' }}>
+                                <td className="py-1.5 font-semibold">{pos.symbol}</td>
+                                <td
+                                  style={{
+                                    color: pos.side === 'long' ? 'var(--tv-up)' : 'var(--tv-down)',
+                                  }}
+                                >
+                                  {pos.side.toUpperCase()}
+                                </td>
+                                <td>{pos.quantity}</td>
+                                <td>{pos.entryPrice.toFixed(2)}</td>
+                                <td>{pos.markPrice.toFixed(2)}</td>
+                                <td
+                                  style={{
+                                    color:
+                                      pos.unrealizedPnl >= 0 ? 'var(--tv-up)' : 'var(--tv-down)',
+                                  }}
+                                >
+                                  {pos.unrealizedPnl >= 0 ? '+' : ''}
+                                  {pos.unrealizedPnl.toFixed(2)} ({pos.unrealizedPnlPercent.toFixed(2)}%)
+                                </td>
+                                <td className="text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      paperEngine.closePosition(
+                                        pos.symbol,
+                                        lastPrices[pos.symbol] ?? pos.markPrice,
+                                      );
+                                      syncPaperAccount();
+                                    }}
+                                    className="tv-btn h-6 text-[10px]"
+                                    style={{ color: 'var(--tv-down)' }}
+                                  >
+                                    Close
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      ))}
+
+                    {paperTab === 'orders' &&
+                      (openOrders.length === 0 ? (
+                        <div className="py-4 text-center" style={{ color: 'var(--tv-text-sec)' }}>
+                          No open limit/stop orders.
+                        </div>
+                      ) : (
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr style={{ color: 'var(--tv-text-sec)' }}>
+                              <th className="py-1">Symbol</th>
+                              <th>Type</th>
+                              <th>Side</th>
+                              <th>Qty</th>
+                              <th>Price</th>
+                              <th></th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {openOrders.map((ord) => (
+                              <tr key={ord.id} style={{ borderTop: '1px solid var(--tv-border)' }}>
+                                <td className="py-1.5 font-semibold">{ord.symbol}</td>
+                                <td className="uppercase">{ord.type}</td>
+                                <td
+                                  style={{
+                                    color: ord.side === 'buy' ? 'var(--tv-up)' : 'var(--tv-down)',
+                                  }}
+                                >
+                                  {ord.side.toUpperCase()}
+                                </td>
+                                <td>{ord.quantity}</td>
+                                <td>{(ord.price ?? ord.stopPrice ?? 0).toFixed(2)}</td>
+                                <td className="text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      paperEngine.cancelOrder(ord.id);
+                                      syncPaperAccount();
+                                    }}
+                                    className="tv-btn h-6 text-[10px]"
+                                  >
+                                    Cancel
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      ))}
+
+                    {paperTab === 'history' &&
+                      (paperAccount.trades.length === 0 ? (
+                        <div className="py-4 text-center" style={{ color: 'var(--tv-text-sec)' }}>
+                          No executed trades yet.
+                        </div>
+                      ) : (
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr style={{ color: 'var(--tv-text-sec)' }}>
+                              <th className="py-1">Time</th>
+                              <th>Symbol</th>
+                              <th>Side</th>
+                              <th>Qty</th>
+                              <th>Price</th>
+                              <th>Realized PnL</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {paperAccount.trades.slice(0, 50).map((tr) => (
+                              <tr key={tr.id} style={{ borderTop: '1px solid var(--tv-border)' }}>
+                                <td className="py-1.5" style={{ color: 'var(--tv-text-sec)' }}>
+                                  {new Date(tr.timestamp).toLocaleTimeString()}
+                                </td>
+                                <td className="font-semibold">{tr.symbol}</td>
+                                <td
+                                  style={{
+                                    color: tr.side === 'buy' ? 'var(--tv-up)' : 'var(--tv-down)',
+                                  }}
+                                >
+                                  {tr.side.toUpperCase()}
+                                </td>
+                                <td>{tr.quantity}</td>
+                                <td>{tr.price.toFixed(2)}</td>
+                                <td
+                                  style={{
+                                    color:
+                                      tr.realizedPnl >= 0 ? 'var(--tv-up)' : 'var(--tv-down)',
+                                  }}
+                                >
+                                  {tr.realizedPnl >= 0 ? '+' : ''}
+                                  {tr.realizedPnl.toFixed(2)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Bottom 34px Status / Tab Strip */}
+      <footer
+        className="h-[34px] shrink-0 px-3 flex items-center justify-between text-[12px]"
+        style={{
+          backgroundColor: 'var(--tv-surface)',
+          borderTop: '1px solid var(--tv-border)',
+        }}
+      >
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setBottomTab('pine')}
+            className={`tv-btn h-6 text-[11px] ${bottomTab === 'pine' ? 'is-active' : ''}`}
+          >
+            <IconCode size={14} />
+            <span>Pine-Lite Editor</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setBottomTab('trading')}
+            className={`tv-btn h-6 text-[11px] ${bottomTab === 'trading' ? 'is-active' : ''}`}
+          >
+            <IconTrading size={14} />
+            <span>Trading Panel</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-3 text-[11px] tabular-nums" style={{ color: 'var(--tv-text-sec)' }}>
+          <span>
+            Equity:{' '}
+            <span style={{ color: 'var(--tv-text)' }}>
+              ${paperAccount.equity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </span>
+          </span>
+          <span>
+            Tradiya Engine ·{' '}
+            {appearance.rendererBackend === 'webgl2' ? 'WebGL2 Hybrid' : 'Pure Canvas 2D'}
+          </span>
+        </div>
+      </footer>
+    </div>
+  );
+}

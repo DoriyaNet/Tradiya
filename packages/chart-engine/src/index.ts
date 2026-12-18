@@ -1,0 +1,77 @@
+export { ColumnarBarStore, type RangeMinMax } from './model/ColumnarBarStore';
+export { TimeScale, type LogicalRange, type TimeTickMark } from './model/TimeScale';
+export { PriceScale, type PriceTick, decimalsFromMinMove } from './model/PriceScale';
+
+export type { IRendererBackend, TextDrawOptions } from './renderer/IRendererBackend';
+export {
+  Canvas2DBackend,
+  NullRendererBackend,
+  createCanvasBackend,
+  type CandleBodyGeometry,
+} from './renderer/Canvas2DBackend';
+export { WebGL2Backend, createRendererBackend } from './renderer/WebGL2Backend';
+
+export { GridRenderer } from './primitives/GridRenderer';
+export { SeriesRenderer, formatBarCountdown } from './primitives/SeriesRenderer';
+export {
+  AxisRenderer,
+  type PriceAxisRenderOptions,
+  type TimeAxisRenderOptions,
+} from './primitives/AxisRenderer';
+export {
+  CrosshairRenderer,
+  type CrosshairState,
+  type MeasurementState,
+} from './primitives/CrosshairRenderer';
+
+export {
+  computeSMA,
+  computeEMA,
+  computeWMA,
+  computeBuiltinIndicator,
+} from './indicators/builtin';
+export { IndicatorEngine } from './indicators/IndicatorEngine';
+
+export {
+  FIB_LEVELS,
+  HIT_THRESHOLD_PX,
+  HANDLE_RADIUS_PX,
+  pointToLogicalIndex,
+  drawingPointToPixel,
+  pixelToDrawingPoint,
+  distanceToSegment,
+  distanceToRay,
+  distanceToLine,
+  distanceToRectBorder,
+  getTextBoundingBox,
+  hitTestSingleDrawing,
+  hitTestDrawings,
+  type PixelPoint,
+  type HitTestResult,
+} from './drawings/HitTest';
+export { applyMagnet, WEAK_MAGNET_RADIUS_PX, type MagnetResult } from './drawings/Magnet';
+export {
+  DrawingManager,
+  AddDrawingCommand,
+  RemoveDrawingCommand,
+  UpdateDrawingCommand,
+  ClearDrawingsCommand,
+  type DrawingCommand,
+} from './drawings/DrawingManager';
+export { DrawingRenderer } from './drawings/DrawingRenderer';
+
+export { TradingOverlay, type TradingHitRegion } from './overlays/TradingOverlay';
+export {
+  InteractionController,
+  type ContextMenuPayload,
+  type InteractionHost,
+} from './interaction/InteractionController';
+
+export { InvalidationScheduler, type InvalidationLevel } from './core/InvalidationScheduler';
+export { Pane, type PaneOptions } from './core/Pane';
+export {
+  ChartEngine,
+  type ChartEngineOptions,
+  type ChartEngineCallbacks,
+  type CrosshairMoveEvent,
+} from './core/ChartEngine';
