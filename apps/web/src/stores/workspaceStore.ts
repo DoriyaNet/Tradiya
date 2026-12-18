@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type {
   AlertRule,
   AlertTriggerEvent,
+  Bar,
   ChartAppearanceSettings,
   ChartPaneWorkspaceState,
   ChartStyle,
@@ -48,8 +49,20 @@ export const paperEngine = new PaperTradingEngine(100_000);
 // Registry of live ChartEngine instances for cross-chart sync, screenshot export, and benchmarks
 export const chartInstanceRegistry = new Map<string, ChartEngine>();
 
-export type RightTab = 'watchlist' | 'alerts' | 'objects' | null;
+export type RightTab = 'watchlist' | 'alerts' | 'dataWindow' | 'objects' | null;
 export type BottomTab = 'pine' | 'trading' | null;
+
+export interface ActiveCrosshairData {
+  symbol: string;
+  interval: Interval;
+  time: number | null;
+  bar: Bar | null;
+  indicatorValues: Array<{
+    id: string;
+    name: string;
+    values: Array<{ title: string; value: number | null; color: string }>;
+  }>;
+}
 
 export interface SavedScript {
   id: string;
@@ -70,9 +83,12 @@ const DEFAULT_WATCHLIST = [
 ];
 
 const DEFAULT_APPEARANCE: ChartAppearanceSettings = {
+  locale: 'zh-CN',
   showGrid: true,
   showWatermark: true,
   showCountdown: true,
+  showHighLowLabels: true,
+  showIndicatorAxisLabels: true,
   priceAxisSide: 'right',
   candleColorScheme: 'international',
   rendererBackend: 'canvas2d',
@@ -185,12 +201,15 @@ export interface WorkspaceStoreState {
   tickers: Record<string, Ticker24h>;
 
   activeTool: DrawingType | null;
+  zoomBoxMode: boolean;
+  showFavoritesBar: boolean;
   magnetMode: MagnetMode;
   hideAllDrawings: boolean;
   lockAllDrawings: boolean;
   favoriteTools: DrawingType[];
   drawingsBySymbol: Record<string, DrawingObject[]>;
   selectedDrawingId: string | null;
+  activeCrosshairData: ActiveCrosshairData | null;
 
   rightTab: RightTab;
   rightWidth: number;
@@ -254,6 +273,9 @@ export interface WorkspaceStoreState {
   setSyncOption: (key: keyof SyncOptions, value: boolean) => void;
 
   setActiveTool: (tool: DrawingType | null) => void;
+  setZoomBoxMode: (active: boolean) => void;
+  setShowFavoritesBar: (show: boolean) => void;
+  setActiveCrosshairData: (data: ActiveCrosshairData | null) => void;
   setMagnetMode: (mode: MagnetMode) => void;
   setHideAllDrawings: (hidden: boolean) => void;
   setLockAllDrawings: (locked: boolean) => void;
@@ -323,12 +345,15 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   tickers: {},
 
   activeTool: null,
+  zoomBoxMode: false,
+  showFavoritesBar: true,
   magnetMode: 'off',
   hideAllDrawings: false,
   lockAllDrawings: false,
   favoriteTools: ['trendline', 'hline', 'fib_retracement', 'rect'],
   drawingsBySymbol: {},
   selectedDrawingId: null,
+  activeCrosshairData: null,
 
   rightTab: 'watchlist',
   rightWidth: 268,
@@ -604,7 +629,14 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     void get().persistSnapshot();
   },
 
-  setActiveTool: (activeTool) => set({ activeTool }),
+  setActiveTool: (activeTool) => set({ activeTool, zoomBoxMode: false }),
+  setZoomBoxMode: (zoomBoxMode) =>
+    set((s) => ({
+      zoomBoxMode,
+      activeTool: zoomBoxMode ? null : s.activeTool,
+    })),
+  setShowFavoritesBar: (showFavoritesBar) => set({ showFavoritesBar }),
+  setActiveCrosshairData: (activeCrosshairData) => set({ activeCrosshairData }),
   setMagnetMode: (magnetMode) => set({ magnetMode }),
   setHideAllDrawings: (hideAllDrawings) => set({ hideAllDrawings }),
   setLockAllDrawings: (lockAllDrawings) => set({ lockAllDrawings }),

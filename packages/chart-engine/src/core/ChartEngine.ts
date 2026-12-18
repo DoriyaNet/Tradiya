@@ -13,6 +13,7 @@ import {
   type IndicatorComputeResult,
   type IndicatorConfig,
   type Interval,
+  type Locale,
   type MagnetMode,
   type PaneRectInfo,
   type PaperOrder,
@@ -23,6 +24,7 @@ import {
   type RendererBackendKind,
   type SymbolInfo,
   type ThemeMode,
+  type TimeRangePreset,
 } from '@tradiya/shared';
 import { ColumnarBarStore } from '../model/ColumnarBarStore';
 import { TimeScale, type LogicalRange, type TimeTickMark } from '../model/TimeScale';
@@ -30,8 +32,12 @@ import { createCanvasBackend } from '../renderer/Canvas2DBackend';
 import type { IRendererBackend } from '../renderer/IRendererBackend';
 import { GridRenderer } from '../primitives/GridRenderer';
 import { SeriesRenderer, formatBarCountdown } from '../primitives/SeriesRenderer';
-import { AxisRenderer } from '../primitives/AxisRenderer';
-import { CrosshairRenderer, type MeasurementState } from '../primitives/CrosshairRenderer';
+import { AxisRenderer, type IndicatorAxisLabel } from '../primitives/AxisRenderer';
+import {
+  CrosshairRenderer,
+  type MeasurementState,
+  type ZoomBoxRect,
+} from '../primitives/CrosshairRenderer';
 import { IndicatorEngine } from '../indicators/IndicatorEngine';
 import { DrawingManager } from '../drawings/DrawingManager';
 import { DrawingRenderer } from '../drawings/DrawingRenderer';
@@ -74,11 +80,14 @@ export interface ChartEngineCallbacks {
   onContextMenu?: (payload: ContextMenuPayload) => void;
   onLayoutChange?: (panes: PaneRectInfo[]) => void;
   onRenderMetrics?: (metrics: RenderMetrics) => void;
+  onScrollStateChange?: (awayFromRealtime: boolean) => void;
+  onZoomBoxModeChange?: (active: boolean) => void;
 }
 
 export interface ChartEngineOptions extends ChartEngineCallbacks {
   symbol?: SymbolInfo;
   interval?: Interval;
+  locale?: Locale;
   theme?: ChartTheme | ThemeMode;
   chartStyle?: ChartStyle;
   priceScaleMode?: PriceScaleMode;
@@ -86,6 +95,8 @@ export interface ChartEngineOptions extends ChartEngineCallbacks {
   showGrid?: boolean;
   showWatermark?: boolean;
   showCountdown?: boolean;
+  showHighLowLabels?: boolean;
+  showIndicatorAxisLabels?: boolean;
   candleColorScheme?: CandleColorScheme;
   rendererBackend?: RendererBackendKind;
 }
@@ -135,16 +146,24 @@ export class ChartEngine implements InteractionHost {
     minMove: 0.01,
   };
   private interval: Interval = '15m';
+  private locale: Locale = 'zh-CN';
   private theme: ChartTheme = DARK_THEME;
   private chartStyle: ChartStyle = 'candles';
   private priceAxisSide: PriceAxisSide = 'right';
   private showGrid = true;
   private showWatermark = true;
   private showCountdown = true;
+  private showHighLowLabels = true;
+  private showIndicatorAxisLabels = true;
   private candleColorScheme: CandleColorScheme = 'international';
   private rendererBackend: RendererBackendKind = 'canvas2d';
   private hideAllDrawings = false;
   private lockAllDrawings = false;
+
+  private zoomBoxMode = false;
+  private zoomBoxRect: ZoomBoxRect | null = null;
+  private zoomBoxPaneId: string | null = null;
+  private lastAwayFromRealtime = false;
 
   private frameTimesMs: number[] = [];
   private lastLayoutSignature = '';
@@ -179,6 +198,7 @@ export class ChartEngine implements InteractionHost {
     this.doc = container.ownerDocument ?? document;
     if (options.symbol) this.symbolInfo = options.symbol;
     if (options.interval) this.interval = options.interval;
+    if (options.locale) this.locale = options.locale;
     if (options.candleColorScheme) this.candleColorScheme = options.candleColorScheme;
     if (options.rendererBackend) this.rendererBackend = options.rendererBackend;
     if (options.theme) {
@@ -193,6 +213,12 @@ export class ChartEngine implements InteractionHost {
     if (options.showGrid !== undefined) this.showGrid = options.showGrid;
     if (options.showWatermark !== undefined) this.showWatermark = options.showWatermark;
     if (options.showCountdown !== undefined) this.showCountdown = options.showCountdown;
+    if (options.showHighLowLabels !== undefined) {
+      this.showHighLowLabels = options.showHighLowLabels;
+    }
+    if (options.showIndicatorAxisLabels !== undefined) {
+      this.showIndicatorAxisLabels = options.showIndicatorAxisLabels;
+    }
 
     this.callbacks = {
       onCrosshairMove: options.onCrosshairMove,
@@ -207,6 +233,8 @@ export class ChartEngine implements InteractionHost {
       onContextMenu: options.onContextMenu,
       onLayoutChange: options.onLayoutChange,
       onRenderMetrics: options.onRenderMetrics,
+      onScrollStateChange: options.onScrollStateChange,
+      onZoomBoxModeChange: options.onZoomBoxModeChange,
     };
 
     // Build DOM skeleton
@@ -378,6 +406,73 @@ export class ChartEngine implements InteractionHost {
     this.requestRender('light');
   }
 
+  setLocale(locale: Locale): void {
+    if (this.locale === locale) return;
+    this.locale = locale;
+    this.requestRender('full');
+  }
+
+  getLocale(): Locale {
+    return this.locale;
+  }
+
+  setShowHighLowLabels(show: boolean): void {
+    this.showHighLowLabels = show;
+    this.requestRender('light');
+  }
+
+  setShowIndicatorAxisLabels(show: boolean): void {
+    this.showIndicatorAxisLabels = show;
+    this.requestRender('light');
+  }
+
+  setZoomBoxMode(active: boolean): void {
+    if (this.zoomBoxMode === active) return;
+    this.zoomBoxMode = active;
+    if (!active) {
+      this.zoomBoxRect = null;
+      this.zoomBoxPaneId = null;
+    }
+    for (let i = 0; i < this.panes.length; i++) {
+      this.panes[i].plotContainerEl.style.cursor =
+        active || this.activeTool ? 'crosshair' : 'default';
+    }
+    this.callbacks.onZoomBoxModeChange?.(active);
+    this.requestRender('light');
+  }
+
+  getZoomBoxMode(): boolean {
+    return this.zoomBoxMode;
+  }
+
+  setZoomBoxRect(rect: ZoomBoxRect | null, paneId?: string | null): void {
+    this.zoomBoxRect = rect;
+    this.zoomBoxPaneId = rect ? (paneId ?? this.getMainPane()?.id ?? null) : null;
+  }
+
+  applyTimeRangePreset(preset: TimeRangePreset): void {
+    if (this.destroyed || this.panes.length === 0) return;
+    const width = this.getMainPane().plotWidth || this.containerWidth - this.getAxisWidth();
+    this.timeScale.applyTimeRangePreset(preset, this.store, this.interval, width);
+    this.requestRender('full');
+    this.notifyVisibleRangeChange();
+  }
+
+  isScrolledAwayFromRealtime(): boolean {
+    if (this.destroyed || this.panes.length === 0 || this.store.length === 0) {
+      return false;
+    }
+    const plotW = this.getMainPane().plotWidth || this.containerWidth - this.getAxisWidth();
+    if (plotW <= 0) return false;
+    const latestX = this.timeScale.indexToX(this.store.length - 1, plotW);
+    const visibleBars = plotW / this.timeScale.barSpacing;
+    return (
+      latestX > plotW + 12 ||
+      this.timeScale.rightOffset < -2 ||
+      this.timeScale.rightOffset > visibleBars + 10
+    );
+  }
+
   setCandleColorScheme(scheme: CandleColorScheme): void {
     this.candleColorScheme = scheme;
     this.theme = this.applyCandleColorScheme(this.theme);
@@ -482,12 +577,16 @@ export class ChartEngine implements InteractionHost {
   }
 
   setActiveTool(tool: DrawingType | null): void {
+    if (tool && this.zoomBoxMode) {
+      this.setZoomBoxMode(false);
+    }
     this.activeTool = tool;
     if (!tool) {
       this.draftDrawing = null;
     }
     for (let i = 0; i < this.panes.length; i++) {
-      this.panes[i].plotContainerEl.style.cursor = tool ? 'crosshair' : 'default';
+      this.panes[i].plotContainerEl.style.cursor =
+        tool || this.zoomBoxMode ? 'crosshair' : 'default';
     }
     this.requestRender('light');
   }
@@ -951,6 +1050,7 @@ export class ChartEngine implements InteractionHost {
   notifyVisibleRangeChange(): void {
     const range = this.getVisibleLogicalRange();
     this.callbacks.onVisibleRangeChange?.(range);
+    this.emitScrollStateIfChanged();
 
     if (this.store.length > 0 && range.from < 20) {
       const earliest = this.store.times[0];
@@ -958,6 +1058,14 @@ export class ChartEngine implements InteractionHost {
         this.lastHistoryRequestTime = earliest;
         this.callbacks.onNeedMoreHistory?.(earliest);
       }
+    }
+  }
+
+  private emitScrollStateIfChanged(): void {
+    const away = this.isScrolledAwayFromRealtime();
+    if (away !== this.lastAwayFromRealtime) {
+      this.lastAwayFromRealtime = away;
+      this.callbacks.onScrollStateChange?.(away);
     }
   }
 
@@ -1205,7 +1313,14 @@ export class ChartEngine implements InteractionHost {
     const plotW = mainPane.plotWidth;
     if (plotW <= 0) return;
 
-    const timeTicks = this.timeScale.generateTickMarks(this.store, plotW, this.interval);
+    this.emitScrollStateIfChanged();
+
+    const timeTicks = this.timeScale.generateTickMarks(
+      this.store,
+      plotW,
+      this.interval,
+      this.locale,
+    );
 
     if (level === 'full' || level === 'layout') {
       this.renderMainCanvases(timeTicks);
@@ -1393,6 +1508,7 @@ export class ChartEngine implements InteractionHost {
         },
         this.theme,
         pane.id === this.crosshairPaneId ? this.measurement : null,
+        pane.id === this.zoomBoxPaneId ? this.zoomBoxRect : null,
       );
     }
   }
@@ -1418,6 +1534,36 @@ export class ChartEngine implements InteractionHost {
       const crosshairP =
         pane.id === this.crosshairPaneId ? this.crosshairPrice : null;
 
+      let highPrice: number | null = null;
+      let lowPrice: number | null = null;
+      if (pane.isMain && this.showHighLowLabels && hasLast) {
+        const { from, to } = this.timeScale.getVisibleBarRange(pane.plotWidth, len);
+        if (from <= to) {
+          const mm = this.store.getRangeMinMax(from, to);
+          if (mm) {
+            highPrice = mm.max;
+            lowPrice = mm.min;
+          }
+        }
+      }
+
+      const indicatorLabels: IndicatorAxisLabel[] = [];
+      if (this.showIndicatorAxisLabels && hasLast) {
+        for (let r = 0; r < pane.indicatorResults.length; r++) {
+          const res = pane.indicatorResults[r];
+          for (let lv = 0; lv < res.lastValues.length; lv++) {
+            const item = res.lastValues[lv];
+            if (item.value !== null && Number.isFinite(item.value)) {
+              indicatorLabels.push({
+                label: item.title,
+                value: item.value,
+                color: item.color,
+              });
+            }
+          }
+        }
+      }
+
       this.axisRenderer.renderPriceAxis(pane.priceAxisBackend, {
         side: this.priceAxisSide,
         ticks,
@@ -1431,6 +1577,11 @@ export class ChartEngine implements InteractionHost {
         countdown: pane.isMain ? countdown : undefined,
         crosshairPrice: crosshairP,
         theme: this.theme,
+        locale: this.locale,
+        quoteAsset: pane.isMain ? this.symbolInfo.quoteAsset : undefined,
+        highPrice,
+        lowPrice,
+        indicatorLabels,
       });
     }
   }
@@ -1445,6 +1596,7 @@ export class ChartEngine implements InteractionHost {
       timeScale: this.timeScale,
       chartWidth: plotW,
       theme: this.theme,
+      locale: this.locale,
     });
   }
 }

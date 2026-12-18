@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import type { DrawingObject, DrawingType } from '@tradiya/shared';
+import type { DrawingObject, DrawingType, Locale } from '@tradiya/shared';
+import { t } from '../i18n/translations';
+import { useWorkspaceStore } from '../stores/workspaceStore';
 import { IconClose, IconTrash } from './Icons';
 
 export interface DrawingSettingsModalProps {
   drawing: DrawingObject | null;
+  locale?: Locale;
   onUpdate: (updated: DrawingObject) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
@@ -35,26 +38,17 @@ const EXTEND_SUPPORTED_TYPES = new Set<DrawingType>([
   'extended_line',
 ]);
 
-const DRAWING_LABELS: Record<DrawingType, string> = {
-  trendline: 'Trend Line',
-  ray: 'Ray',
-  extended_line: 'Extended Line',
-  hline: 'Horizontal Line',
-  vline: 'Vertical Line',
-  channel: 'Parallel Channel',
-  fib_retracement: 'Fib Retracement',
-  rect: 'Rectangle',
-  price_range: 'Price Range',
-  text: 'Text Annotation',
-  arrow: 'Arrow',
-};
-
 export function DrawingSettingsModal({
   drawing,
+  locale: localeProp,
   onUpdate,
   onDelete,
   onClose,
 }: DrawingSettingsModalProps) {
+  const storeLocale = useWorkspaceStore((s) => s.appearance.locale);
+  const locale = localeProp ?? storeLocale ?? 'zh-CN';
+  const isZh = locale === 'zh-CN';
+
   const [draft, setDraft] = useState<DrawingObject | null>(null);
 
   useEffect(() => {
@@ -83,6 +77,7 @@ export function DrawingSettingsModal({
   const supportsFill = FILL_SUPPORTED_TYPES.has(draft.type);
   const supportsExtend = EXTEND_SUPPORTED_TYPES.has(draft.type);
   const isText = draft.type === 'text';
+  const drawingName = t(locale, `tool.${draft.type}`);
 
   const patchStyle = (patch: Partial<DrawingObject['style']>) => {
     setDraft((prev) =>
@@ -127,13 +122,14 @@ export function DrawingSettingsModal({
           style={{ borderBottom: '1px solid var(--tv-border)' }}
         >
           <span className="font-semibold text-[13px]">
-            {DRAWING_LABELS[draft.type] ?? draft.type} Settings
+            {drawingName} · {t(locale, 'drawingSettings.title')}
           </span>
           <button
             type="button"
             onClick={onClose}
             className="tv-btn h-7 w-7 p-0"
-            aria-label="Close"
+            aria-label={t(locale, 'common.close')}
+            title={t(locale, 'common.close')}
           >
             <IconClose size={14} />
           </button>
@@ -145,7 +141,7 @@ export function DrawingSettingsModal({
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
               <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
-                Color
+                {t(locale, 'drawingSettings.color')}
               </span>
               <div className="flex items-center gap-2">
                 <input
@@ -185,7 +181,7 @@ export function DrawingSettingsModal({
           {/* Line Width */}
           <div className="flex items-center justify-between gap-3">
             <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
-              Line Width
+              {t(locale, 'drawingSettings.width')}
             </span>
             <div className="flex items-center gap-1">
               {([1, 2, 3, 4] as const).map((w) => (
@@ -207,7 +203,7 @@ export function DrawingSettingsModal({
           {/* Line Style */}
           <div className="flex items-center justify-between gap-3">
             <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
-              Line Style
+              {t(locale, 'drawingSettings.lineStyle')}
             </span>
             <div className="flex items-center gap-1">
               {(['solid', 'dashed', 'dotted'] as const).map((ls) => (
@@ -215,12 +211,12 @@ export function DrawingSettingsModal({
                   key={ls}
                   type="button"
                   onClick={() => patchStyle({ lineStyle: ls })}
-                  className={`tv-btn px-2.5 capitalize ${
+                  className={`tv-btn px-2.5 ${
                     draft.style.lineStyle === ls ? 'is-active' : ''
                   }`}
                   style={{ border: '1px solid var(--tv-border)' }}
                 >
-                  {ls}
+                  {t(locale, `drawingSettings.${ls}`)}
                 </button>
               ))}
             </div>
@@ -234,7 +230,7 @@ export function DrawingSettingsModal({
             >
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
-                  Background Fill
+                  {t(locale, 'drawingSettings.fill')}
                 </span>
                 <div className="flex items-center gap-2">
                   <input
@@ -253,7 +249,7 @@ export function DrawingSettingsModal({
               </div>
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
-                  Fill Opacity
+                  {t(locale, 'drawingSettings.opacity')}
                 </span>
                 <div className="flex items-center gap-2 w-48">
                   <input
@@ -288,7 +284,7 @@ export function DrawingSettingsModal({
                   onChange={(e) => patchStyle({ extendLeft: e.target.checked })}
                   className="w-4 h-4 accent-[#2962FF] cursor-pointer"
                 />
-                <span>Extend Left</span>
+                <span>{t(locale, 'drawingSettings.extendLeft')}</span>
               </label>
               <label className="flex items-center gap-2 cursor-pointer text-[12px]">
                 <input
@@ -297,7 +293,7 @@ export function DrawingSettingsModal({
                   onChange={(e) => patchStyle({ extendRight: e.target.checked })}
                   className="w-4 h-4 accent-[#2962FF] cursor-pointer"
                 />
-                <span>Extend Right</span>
+                <span>{t(locale, 'drawingSettings.extendRight')}</span>
               </label>
             </div>
           )}
@@ -309,7 +305,11 @@ export function DrawingSettingsModal({
           >
             <label className="flex flex-col gap-1">
               <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
-                {isText ? 'Annotation Text' : 'Text Label (optional)'}
+                {isText
+                  ? t(locale, 'drawingSettings.text')
+                  : isZh
+                    ? '文字标签（可选）'
+                    : 'Text Label (optional)'}
               </span>
               {isText ? (
                 <textarea
@@ -320,7 +320,7 @@ export function DrawingSettingsModal({
                       prev ? { ...prev, text: e.target.value } : prev,
                     )
                   }
-                  placeholder="Enter note text..."
+                  placeholder={isZh ? '输入标注内容...' : 'Enter note text...'}
                   className="tv-input h-auto py-1.5 resize-y"
                 />
               ) : (
@@ -332,7 +332,7 @@ export function DrawingSettingsModal({
                       prev ? { ...prev, text: e.target.value } : prev,
                     )
                   }
-                  placeholder="Optional label"
+                  placeholder={isZh ? '可选文字标签' : 'Optional label'}
                   className="tv-input"
                 />
               )}
@@ -341,7 +341,7 @@ export function DrawingSettingsModal({
             {isText && (
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
-                  Font Size
+                  {t(locale, 'drawingSettings.fontSize')}
                 </span>
                 <select
                   value={draft.style.fontSize ?? 12}
@@ -376,7 +376,7 @@ export function DrawingSettingsModal({
                 }
                 className="w-4 h-4 accent-[#2962FF] cursor-pointer"
               />
-              <span>Visible</span>
+              <span>{t(locale, 'drawingSettings.visible')}</span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer text-[12px]">
               <input
@@ -389,7 +389,7 @@ export function DrawingSettingsModal({
                 }
                 className="w-4 h-4 accent-[#2962FF] cursor-pointer"
               />
-              <span>Locked</span>
+              <span>{t(locale, 'drawingSettings.locked')}</span>
             </label>
           </div>
         </div>
@@ -406,18 +406,18 @@ export function DrawingSettingsModal({
             style={{ color: 'var(--tv-down)' }}
           >
             <IconTrash size={14} />
-            <span>Delete</span>
+            <span>{t(locale, 'common.delete')}</span>
           </button>
           <div className="flex items-center gap-2">
             <button type="button" onClick={onClose} className="tv-btn px-3">
-              Cancel
+              {t(locale, 'common.cancel')}
             </button>
             <button
               type="submit"
               className="tv-btn px-4 font-semibold text-white"
               style={{ backgroundColor: 'var(--tv-accent)' }}
             >
-              Apply
+              {t(locale, 'common.apply')}
             </button>
           </div>
         </div>

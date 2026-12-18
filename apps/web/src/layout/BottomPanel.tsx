@@ -5,6 +5,7 @@ import {
   type OrderSide,
   type OrderType,
   type ScriptDiagnostic,
+  type TimeRangePreset,
 } from '@tradiya/shared';
 import {
   chartInstanceRegistry,
@@ -12,14 +13,24 @@ import {
   replayProxy,
   useWorkspaceStore,
 } from '../stores/workspaceStore';
+import { TIME_RANGE_PRESETS, t } from '../i18n/translations';
 import {
   IconClose,
   IconCode,
   IconPause,
   IconPlay,
+  IconReset,
   IconStepForward,
   IconTrading,
 } from '../components/Icons';
+
+function formatUtc8Clock(): string {
+  const now = new Date(Date.now() + 8 * 3600 * 1000);
+  const hh = String(now.getUTCHours()).padStart(2, '0');
+  const mm = String(now.getUTCMinutes()).padStart(2, '0');
+  const ss = String(now.getUTCSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss} UTC+8`;
+}
 
 export function BottomPanel() {
   const bottomTab = useWorkspaceStore((s) => s.bottomTab);
@@ -32,6 +43,7 @@ export function BottomPanel() {
   const lastPrices = useWorkspaceStore((s) => s.lastPrices);
   const replayState = useWorkspaceStore((s) => s.replayState);
   const appearance = useWorkspaceStore((s) => s.appearance);
+  const locale = appearance.locale;
 
   const setBottomTab = useWorkspaceStore((s) => s.setBottomTab);
   const setBottomHeight = useWorkspaceStore((s) => s.setBottomHeight);
@@ -50,6 +62,8 @@ export function BottomPanel() {
   const [diagnostics, setDiagnostics] = useState<ScriptDiagnostic[]>([]);
   const [scriptStatus, setScriptStatus] = useState<string>('');
   const [runningScript, setRunningScript] = useState(false);
+  const [activeRange, setActiveRange] = useState<TimeRangePreset | null>(null);
+  const [clockText, setClockText] = useState<string>(() => formatUtc8Clock());
   const gutterRef = useRef<HTMLDivElement | null>(null);
 
   // Paper trading form state
@@ -66,6 +80,13 @@ export function BottomPanel() {
     return unsub;
   }, [setReplayState]);
 
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setClockText(formatUtc8Clock());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
   const handleRunScript = async () => {
     if (!activeScript) return;
     const engine = chartInstanceRegistry.get(activeChart.id);
@@ -80,7 +101,7 @@ export function BottomPanel() {
         setScriptStatus(`Error (${res.diagnostics.length})`);
         return;
       }
-      setScriptStatus(`Compiled in ${res.executionMs.toFixed(1)}ms`);
+      setScriptStatus(`${res.executionMs.toFixed(1)}ms`);
       addIndicatorToActive({
         id: `pine_${activeScript.id}_${Date.now()}`,
         type: 'PINE_SCRIPT',
@@ -92,7 +113,11 @@ export function BottomPanel() {
         scriptSource: activeScript.source,
         scriptResult: res,
       });
-      pushToast('Pine-Lite Added', `${res.title || activeScript.name} added to ${activeChart.symbol}`, 'info');
+      pushToast(
+        t(locale, 'bottom.pineEditor'),
+        `${res.title || activeScript.name} → ${activeChart.symbol}`,
+        'info',
+      );
     } finally {
       setRunningScript(false);
     }
@@ -120,10 +145,15 @@ export function BottomPanel() {
     );
     syncPaperAccount();
     pushToast(
-      'Order Submitted',
-      `${orderSide.toUpperCase()} ${q} ${activeChart.symbol} (${orderType})`,
+      t(locale, 'paper.title'),
+      `${orderSide === 'buy' ? '买入' : '卖出'} ${q} ${activeChart.symbol}`,
       'trade',
     );
+  };
+
+  const handleRangePreset = (preset: TimeRangePreset) => {
+    setActiveRange(preset);
+    chartInstanceRegistry.get(activeChart.id)?.applyTimeRangePreset(preset);
   };
 
   const startResize = (e: React.MouseEvent) => {
@@ -145,6 +175,46 @@ export function BottomPanel() {
 
   return (
     <div className="shrink-0 flex flex-col select-none">
+      {/* TradingView Time Range Quick Strip + UTC+8 Live Clock */}
+      <div
+        className="h-[28px] shrink-0 px-2 flex items-center justify-between text-[11px]"
+        style={{
+          backgroundColor: 'var(--tv-surface)',
+          borderTop: '1px solid var(--tv-border)',
+        }}
+      >
+        <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
+          {TIME_RANGE_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => handleRangePreset(preset.id)}
+              className={`tv-btn h-5 px-2 text-[11px] ${
+                activeRange === preset.id ? 'is-active font-semibold' : ''
+              }`}
+            >
+              {locale === 'zh-CN' ? preset.zh : preset.en}
+            </button>
+          ))}
+          <div className="tv-divider-v h-3.5" />
+          <button
+            type="button"
+            title={t(locale, 'ctx.resetView')}
+            onClick={() => {
+              setActiveRange(null);
+              chartInstanceRegistry.get(activeChart.id)?.resetChartView();
+            }}
+            className="tv-btn h-5 px-1.5"
+          >
+            <IconReset size={13} />
+          </button>
+        </div>
+
+        <div className="tabular-nums text-[11px] shrink-0 pl-2" style={{ color: 'var(--tv-text-sec)' }}>
+          {clockText}
+        </div>
+      </div>
+
       {/* Bar Replay Floating Control Strip when active */}
       {replayState.active && (
         <div
@@ -156,7 +226,7 @@ export function BottomPanel() {
         >
           <div className="flex items-center gap-2 min-w-0">
             <span className="font-semibold shrink-0" style={{ color: 'var(--tv-accent)' }}>
-              Bar Replay
+              {t(locale, 'replay.title')}
             </span>
             <span className="tabular-nums text-[11px] shrink-0" style={{ color: 'var(--tv-text-sec)' }}>
               {replayState.symbol} ({replayState.currentIndex + 1} / {replayState.totalBars})
@@ -180,7 +250,7 @@ export function BottomPanel() {
                   replayProxy.seek(nextTime);
                 }}
                 className="w-36 accent-[#2962FF] cursor-pointer hidden sm:block"
-                title="Scrub replay bar"
+                title={t(locale, 'replay.scrub')}
               />
             )}
           </div>
@@ -191,7 +261,7 @@ export function BottomPanel() {
                 onClick={() => replayProxy.pause()}
                 className="tv-btn is-active"
               >
-                <IconPause size={13} /> Pause
+                <IconPause size={13} /> {t(locale, 'replay.pause')}
               </button>
             ) : (
               <button
@@ -199,16 +269,15 @@ export function BottomPanel() {
                 onClick={() => replayProxy.play(replayState.speedMultiplier)}
                 className="tv-btn is-active"
               >
-                <IconPlay size={13} /> Play
+                <IconPlay size={13} /> {t(locale, 'replay.play')}
               </button>
             )}
             <button
               type="button"
               onClick={() => replayProxy.stepForward()}
               className="tv-btn"
-              title="Step Forward 1 Bar"
             >
-              <IconStepForward size={13} /> Step
+              <IconStepForward size={13} /> {t(locale, 'replay.step')}
             </button>
             {[1, 2, 5].map((sp) => (
               <button
@@ -228,7 +297,7 @@ export function BottomPanel() {
               className="tv-btn text-[11px]"
               style={{ color: 'var(--tv-down)' }}
             >
-              Exit Replay
+              {t(locale, 'replay.exit')}
             </button>
           </div>
         </div>
@@ -274,7 +343,7 @@ export function BottomPanel() {
                     onClick={() => createNewScript()}
                     className="tv-btn h-6 text-[11px]"
                   >
-                    + New
+                    {t(locale, 'pine.new')}
                   </button>
                   {scriptStatus && (
                     <span
@@ -297,7 +366,7 @@ export function BottomPanel() {
                     className="tv-btn h-6 px-3 text-[11px] font-semibold text-white"
                     style={{ backgroundColor: 'var(--tv-accent)' }}
                   >
-                    {runningScript ? 'Running...' : 'Add to Chart'}
+                    {runningScript ? t(locale, 'pine.running') : t(locale, 'pine.addToChart')}
                   </button>
                   <button
                     type="button"
@@ -310,7 +379,6 @@ export function BottomPanel() {
               </div>
 
               <div className="flex-1 flex min-h-0">
-                {/* Synchronized Line Number Gutter */}
                 <div
                   ref={gutterRef}
                   className="w-10 py-2.5 pr-2 text-right font-mono text-[12px] leading-relaxed select-none overflow-hidden shrink-0 tabular-nums"
@@ -339,7 +407,7 @@ export function BottomPanel() {
                     }
                   }}
                   spellCheck={false}
-                  title="Press Ctrl+Enter (or Cmd+Enter) to compile and add to chart"
+                  title={t(locale, 'pine.shortcutHint')}
                   className="flex-1 h-full p-2.5 resize-none border-0 outline-none font-mono text-[12px] leading-relaxed"
                   style={{
                     backgroundColor: 'var(--tv-bg)',
@@ -355,7 +423,7 @@ export function BottomPanel() {
                     }}
                   >
                     <div className="font-semibold mb-1" style={{ color: 'var(--tv-down)' }}>
-                      Diagnostics
+                      {t(locale, 'pine.diagnostics')}
                     </div>
                     {diagnostics.map((d, i) => (
                       <div key={i} className="mb-1.5">
@@ -379,17 +447,21 @@ export function BottomPanel() {
                 style={{ borderBottom: '1px solid var(--tv-border)' }}
               >
                 <div className="flex items-center gap-4 text-[11px] tabular-nums">
-                  <span className="font-semibold text-[12px]">Paper Trading</span>
+                  <span className="font-semibold text-[12px]">{t(locale, 'paper.title')}</span>
                   <span>
-                    Balance:{' '}
-                    <strong>${paperAccount.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                    {t(locale, 'paper.balance')}:{' '}
+                    <strong>
+                      ${paperAccount.balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </strong>
                   </span>
                   <span>
-                    Equity:{' '}
-                    <strong>${paperAccount.equity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                    {t(locale, 'paper.equity')}:{' '}
+                    <strong>
+                      ${paperAccount.equity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </strong>
                   </span>
                   <span>
-                    Unrealized PnL:{' '}
+                    {t(locale, 'paper.unrealized')}:{' '}
                     <strong
                       style={{
                         color:
@@ -411,7 +483,7 @@ export function BottomPanel() {
                     }}
                     className="tv-btn h-6 text-[11px]"
                   >
-                    Reset $100k
+                    {t(locale, 'paper.reset')}
                   </button>
                   <button
                     type="button"
@@ -440,7 +512,7 @@ export function BottomPanel() {
                         color: orderSide === 'buy' ? '#FFFFFF' : 'var(--tv-text-sec)',
                       }}
                     >
-                      Buy / Long
+                      {t(locale, 'paper.buyLong')}
                     </button>
                     <button
                       type="button"
@@ -452,28 +524,30 @@ export function BottomPanel() {
                         color: orderSide === 'sell' ? '#FFFFFF' : 'var(--tv-text-sec)',
                       }}
                     >
-                      Sell / Short
+                      {t(locale, 'paper.sellShort')}
                     </button>
                   </div>
 
                   <div className="grid grid-cols-3 gap-1">
-                    {(['market', 'limit', 'stop'] as OrderType[]).map((t) => (
+                    {(['market', 'limit', 'stop'] as OrderType[]).map((tp) => (
                       <button
-                        key={t}
+                        key={tp}
                         type="button"
-                        onClick={() => setOrderType(t)}
-                        className={`tv-btn h-6 text-[11px] capitalize ${
-                          orderType === t ? 'is-active' : ''
+                        onClick={() => setOrderType(tp)}
+                        className={`tv-btn h-6 text-[11px] ${
+                          orderType === tp ? 'is-active' : ''
                         }`}
                       >
-                        {t}
+                        {t(locale, `paper.${tp}`)}
                       </button>
                     ))}
                   </div>
 
                   <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                     <label className="flex flex-col gap-0.5">
-                      <span style={{ color: 'var(--tv-text-sec)' }}>Qty ({activeChart.symbol})</span>
+                      <span style={{ color: 'var(--tv-text-sec)' }}>
+                        {t(locale, 'paper.qty')} ({activeChart.symbol})
+                      </span>
                       <input
                         value={qty}
                         onChange={(e) => setQty(e.target.value)}
@@ -482,7 +556,9 @@ export function BottomPanel() {
                     </label>
                     <label className="flex flex-col gap-0.5">
                       <span style={{ color: 'var(--tv-text-sec)' }}>
-                        {orderType === 'market' ? 'Market Price' : 'Trigger Price'}
+                        {orderType === 'market'
+                          ? t(locale, 'paper.marketPrice')
+                          : t(locale, 'paper.triggerPrice')}
                       </span>
                       <input
                         disabled={orderType === 'market'}
@@ -496,20 +572,20 @@ export function BottomPanel() {
 
                   <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                     <label className="flex flex-col gap-0.5">
-                      <span style={{ color: 'var(--tv-text-sec)' }}>Take Profit</span>
+                      <span style={{ color: 'var(--tv-text-sec)' }}>{t(locale, 'paper.tp')}</span>
                       <input
                         value={tpPrice}
                         onChange={(e) => setTpPrice(e.target.value)}
-                        placeholder="Optional"
+                        placeholder={t(locale, 'paper.optional')}
                         className="tv-input h-6 tabular-nums"
                       />
                     </label>
                     <label className="flex flex-col gap-0.5">
-                      <span style={{ color: 'var(--tv-text-sec)' }}>Stop Loss</span>
+                      <span style={{ color: 'var(--tv-text-sec)' }}>{t(locale, 'paper.sl')}</span>
                       <input
                         value={slPrice}
                         onChange={(e) => setSlPrice(e.target.value)}
-                        placeholder="Optional"
+                        placeholder={t(locale, 'paper.optional')}
                         className="tv-input h-6 tabular-nums"
                       />
                     </label>
@@ -524,7 +600,7 @@ export function BottomPanel() {
                         orderSide === 'buy' ? 'var(--tv-up)' : 'var(--tv-down)',
                     }}
                   >
-                    {orderSide === 'buy' ? 'Place Buy Order' : 'Place Sell Order'}
+                    {t(locale, orderSide === 'buy' ? 'paper.placeBuy' : 'paper.placeSell')}
                   </button>
                 </div>
 
@@ -536,20 +612,20 @@ export function BottomPanel() {
                   >
                     {(
                       [
-                        { id: 'positions', label: `Positions (${positions.length})` },
-                        { id: 'orders', label: `Open Orders (${openOrders.length})` },
-                        { id: 'history', label: `Trades (${paperAccount.trades.length})` },
+                        { id: 'positions', label: `${t(locale, 'paper.tabPositions')} (${positions.length})` },
+                        { id: 'orders', label: `${t(locale, 'paper.tabOrders')} (${openOrders.length})` },
+                        { id: 'history', label: `${t(locale, 'paper.tabHistory')} (${paperAccount.trades.length})` },
                       ] as const
-                    ).map((t) => (
+                    ).map((tb) => (
                       <button
-                        key={t.id}
+                        key={tb.id}
                         type="button"
-                        onClick={() => setPaperTab(t.id)}
+                        onClick={() => setPaperTab(tb.id)}
                         className={`tv-btn h-6 text-[11px] ${
-                          paperTab === t.id ? 'is-active' : ''
+                          paperTab === tb.id ? 'is-active' : ''
                         }`}
                       >
-                        {t.label}
+                        {tb.label}
                       </button>
                     ))}
                   </div>
@@ -558,18 +634,18 @@ export function BottomPanel() {
                     {paperTab === 'positions' &&
                       (positions.length === 0 ? (
                         <div className="py-4 text-center" style={{ color: 'var(--tv-text-sec)' }}>
-                          No open positions. Place a Market or Limit order to start.
+                          {t(locale, 'paper.noPositions')}
                         </div>
                       ) : (
                         <table className="w-full text-left border-collapse">
                           <thead>
                             <tr style={{ color: 'var(--tv-text-sec)' }}>
-                              <th className="py-1">Symbol</th>
-                              <th>Side</th>
-                              <th>Qty</th>
-                              <th>Entry</th>
-                              <th>Mark</th>
-                              <th>Unrealized PnL</th>
+                              <th className="py-1">{t(locale, 'paper.colSymbol')}</th>
+                              <th>{t(locale, 'paper.colSide')}</th>
+                              <th>{t(locale, 'paper.colQty')}</th>
+                              <th>{t(locale, 'paper.colEntry')}</th>
+                              <th>{t(locale, 'paper.colMark')}</th>
+                              <th>{t(locale, 'paper.colPnl')}</th>
                               <th></th>
                             </tr>
                           </thead>
@@ -609,7 +685,7 @@ export function BottomPanel() {
                                     className="tv-btn h-6 text-[10px]"
                                     style={{ color: 'var(--tv-down)' }}
                                   >
-                                    Close
+                                    {t(locale, 'paper.closePos')}
                                   </button>
                                 </td>
                               </tr>
@@ -621,17 +697,17 @@ export function BottomPanel() {
                     {paperTab === 'orders' &&
                       (openOrders.length === 0 ? (
                         <div className="py-4 text-center" style={{ color: 'var(--tv-text-sec)' }}>
-                          No open limit/stop orders.
+                          {t(locale, 'paper.noOrders')}
                         </div>
                       ) : (
                         <table className="w-full text-left border-collapse">
                           <thead>
                             <tr style={{ color: 'var(--tv-text-sec)' }}>
-                              <th className="py-1">Symbol</th>
-                              <th>Type</th>
-                              <th>Side</th>
-                              <th>Qty</th>
-                              <th>Price</th>
+                              <th className="py-1">{t(locale, 'paper.colSymbol')}</th>
+                              <th>{t(locale, 'paper.colType')}</th>
+                              <th>{t(locale, 'paper.colSide')}</th>
+                              <th>{t(locale, 'paper.colQty')}</th>
+                              <th>{t(locale, 'paper.colPrice')}</th>
                               <th></th>
                             </tr>
                           </thead>
@@ -658,7 +734,7 @@ export function BottomPanel() {
                                     }}
                                     className="tv-btn h-6 text-[10px]"
                                   >
-                                    Cancel
+                                    {t(locale, 'paper.cancelOrder')}
                                   </button>
                                 </td>
                               </tr>
@@ -670,18 +746,18 @@ export function BottomPanel() {
                     {paperTab === 'history' &&
                       (paperAccount.trades.length === 0 ? (
                         <div className="py-4 text-center" style={{ color: 'var(--tv-text-sec)' }}>
-                          No executed trades yet.
+                          {t(locale, 'paper.noTrades')}
                         </div>
                       ) : (
                         <table className="w-full text-left border-collapse">
                           <thead>
                             <tr style={{ color: 'var(--tv-text-sec)' }}>
-                              <th className="py-1">Time</th>
-                              <th>Symbol</th>
-                              <th>Side</th>
-                              <th>Qty</th>
-                              <th>Price</th>
-                              <th>Realized PnL</th>
+                              <th className="py-1">{t(locale, 'paper.colTime')}</th>
+                              <th>{t(locale, 'paper.colSymbol')}</th>
+                              <th>{t(locale, 'paper.colSide')}</th>
+                              <th>{t(locale, 'paper.colQty')}</th>
+                              <th>{t(locale, 'paper.colPrice')}</th>
+                              <th>{t(locale, 'paper.colRealized')}</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -722,9 +798,9 @@ export function BottomPanel() {
         </div>
       )}
 
-      {/* Bottom 34px Status / Tab Strip */}
+      {/* Bottom 32px Status / Tab Strip */}
       <footer
-        className="h-[34px] shrink-0 px-3 flex items-center justify-between text-[12px]"
+        className="h-[32px] shrink-0 px-2 flex items-center justify-between text-[12px]"
         style={{
           backgroundColor: 'var(--tv-surface)',
           borderTop: '1px solid var(--tv-border)',
@@ -737,7 +813,7 @@ export function BottomPanel() {
             className={`tv-btn h-6 text-[11px] ${bottomTab === 'pine' ? 'is-active' : ''}`}
           >
             <IconCode size={14} />
-            <span>Pine-Lite Editor</span>
+            <span>{t(locale, 'bottom.pineEditor')}</span>
           </button>
           <button
             type="button"
@@ -745,20 +821,24 @@ export function BottomPanel() {
             className={`tv-btn h-6 text-[11px] ${bottomTab === 'trading' ? 'is-active' : ''}`}
           >
             <IconTrading size={14} />
-            <span>Trading Panel</span>
+            <span>{t(locale, 'bottom.tradingPanel')}</span>
           </button>
         </div>
 
         <div className="flex items-center gap-3 text-[11px] tabular-nums" style={{ color: 'var(--tv-text-sec)' }}>
           <span>
-            Equity:{' '}
+            {t(locale, 'bottom.equity')}:{' '}
             <span style={{ color: 'var(--tv-text)' }}>
               ${paperAccount.equity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
           </span>
           <span>
-            Tradiya Engine ·{' '}
-            {appearance.rendererBackend === 'webgl2' ? 'WebGL2 Hybrid' : 'Pure Canvas 2D'}
+            {t(
+              locale,
+              appearance.rendererBackend === 'webgl2'
+                ? 'bottom.engineGL2'
+                : 'bottom.engineC2D',
+            )}
           </span>
         </div>
       </footer>

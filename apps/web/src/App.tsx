@@ -25,6 +25,7 @@ export function App() {
   const drawingsBySymbol = useWorkspaceStore((s) => s.drawingsBySymbol);
   const activeTool = useWorkspaceStore((s) => s.activeTool);
   const favoriteTools = useWorkspaceStore((s) => s.favoriteTools);
+  const showFavoritesBar = useWorkspaceStore((s) => s.showFavoritesBar);
 
   const settingsModalOpen = useWorkspaceStore((s) => s.settingsModalOpen);
   const editingIndicator = useWorkspaceStore((s) => s.editingIndicator);
@@ -110,12 +111,15 @@ export function App() {
         <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
           <div className="flex-1 min-w-0 min-h-0 relative">
             <WorkspaceGrid />
-            <FavoriteDrawingsBar
-              favorites={favoriteTools}
-              activeTool={activeTool}
-              onSelectTool={setActiveTool}
-              onRemoveFavorite={toggleFavoriteTool}
-            />
+            {showFavoritesBar && (
+              <FavoriteDrawingsBar
+                favorites={favoriteTools}
+                activeTool={activeTool}
+                locale={appearance.locale}
+                onSelectTool={setActiveTool}
+                onRemoveFavorite={toggleFavoriteTool}
+              />
+            )}
           </div>
           <BottomPanel />
         </div>
@@ -145,6 +149,7 @@ export function App() {
 
       <IndicatorSettingsModal
         indicator={activeEditingIndicator}
+        locale={appearance.locale}
         onUpdateParams={(indicatorId, params, newName) => {
           if (!editingIndicator) return;
           updateIndicatorParams(indicatorId, params, newName, editingIndicator.chartId);
@@ -162,6 +167,7 @@ export function App() {
 
       <DrawingSettingsModal
         drawing={activeEditingDrawing}
+        locale={appearance.locale}
         onUpdate={(updated) => {
           if (!editingDrawing) return;
           chartInstanceRegistry.get(editingDrawing.chartId)?.updateDrawing(updated);
@@ -179,24 +185,24 @@ export function App() {
       {/* Toast Stack */}
       {toasts.length > 0 && (
         <div className="fixed bottom-11 right-14 z-50 flex flex-col gap-1.5 pointer-events-none">
-          {toasts.map((t) => (
+          {toasts.map((tItem) => (
             <div
-              key={t.id}
-              onClick={() => dismissToast(t.id)}
+              key={tItem.id}
+              onClick={() => dismissToast(tItem.id)}
               className="tv-popover pointer-events-auto px-3 py-2 w-64 cursor-pointer"
               style={{
                 borderLeft: `3px solid ${
-                  t.kind === 'alert'
+                  tItem.kind === 'alert'
                     ? 'var(--tv-down)'
-                    : t.kind === 'trade'
+                    : tItem.kind === 'trade'
                       ? 'var(--tv-up)'
                       : 'var(--tv-accent)'
                 }`,
               }}
             >
-              <div className="font-semibold text-[12px]">{t.title}</div>
+              <div className="font-semibold text-[12px]">{tItem.title}</div>
               <div className="text-[11px] mt-0.5" style={{ color: 'var(--tv-text-sec)' }}>
-                {t.body}
+                {tItem.body}
               </div>
             </div>
           ))}

@@ -3,11 +3,13 @@ import type {
   CandleColorScheme,
   ChartAppearanceSettings,
   DataSourceKind,
+  Locale,
   PriceAxisSide,
   RenderMetrics,
   RendererBackendKind,
   ThemeMode,
 } from '@tradiya/shared';
+import { t } from '../i18n/translations';
 import { IconClose } from './Icons';
 
 export interface ChartSettingsModalProps {
@@ -25,27 +27,6 @@ export interface ChartSettingsModalProps {
 
 type SettingsTab = 'appearance' | 'engine' | 'network';
 
-const THEME_OPTIONS: Array<{
-  mode: ThemeMode;
-  label: string;
-  swatch: string;
-  desc: string;
-}> = [
-  { mode: 'dark', label: 'Near-Black', swatch: '#060709', desc: '#060709' },
-  { mode: 'pure-black', label: 'OLED Black', swatch: '#000000', desc: '#000000' },
-  { mode: 'light', label: 'Pure White', swatch: '#FFFFFF', desc: '#FFFFFF' },
-];
-
-const DATA_SOURCES: Array<{
-  kind: DataSourceKind;
-  label: string;
-  desc: string;
-}> = [
-  { kind: 'mock', label: 'Mock', desc: 'Deterministic local synthetic market generator' },
-  { kind: 'binance', label: 'Binance', desc: 'Binance public klines REST + WebSocket' },
-  { kind: 'okx', label: 'OKX', desc: 'OKX public candlesticks REST + WebSocket' },
-];
-
 export function ChartSettingsModal({
   open,
   theme,
@@ -59,6 +40,8 @@ export function ChartSettingsModal({
   onClose,
 }: ChartSettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>('appearance');
+  const locale: Locale = appearance.locale ?? 'zh-CN';
+  const isZh = locale === 'zh-CN';
 
   useEffect(() => {
     if (!open) return;
@@ -76,6 +59,82 @@ export function ChartSettingsModal({
       ? Math.min(240, Math.round(1000 / metrics.avgFrameMs))
       : null;
 
+  const themeOptions: Array<{
+    mode: ThemeMode;
+    label: string;
+    swatch: string;
+    desc: string;
+  }> = [
+    {
+      mode: 'dark',
+      label: isZh ? t(locale, 'topbar.theme.dark') : 'Near-Black',
+      swatch: '#060709',
+      desc: '#060709',
+    },
+    {
+      mode: 'pure-black',
+      label: isZh ? t(locale, 'topbar.theme.pure-black') : 'OLED Black',
+      swatch: '#000000',
+      desc: '#000000',
+    },
+    {
+      mode: 'light',
+      label: isZh ? t(locale, 'topbar.theme.light') : 'Pure White',
+      swatch: '#FFFFFF',
+      desc: '#FFFFFF',
+    },
+  ];
+
+  const dataSources: Array<{
+    kind: DataSourceKind;
+    label: string;
+    desc: string;
+  }> = [
+    {
+      kind: 'mock',
+      label: t(locale, 'topbar.sourceLabel.mock'),
+      desc: isZh
+        ? '确定性本地合成行情生成器（支持 50k 离线实时模拟）'
+        : 'Deterministic local synthetic market generator',
+    },
+    {
+      kind: 'binance',
+      label: t(locale, 'topbar.sourceLabel.binance'),
+      desc: isZh
+        ? 'Binance 公开 K线 REST + WebSocket 实时行情'
+        : 'Binance public klines REST + WebSocket',
+    },
+    {
+      kind: 'okx',
+      label: t(locale, 'topbar.sourceLabel.okx'),
+      desc: isZh
+        ? 'OKX 公开 K线 REST + WebSocket 实时行情'
+        : 'OKX public candlesticks REST + WebSocket',
+    },
+  ];
+
+  const axisSides: Array<{ side: PriceAxisSide; label: string }> = [
+    { side: 'right', label: t(locale, 'settings.axisRight') },
+    { side: 'left', label: t(locale, 'settings.axisLeft') },
+    { side: 'none', label: t(locale, 'settings.axisNone') },
+  ];
+
+  const visibilityToggles: Array<{
+    key:
+      | 'showGrid'
+      | 'showWatermark'
+      | 'showCountdown'
+      | 'showHighLowLabels'
+      | 'showIndicatorAxisLabels';
+    label: string;
+  }> = [
+    { key: 'showGrid', label: t(locale, 'settings.showGrid') },
+    { key: 'showWatermark', label: t(locale, 'settings.showWatermark') },
+    { key: 'showCountdown', label: t(locale, 'settings.showCountdown') },
+    { key: 'showHighLowLabels', label: t(locale, 'settings.showHighLow') },
+    { key: 'showIndicatorAxisLabels', label: t(locale, 'settings.showIndLabels') },
+  ];
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center pt-14 bg-black/55"
@@ -90,19 +149,22 @@ export function ChartSettingsModal({
           className="h-11 px-4 flex items-center justify-between"
           style={{ borderBottom: '1px solid var(--tv-border)' }}
         >
-          <span className="font-semibold text-[13px]">Chart Settings</span>
+          <span className="font-semibold text-[13px]">
+            {t(locale, 'settings.title')}
+          </span>
           <button
             type="button"
             onClick={onClose}
             className="tv-btn h-7 w-7 p-0"
-            aria-label="Close"
+            aria-label={t(locale, 'common.close')}
+            title={t(locale, 'common.close')}
           >
             <IconClose size={14} />
           </button>
         </div>
 
         {/* Body split: Tabs sidebar + content */}
-        <div className="flex min-h-[340px] max-h-[70vh]">
+        <div className="flex min-h-[360px] max-h-[72vh]">
           <nav
             className="w-40 shrink-0 p-2 flex flex-col gap-1"
             style={{
@@ -112,9 +174,9 @@ export function ChartSettingsModal({
           >
             {(
               [
-                { id: 'appearance', label: 'Appearance' },
-                { id: 'engine', label: 'Engine & Benchmark' },
-                { id: 'network', label: 'Network & Proxy' },
+                { id: 'appearance', label: t(locale, 'settings.tabAppearance') },
+                { id: 'engine', label: t(locale, 'settings.tabEngine') },
+                { id: 'network', label: t(locale, 'settings.tabNetwork') },
               ] as const
             ).map((item) => (
               <button
@@ -133,13 +195,46 @@ export function ChartSettingsModal({
           <div className="flex-1 p-4 overflow-y-auto flex flex-col gap-4">
             {tab === 'appearance' && (
               <>
+                {/* Language Switcher */}
+                <div className="flex items-center justify-between gap-3">
+                  <span
+                    className="text-[11px] font-semibold uppercase tracking-wide"
+                    style={{ color: 'var(--tv-text-sec)' }}
+                  >
+                    {t(locale, 'settings.language')}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { id: 'zh-CN' as Locale, label: '简体中文' },
+                        { id: 'en-US' as Locale, label: 'English' },
+                      ] as const
+                    ).map((lang) => (
+                      <button
+                        key={lang.id}
+                        type="button"
+                        onClick={() => onAppearanceChange({ locale: lang.id })}
+                        className={`tv-btn px-3 ${
+                          locale === lang.id ? 'is-active' : ''
+                        }`}
+                        style={{ border: '1px solid var(--tv-border)' }}
+                      >
+                        {lang.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {/* Theme */}
                 <div className="flex flex-col gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--tv-text-sec)' }}>
-                    Theme
+                  <span
+                    className="text-[11px] font-semibold uppercase tracking-wide"
+                    style={{ color: 'var(--tv-text-sec)' }}
+                  >
+                    {t(locale, 'settings.theme')}
                   </span>
                   <div className="grid grid-cols-3 gap-2">
-                    {THEME_OPTIONS.map((opt) => {
+                    {themeOptions.map((opt) => {
                       const active = theme === opt.mode;
                       return (
                         <button
@@ -176,25 +271,28 @@ export function ChartSettingsModal({
 
                 {/* Candle Color Scheme */}
                 <div className="flex flex-col gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--tv-text-sec)' }}>
-                    Candle Colors
+                  <span
+                    className="text-[11px] font-semibold uppercase tracking-wide"
+                    style={{ color: 'var(--tv-text-sec)' }}
+                  >
+                    {t(locale, 'settings.candleScheme')}
                   </span>
                   <div className="grid grid-cols-2 gap-2">
                     {(
                       [
                         {
                           id: 'international' as CandleColorScheme,
-                          label: 'International',
+                          label: isZh ? '国际标准' : 'International',
                           up: '#089981',
                           down: '#F23645',
-                          desc: 'Green Up / Red Down',
+                          desc: t(locale, 'settings.schemeIntl'),
                         },
                         {
                           id: 'asian' as CandleColorScheme,
-                          label: 'Asian',
+                          label: isZh ? '亚洲 / A股习惯' : 'Asian',
                           up: '#F23645',
                           down: '#089981',
-                          desc: 'Red Up / Green Down',
+                          desc: t(locale, 'settings.schemeAsian'),
                         },
                       ] as const
                     ).map((scheme) => {
@@ -240,20 +338,20 @@ export function ChartSettingsModal({
                 {/* Price Axis Side */}
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
-                    Price Axis Side
+                    {t(locale, 'settings.axisSide')}
                   </span>
                   <div className="flex items-center gap-1">
-                    {(['right', 'left', 'none'] as PriceAxisSide[]).map((side) => (
+                    {axisSides.map((item) => (
                       <button
-                        key={side}
+                        key={item.side}
                         type="button"
-                        onClick={() => onAppearanceChange({ priceAxisSide: side })}
-                        className={`tv-btn px-3 capitalize ${
-                          appearance.priceAxisSide === side ? 'is-active' : ''
+                        onClick={() => onAppearanceChange({ priceAxisSide: item.side })}
+                        className={`tv-btn px-3 ${
+                          appearance.priceAxisSide === item.side ? 'is-active' : ''
                         }`}
                         style={{ border: '1px solid var(--tv-border)' }}
                       >
-                        {side}
+                        {item.label}
                       </button>
                     ))}
                   </div>
@@ -264,13 +362,7 @@ export function ChartSettingsModal({
                   className="flex flex-col gap-2.5 pt-3"
                   style={{ borderTop: '1px solid var(--tv-border)' }}
                 >
-                  {(
-                    [
-                      { key: 'showGrid', label: 'Show Grid Lines' },
-                      { key: 'showWatermark', label: 'Show Symbol Watermark' },
-                      { key: 'showCountdown', label: 'Show Bar Close Countdown' },
-                    ] as const
-                  ).map((item) => (
+                  {visibilityToggles.map((item) => (
                     <label
                       key={item.key}
                       className="flex items-center justify-between cursor-pointer"
@@ -293,21 +385,28 @@ export function ChartSettingsModal({
             {tab === 'engine' && (
               <>
                 <div className="flex flex-col gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--tv-text-sec)' }}>
-                    Renderer Backend
+                  <span
+                    className="text-[11px] font-semibold uppercase tracking-wide"
+                    style={{ color: 'var(--tv-text-sec)' }}
+                  >
+                    {t(locale, 'settings.backend')}
                   </span>
                   <div className="grid grid-cols-2 gap-2">
                     {(
                       [
                         {
                           id: 'canvas2d' as RendererBackendKind,
-                          label: 'Canvas 2D',
-                          desc: 'Pure Canvas 2D HiDPI pipeline',
+                          label: t(locale, 'settings.backendC2D'),
+                          desc: isZh
+                            ? '纯 Canvas 2D 高分屏渲染管线'
+                            : 'Pure Canvas 2D HiDPI pipeline',
                         },
                         {
                           id: 'webgl2' as RendererBackendKind,
-                          label: 'WebGL2 Hybrid',
-                          desc: 'Hardware WebGL2 + 2D Text Overlay',
+                          label: t(locale, 'settings.backendGL2'),
+                          desc: isZh
+                            ? 'WebGL2 硬件加速 + 2D 文字叠加层'
+                            : 'Hardware WebGL2 + 2D Text Overlay',
                         },
                       ] as const
                     ).map((be) => {
@@ -347,8 +446,11 @@ export function ChartSettingsModal({
                   }}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--tv-text-sec)' }}>
-                      Render Telemetry
+                    <span
+                      className="text-[11px] font-semibold uppercase tracking-wide"
+                      style={{ color: 'var(--tv-text-sec)' }}
+                    >
+                      {t(locale, 'settings.telemetry')}
                     </span>
                     <span
                       className="text-[10px] px-1.5 py-0.5 rounded uppercase tabular-nums"
@@ -363,26 +465,34 @@ export function ChartSettingsModal({
 
                   <div className="grid grid-cols-2 gap-2.5 text-[12px]">
                     <div className="flex items-center justify-between">
-                      <span style={{ color: 'var(--tv-text-sec)' }}>Last Frame</span>
+                      <span style={{ color: 'var(--tv-text-sec)' }}>
+                        {t(locale, 'settings.lastFrame')}
+                      </span>
                       <span className="tabular-nums font-semibold">
                         {metrics ? `${metrics.lastFrameMs.toFixed(2)} ms` : '--'}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span style={{ color: 'var(--tv-text-sec)' }}>Avg Frame</span>
+                      <span style={{ color: 'var(--tv-text-sec)' }}>
+                        {t(locale, 'settings.avgFrame')}
+                      </span>
                       <span className="tabular-nums font-semibold">
                         {metrics ? `${metrics.avgFrameMs.toFixed(2)} ms` : '--'}
                         {estimatedFps !== null ? ` (${estimatedFps} fps)` : ''}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span style={{ color: 'var(--tv-text-sec)' }}>Total Bars</span>
+                      <span style={{ color: 'var(--tv-text-sec)' }}>
+                        {t(locale, 'settings.totalBars')}
+                      </span>
                       <span className="tabular-nums font-semibold">
                         {metrics ? metrics.barCount.toLocaleString() : '--'}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span style={{ color: 'var(--tv-text-sec)' }}>Visible Bars</span>
+                      <span style={{ color: 'var(--tv-text-sec)' }}>
+                        {t(locale, 'settings.visibleBars')}
+                      </span>
                       <span className="tabular-nums font-semibold">
                         {metrics ? metrics.visibleBars.toLocaleString() : '--'}
                       </span>
@@ -398,10 +508,12 @@ export function ChartSettingsModal({
                     className="tv-btn h-9 px-4 font-semibold text-white justify-center"
                     style={{ backgroundColor: 'var(--tv-accent)' }}
                   >
-                    Load 50,000 Bars Benchmark
+                    {t(locale, 'settings.run50k')}
                   </button>
                   <span className="text-[11px]" style={{ color: 'var(--tv-text-sec)' }}>
-                    Generates 50,000 OHLCV bars into the columnar TypedArray store to stress-test pan, zoom, and frame latency.
+                    {isZh
+                      ? '向列式 TypedArray 存储注入 50,000 根 OHLCV K线，压力测试平移、缩放与单帧渲染耗时。'
+                      : 'Generates 50,000 OHLCV bars into the columnar TypedArray store to stress-test pan, zoom, and frame latency.'}
                   </span>
                 </div>
               </>
@@ -410,11 +522,14 @@ export function ChartSettingsModal({
             {tab === 'network' && (
               <>
                 <div className="flex flex-col gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--tv-text-sec)' }}>
-                    Market Data Source
+                  <span
+                    className="text-[11px] font-semibold uppercase tracking-wide"
+                    style={{ color: 'var(--tv-text-sec)' }}
+                  >
+                    {isZh ? '行情数据源' : 'Market Data Source'}
                   </span>
                   <div className="flex flex-col gap-1.5">
-                    {DATA_SOURCES.map((src) => {
+                    {dataSources.map((src) => {
                       const active = dataSource === src.kind;
                       return (
                         <button
@@ -438,10 +553,10 @@ export function ChartSettingsModal({
                           </div>
                           {active && (
                             <span
-                              className="text-[10px] font-semibold px-1.5 py-0.5 rounded"
+                              className="text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0"
                               style={{ color: 'var(--tv-accent)' }}
                             >
-                              Active
+                              {isZh ? '当前启用' : 'Active'}
                             </span>
                           )}
                         </button>
@@ -455,7 +570,9 @@ export function ChartSettingsModal({
                   style={{ borderTop: '1px solid var(--tv-border)' }}
                 >
                   <label className="flex flex-col gap-1">
-                    <span className="text-[12px] font-medium">HTTP Proxy URL</span>
+                    <span className="text-[12px] font-medium">
+                      {t(locale, 'settings.proxyUrl')}
+                    </span>
                     <input
                       type="text"
                       value={appearance.proxyUrl}
@@ -467,7 +584,9 @@ export function ChartSettingsModal({
                     />
                   </label>
                   <span className="text-[11px]" style={{ color: 'var(--tv-text-sec)' }}>
-                    Used by the Tauri desktop native HTTP proxy for Binance/OKX REST requests. Leave blank for direct connection.
+                    {isZh
+                      ? '用于 Tauri 桌面端原生 HTTP 代理转发 Binance / OKX REST 请求，留空则直连。'
+                      : 'Used by the Tauri desktop native HTTP proxy for Binance/OKX REST requests. Leave blank for direct connection.'}
                   </span>
                 </div>
               </>
@@ -486,7 +605,7 @@ export function ChartSettingsModal({
             className="tv-btn px-4 font-semibold text-white"
             style={{ backgroundColor: 'var(--tv-accent)' }}
           >
-            Done
+            {isZh ? '完成' : 'Done'}
           </button>
         </div>
       </div>

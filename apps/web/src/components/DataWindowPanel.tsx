@@ -1,0 +1,197 @@
+import { formatIntervalLabel, t } from '../i18n/translations';
+import { useWorkspaceStore } from '../stores/workspaceStore';
+import { IconDataWindow } from './Icons';
+import {
+  CoinAvatar,
+  formatCompactVolume,
+  formatSignedPriceChange,
+  formatSymbolPrice,
+} from './SymbolDetailsCard';
+
+function formatBarTime(epochSec: number | null): string {
+  if (epochSec === null || !Number.isFinite(epochSec)) return '—';
+  const d = new Date(epochSec * 1000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatIndicatorValue(val: number | null): string {
+  if (val === null || !Number.isFinite(val)) return '—';
+  const abs = Math.abs(val);
+  if (abs >= 1_000_000) return formatCompactVolume(val);
+  if (abs >= 100) {
+    return val.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  }
+  if (abs >= 1) return val.toFixed(2);
+  return val.toFixed(4);
+}
+
+export function DataWindowPanel() {
+  const activeCrosshairData = useWorkspaceStore((s) => s.activeCrosshairData);
+  const locale = useWorkspaceStore((s) => s.appearance.locale);
+
+  if (!activeCrosshairData || !activeCrosshairData.bar) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center p-4 text-center gap-2 select-none">
+        <div
+          className="w-9 h-9 rounded-full flex items-center justify-center"
+          style={{
+            backgroundColor: 'var(--tv-hover)',
+            color: 'var(--tv-text-sec)',
+          }}
+        >
+          <IconDataWindow size={18} />
+        </div>
+        <div className="text-[11px]" style={{ color: 'var(--tv-text-sec)' }}>
+          {t(locale, 'dw.empty')}
+        </div>
+      </div>
+    );
+  }
+
+  const { symbol, interval, time, bar, indicatorValues } = activeCrosshairData;
+  const diff = bar.close - bar.open;
+  const diffPct = bar.open !== 0 ? (diff / bar.open) * 100 : 0;
+  const isUp = diff >= 0;
+  const barColor = isUp ? 'var(--tv-up)' : 'var(--tv-down)';
+
+  const ohlcvRows: Array<{
+    label: string;
+    value: string;
+    color?: string;
+  }> = [
+    {
+      label: t(locale, 'dw.time'),
+      value: formatBarTime(time ?? bar.time),
+    },
+    {
+      label: t(locale, 'dw.open'),
+      value: formatSymbolPrice(bar.open),
+      color: barColor,
+    },
+    {
+      label: t(locale, 'dw.high'),
+      value: formatSymbolPrice(bar.high),
+      color: barColor,
+    },
+    {
+      label: t(locale, 'dw.low'),
+      value: formatSymbolPrice(bar.low),
+      color: barColor,
+    },
+    {
+      label: t(locale, 'dw.close'),
+      value: formatSymbolPrice(bar.close),
+      color: barColor,
+    },
+    {
+      label: t(locale, 'dw.change'),
+      value: `${formatSignedPriceChange(diff)} (${isUp ? '+' : ''}${diffPct.toFixed(2)}%)`,
+      color: barColor,
+    },
+    {
+      label: t(locale, 'dw.volume'),
+      value: formatCompactVolume(bar.volume),
+    },
+  ];
+
+  return (
+    <div className="flex-1 flex flex-col min-h-0 overflow-y-auto select-none">
+      {/* Symbol + Interval Banner */}
+      <div
+        className="px-3 py-2 flex items-center justify-between gap-2 shrink-0"
+        style={{ borderBottom: '1px solid var(--tv-border)' }}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <CoinAvatar symbol={symbol} size={18} />
+          <span className="font-semibold text-[12px] truncate">{symbol}</span>
+        </div>
+        <span
+          className="px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0"
+          style={{
+            backgroundColor: 'var(--tv-hover)',
+            color: 'var(--tv-text-sec)',
+          }}
+        >
+          {formatIntervalLabel(interval, locale)}
+        </span>
+      </div>
+
+      {/* OHLCV Rows */}
+      <div className="px-3 py-1.5 flex flex-col">
+        {ohlcvRows.map((row) => (
+          <div
+            key={row.label}
+            className="h-6 flex items-center justify-between gap-2 text-[11px]"
+            style={{ borderBottom: '1px solid var(--tv-border)' }}
+          >
+            <span style={{ color: 'var(--tv-text-sec)' }}>{row.label}</span>
+            <span
+              className="font-medium tabular-nums text-right"
+              style={{ color: row.color ?? 'var(--tv-text)' }}
+            >
+              {row.value}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      {/* Active Indicators Section */}
+      {indicatorValues.length > 0 && (
+        <div className="px-3 py-2 flex flex-col gap-2">
+          <div
+            className="text-[10px] font-semibold uppercase tracking-wider"
+            style={{ color: 'var(--tv-text-sec)' }}
+          >
+            {t(locale, 'dw.indicators')}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            {indicatorValues.map((ind) => (
+              <div
+                key={ind.id}
+                className="rounded p-2 flex flex-col gap-1"
+                style={{
+                  backgroundColor: 'var(--tv-bg)',
+                  border: '1px solid var(--tv-border)',
+                }}
+              >
+                <div
+                  className="text-[10px] font-semibold truncate"
+                  style={{ color: 'var(--tv-text-sec)' }}
+                >
+                  {ind.name}
+                </div>
+                {ind.values.map((plot, idx) => (
+                  <div
+                    key={`${ind.id}-${plot.title}-${idx}`}
+                    className="flex items-center justify-between gap-2 text-[11px]"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: plot.color }}
+                      />
+                      <span className="truncate" style={{ color: 'var(--tv-text)' }}>
+                        {plot.title}
+                      </span>
+                    </div>
+                    <span
+                      className="font-semibold tabular-nums shrink-0"
+                      style={{ color: plot.color }}
+                    >
+                      {formatIndicatorValue(plot.value)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

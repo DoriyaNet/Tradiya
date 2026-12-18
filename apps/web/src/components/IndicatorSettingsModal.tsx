@@ -2,12 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import type {
   BuiltinIndicatorType,
   IndicatorConfig,
+  Locale,
   ScriptInputDef,
 } from '@tradiya/shared';
+import { t } from '../i18n/translations';
+import { useWorkspaceStore } from '../stores/workspaceStore';
 import { IconClose } from './Icons';
 
 export interface IndicatorSettingsModalProps {
   indicator: IndicatorConfig | null;
+  locale?: Locale;
   onUpdateParams: (
     indicatorId: string,
     params: Record<string, number | string | boolean>,
@@ -33,6 +37,16 @@ const PRICE_SOURCES = [
   'ohlc4',
 ] as const;
 
+const SOURCE_LABELS_ZH: Record<(typeof PRICE_SOURCES)[number], string> = {
+  close: '收盘价 (close)',
+  open: '开盘价 (open)',
+  high: '最高价 (high)',
+  low: '最低价 (low)',
+  hl2: '高低均价 (hl2)',
+  hlc3: '典型价 (hlc3)',
+  ohlc4: '四价均值 (ohlc4)',
+};
+
 const SWATCH_PALETTE = [
   '#2962FF',
   '#FF9800',
@@ -47,6 +61,7 @@ const SWATCH_PALETTE = [
 interface ParamSchemaItem {
   key: string;
   label: string;
+  labelZh: string;
   kind: 'int' | 'float' | 'source' | 'bool';
   defaultValue: number | string | boolean;
   min?: number;
@@ -57,85 +72,86 @@ interface ParamSchemaItem {
 interface ColorSchemaItem {
   key: string;
   label: string;
+  labelZh: string;
   defaultColor: string;
   legacyKeys?: string[];
 }
 
 const BUILTIN_PARAM_SCHEMA: Record<BuiltinIndicatorType, ParamSchemaItem[]> = {
   MA: [
-    { key: 'period', label: 'Length', kind: 'int', defaultValue: 20, min: 1, max: 500, step: 1 },
-    { key: 'source', label: 'Source', kind: 'source', defaultValue: 'close' },
+    { key: 'period', label: 'Length', labelZh: '周期长度', kind: 'int', defaultValue: 20, min: 1, max: 500, step: 1 },
+    { key: 'source', label: 'Source', labelZh: '数据源', kind: 'source', defaultValue: 'close' },
   ],
   EMA: [
-    { key: 'period', label: 'Length', kind: 'int', defaultValue: 50, min: 1, max: 500, step: 1 },
-    { key: 'source', label: 'Source', kind: 'source', defaultValue: 'close' },
+    { key: 'period', label: 'Length', labelZh: '周期长度', kind: 'int', defaultValue: 50, min: 1, max: 500, step: 1 },
+    { key: 'source', label: 'Source', labelZh: '数据源', kind: 'source', defaultValue: 'close' },
   ],
   WMA: [
-    { key: 'period', label: 'Length', kind: 'int', defaultValue: 20, min: 1, max: 500, step: 1 },
-    { key: 'source', label: 'Source', kind: 'source', defaultValue: 'close' },
+    { key: 'period', label: 'Length', labelZh: '周期长度', kind: 'int', defaultValue: 20, min: 1, max: 500, step: 1 },
+    { key: 'source', label: 'Source', labelZh: '数据源', kind: 'source', defaultValue: 'close' },
   ],
   BOLL: [
-    { key: 'period', label: 'Length', kind: 'int', defaultValue: 20, min: 1, max: 500, step: 1 },
-    { key: 'mult', label: 'StdDev Multiplier', kind: 'float', defaultValue: 2, min: 0.1, max: 10, step: 0.1 },
-    { key: 'source', label: 'Source', kind: 'source', defaultValue: 'close' },
+    { key: 'period', label: 'Length', labelZh: '周期长度', kind: 'int', defaultValue: 20, min: 1, max: 500, step: 1 },
+    { key: 'mult', label: 'StdDev Multiplier', labelZh: '标准差倍数', kind: 'float', defaultValue: 2, min: 0.1, max: 10, step: 0.1 },
+    { key: 'source', label: 'Source', labelZh: '数据源', kind: 'source', defaultValue: 'close' },
   ],
   VWAP: [
-    { key: 'session', label: 'Reset on Daily Session', kind: 'bool', defaultValue: true },
+    { key: 'session', label: 'Reset on Daily Session', labelZh: '按日线交易时段重置', kind: 'bool', defaultValue: true },
   ],
   SAR: [
-    { key: 'start', label: 'Start AF', kind: 'float', defaultValue: 0.02, min: 0.001, max: 0.5, step: 0.005 },
-    { key: 'inc', label: 'Increment', kind: 'float', defaultValue: 0.02, min: 0.001, max: 0.5, step: 0.005 },
-    { key: 'max', label: 'Max AF', kind: 'float', defaultValue: 0.2, min: 0.01, max: 1, step: 0.01 },
+    { key: 'start', label: 'Start AF', labelZh: '初始加速因子', kind: 'float', defaultValue: 0.02, min: 0.001, max: 0.5, step: 0.005 },
+    { key: 'inc', label: 'Increment', labelZh: '步长增量', kind: 'float', defaultValue: 0.02, min: 0.001, max: 0.5, step: 0.005 },
+    { key: 'max', label: 'Max AF', labelZh: '最大加速因子', kind: 'float', defaultValue: 0.2, min: 0.01, max: 1, step: 0.01 },
   ],
   VOL: [
-    { key: 'maPeriod', label: 'Volume MA Length', kind: 'int', defaultValue: 5, min: 1, max: 200, step: 1 },
+    { key: 'maPeriod', label: 'Volume MA Length', labelZh: '成交量均线周期', kind: 'int', defaultValue: 5, min: 1, max: 200, step: 1 },
   ],
   MACD: [
-    { key: 'fast', label: 'Fast Length', kind: 'int', defaultValue: 12, min: 1, max: 200, step: 1 },
-    { key: 'slow', label: 'Slow Length', kind: 'int', defaultValue: 26, min: 1, max: 200, step: 1 },
-    { key: 'signal', label: 'Signal Smoothing', kind: 'int', defaultValue: 9, min: 1, max: 200, step: 1 },
-    { key: 'source', label: 'Source', kind: 'source', defaultValue: 'close' },
+    { key: 'fast', label: 'Fast Length', labelZh: '快线周期', kind: 'int', defaultValue: 12, min: 1, max: 200, step: 1 },
+    { key: 'slow', label: 'Slow Length', labelZh: '慢线周期', kind: 'int', defaultValue: 26, min: 1, max: 200, step: 1 },
+    { key: 'signal', label: 'Signal Smoothing', labelZh: '信号线平滑周期', kind: 'int', defaultValue: 9, min: 1, max: 200, step: 1 },
+    { key: 'source', label: 'Source', labelZh: '数据源', kind: 'source', defaultValue: 'close' },
   ],
   RSI: [
-    { key: 'period', label: 'RSI Length', kind: 'int', defaultValue: 14, min: 1, max: 200, step: 1 },
-    { key: 'source', label: 'Source', kind: 'source', defaultValue: 'close' },
+    { key: 'period', label: 'RSI Length', labelZh: 'RSI 周期', kind: 'int', defaultValue: 14, min: 1, max: 200, step: 1 },
+    { key: 'source', label: 'Source', labelZh: '数据源', kind: 'source', defaultValue: 'close' },
   ],
   KDJ: [
-    { key: 'n', label: 'Period (N)', kind: 'int', defaultValue: 9, min: 1, max: 200, step: 1 },
-    { key: 'm1', label: 'K Smoothing (M1)', kind: 'int', defaultValue: 3, min: 1, max: 100, step: 1 },
-    { key: 'm2', label: 'D Smoothing (M2)', kind: 'int', defaultValue: 3, min: 1, max: 100, step: 1 },
+    { key: 'n', label: 'Period (N)', labelZh: '周期 (N)', kind: 'int', defaultValue: 9, min: 1, max: 200, step: 1 },
+    { key: 'm1', label: 'K Smoothing (M1)', labelZh: 'K 平滑 (M1)', kind: 'int', defaultValue: 3, min: 1, max: 100, step: 1 },
+    { key: 'm2', label: 'D Smoothing (M2)', labelZh: 'D 平滑 (M2)', kind: 'int', defaultValue: 3, min: 1, max: 100, step: 1 },
   ],
   ATR: [
-    { key: 'period', label: 'ATR Length', kind: 'int', defaultValue: 14, min: 1, max: 200, step: 1 },
+    { key: 'period', label: 'ATR Length', labelZh: 'ATR 周期', kind: 'int', defaultValue: 14, min: 1, max: 200, step: 1 },
   ],
   OBV: [],
 };
 
 const BUILTIN_COLOR_SCHEMA: Record<BuiltinIndicatorType, ColorSchemaItem[]> = {
-  MA: [{ key: 'line', label: 'MA Line', defaultColor: '#2962FF', legacyKeys: ['ma', 'primary'] }],
-  EMA: [{ key: 'line', label: 'EMA Line', defaultColor: '#FF9800', legacyKeys: ['ema', 'primary'] }],
-  WMA: [{ key: 'line', label: 'WMA Line', defaultColor: '#AB47BC', legacyKeys: ['wma', 'primary'] }],
+  MA: [{ key: 'line', label: 'MA Line', labelZh: 'MA 均线', defaultColor: '#2962FF', legacyKeys: ['ma', 'primary'] }],
+  EMA: [{ key: 'line', label: 'EMA Line', labelZh: 'EMA 均线', defaultColor: '#FF9800', legacyKeys: ['ema', 'primary'] }],
+  WMA: [{ key: 'line', label: 'WMA Line', labelZh: 'WMA 均线', defaultColor: '#AB47BC', legacyKeys: ['wma', 'primary'] }],
   BOLL: [
-    { key: 'upper', label: 'Upper Band', defaultColor: '#2962FF' },
-    { key: 'basis', label: 'Basis (SMA)', defaultColor: '#FF6D00' },
-    { key: 'lower', label: 'Lower Band', defaultColor: '#2962FF' },
-    { key: 'fill', label: 'Band Fill', defaultColor: '#2962FF' },
+    { key: 'upper', label: 'Upper Band', labelZh: '上轨 (Upper)', defaultColor: '#2962FF' },
+    { key: 'basis', label: 'Basis (SMA)', labelZh: '中轨 (SMA)', defaultColor: '#FF6D00' },
+    { key: 'lower', label: 'Lower Band', labelZh: '下轨 (Lower)', defaultColor: '#2962FF' },
+    { key: 'fill', label: 'Band Fill', labelZh: '通道填充', defaultColor: '#2962FF' },
   ],
-  VWAP: [{ key: 'line', label: 'VWAP Line', defaultColor: '#E91E63' }],
-  SAR: [{ key: 'dots', label: 'SAR Dots', defaultColor: '#2962FF' }],
-  VOL: [{ key: 'ma', label: 'Volume MA Line', defaultColor: '#FF9800' }],
+  VWAP: [{ key: 'line', label: 'VWAP Line', labelZh: 'VWAP 线', defaultColor: '#E91E63' }],
+  SAR: [{ key: 'dots', label: 'SAR Dots', labelZh: 'SAR 转向点', defaultColor: '#2962FF' }],
+  VOL: [{ key: 'ma', label: 'Volume MA Line', labelZh: '成交量均线', defaultColor: '#FF9800' }],
   MACD: [
-    { key: 'macd', label: 'MACD Line', defaultColor: '#2962FF' },
-    { key: 'signal', label: 'Signal Line', defaultColor: '#FF6D00' },
+    { key: 'macd', label: 'MACD Line', labelZh: 'MACD 快线', defaultColor: '#2962FF' },
+    { key: 'signal', label: 'Signal Line', labelZh: '信号线 (DEA)', defaultColor: '#FF6D00' },
   ],
-  RSI: [{ key: 'line', label: 'RSI Line', defaultColor: '#7E57C2' }],
+  RSI: [{ key: 'line', label: 'RSI Line', labelZh: 'RSI 曲线', defaultColor: '#7E57C2' }],
   KDJ: [
-    { key: 'k', label: '%K Line', defaultColor: '#2962FF' },
-    { key: 'd', label: '%D Line', defaultColor: '#FF9800' },
-    { key: 'j', label: '%J Line', defaultColor: '#E91E63' },
+    { key: 'k', label: '%K Line', labelZh: '%K 线', defaultColor: '#2962FF' },
+    { key: 'd', label: '%D Line', labelZh: '%D 线', defaultColor: '#FF9800' },
+    { key: 'j', label: '%J Line', labelZh: '%J 线', defaultColor: '#E91E63' },
   ],
-  ATR: [{ key: 'line', label: 'ATR Line', defaultColor: '#EF5350' }],
-  OBV: [{ key: 'line', label: 'OBV Line', defaultColor: '#26A69A' }],
+  ATR: [{ key: 'line', label: 'ATR Line', labelZh: 'ATR 曲线', defaultColor: '#EF5350' }],
+  OBV: [{ key: 'line', label: 'OBV Line', labelZh: 'OBV 曲线', defaultColor: '#26A69A' }],
 };
 
 function formatIndicatorName(
@@ -212,11 +228,16 @@ function buildInitialColors(indicator: IndicatorConfig): Record<string, string> 
 
 export function IndicatorSettingsModal({
   indicator,
+  locale: localeProp,
   onUpdateParams,
   onUpdateColors,
   onUpdatePineInputs,
   onClose,
 }: IndicatorSettingsModalProps) {
+  const storeLocale = useWorkspaceStore((s) => s.appearance.locale);
+  const locale = localeProp ?? storeLocale ?? 'zh-CN';
+  const isZh = locale === 'zh-CN';
+
   const [tab, setTab] = useState<ModalTab>('inputs');
   const [paramsDraft, setParamsDraft] = useState<Record<string, number | string | boolean>>({});
   const [colorsDraft, setColorsDraft] = useState<Record<string, string>>({});
@@ -243,12 +264,14 @@ export function IndicatorSettingsModal({
       const fromPlots = (indicator.scriptResult?.plots ?? []).map((p) => ({
         key: p.id,
         label: p.title || p.id,
+        labelZh: p.title || p.id,
         defaultColor: p.color,
       }));
       if (fromPlots.length > 0) return fromPlots;
       return Object.entries(colorsDraft).map(([key, val]) => ({
         key,
         label: key,
+        labelZh: key,
         defaultColor: val,
       }));
     }
@@ -344,7 +367,8 @@ export function IndicatorSettingsModal({
             type="button"
             onClick={onClose}
             className="tv-btn h-7 w-7 p-0"
-            aria-label="Close"
+            aria-label={t(locale, 'common.close')}
+            title={t(locale, 'common.close')}
           >
             <IconClose size={14} />
           </button>
@@ -355,19 +379,24 @@ export function IndicatorSettingsModal({
           className="px-4 flex items-center gap-4"
           style={{ borderBottom: '1px solid var(--tv-border)' }}
         >
-          {(['inputs', 'style'] as const).map((t) => {
-            const active = tab === t;
+          {(
+            [
+              { id: 'inputs' as const, label: t(locale, 'indSettings.inputs') },
+              { id: 'style' as const, label: t(locale, 'indSettings.style') },
+            ] as const
+          ).map((item) => {
+            const active = tab === item.id;
             return (
               <button
-                key={t}
+                key={item.id}
                 type="button"
-                onClick={() => setTab(t)}
-                className="relative py-2.5 text-[12px] font-medium bg-transparent border-0 cursor-pointer capitalize"
+                onClick={() => setTab(item.id)}
+                className="relative py-2.5 text-[12px] font-medium bg-transparent border-0 cursor-pointer"
                 style={{
                   color: active ? 'var(--tv-text)' : 'var(--tv-text-sec)',
                 }}
               >
-                {t}
+                {item.label}
                 {active && (
                   <span
                     className="absolute left-0 right-0 bottom-0 h-[2px]"
@@ -385,18 +414,21 @@ export function IndicatorSettingsModal({
             <>
               {builtinFields.length === 0 ? (
                 <div className="text-[12px] py-3" style={{ color: 'var(--tv-text-sec)' }}>
-                  {indicator.type} has no configurable input parameters. Adjust line colors in the Style tab.
+                  {isZh
+                    ? `${indicator.type} 暂无可配置输入参数，可在「${t(locale, 'indSettings.style')}」中调整线条颜色。`
+                    : `${indicator.type} has no configurable input parameters. Adjust line colors in the Style tab.`}
                 </div>
               ) : (
                 builtinFields.map((field) => {
                   const val = paramsDraft[field.key] ?? field.defaultValue;
+                  const labelText = isZh ? field.labelZh : field.label;
                   if (field.kind === 'bool') {
                     return (
                       <label
                         key={field.key}
                         className="flex items-center justify-between gap-3 py-1 cursor-pointer"
                       >
-                        <span className="text-[12px]">{field.label}</span>
+                        <span className="text-[12px]">{labelText}</span>
                         <input
                           type="checkbox"
                           checked={Boolean(val)}
@@ -413,7 +445,7 @@ export function IndicatorSettingsModal({
                         className="flex items-center justify-between gap-3"
                       >
                         <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
-                          {field.label}
+                          {labelText}
                         </span>
                         <select
                           value={String(val)}
@@ -422,7 +454,7 @@ export function IndicatorSettingsModal({
                         >
                           {PRICE_SOURCES.map((src) => (
                             <option key={src} value={src}>
-                              {src}
+                              {isZh ? SOURCE_LABELS_ZH[src] : src}
                             </option>
                           ))}
                         </select>
@@ -435,7 +467,7 @@ export function IndicatorSettingsModal({
                       className="flex items-center justify-between gap-3"
                     >
                       <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
-                        {field.label}
+                        {labelText}
                       </span>
                       <input
                         type="number"
@@ -465,7 +497,9 @@ export function IndicatorSettingsModal({
             <>
               {pineInputs.length === 0 ? (
                 <div className="text-[12px] py-3" style={{ color: 'var(--tv-text-sec)' }}>
-                  This Pine Script defines no `input.*()` parameters.
+                  {isZh
+                    ? '该 Pine 脚本未定义 input.*() 输入参数。'
+                    : 'This Pine Script defines no `input.*()` parameters.'}
                 </div>
               ) : (
                 pineInputs.map((inp) => {
@@ -549,7 +583,9 @@ export function IndicatorSettingsModal({
             <>
               {colorFields.length === 0 ? (
                 <div className="text-[12px] py-3" style={{ color: 'var(--tv-text-sec)' }}>
-                  No editable plot colors available for this indicator.
+                  {isZh
+                    ? '当前指标暂无可编辑的绘图配色。'
+                    : 'No editable plot colors available for this indicator.'}
                 </div>
               ) : (
                 colorFields.map((slot) => {
@@ -564,7 +600,9 @@ export function IndicatorSettingsModal({
                       style={{ borderBottom: '1px solid var(--tv-border)' }}
                     >
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-[12px] font-medium">{slot.label}</span>
+                        <span className="text-[12px] font-medium">
+                          {isZh ? slot.labelZh : slot.label}
+                        </span>
                         <div className="flex items-center gap-2">
                           <input
                             type="color"
@@ -617,18 +655,18 @@ export function IndicatorSettingsModal({
             className="tv-btn text-[11px]"
             style={{ color: 'var(--tv-text-sec)' }}
           >
-            Defaults
+            {t(locale, 'common.reset')}
           </button>
           <div className="flex items-center gap-2">
             <button type="button" onClick={onClose} className="tv-btn px-3">
-              Cancel
+              {t(locale, 'common.cancel')}
             </button>
             <button
               type="submit"
               className="tv-btn px-4 font-semibold text-white"
               style={{ backgroundColor: 'var(--tv-accent)' }}
             >
-              Apply
+              {t(locale, 'common.apply')}
             </button>
           </div>
         </div>

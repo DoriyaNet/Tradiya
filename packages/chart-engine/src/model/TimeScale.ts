@@ -1,4 +1,4 @@
-import type { Interval } from '@tradiya/shared';
+import type { Interval, Locale, TimeRangePreset } from '@tradiya/shared';
 import { intervalToSeconds } from '@tradiya/shared';
 import type { ColumnarBarStore } from './ColumnarBarStore';
 
@@ -16,10 +16,10 @@ export interface TimeTickMark {
   isMajor: boolean;
 }
 
-const MIN_BAR_SPACING = 0.4;
-const MAX_BAR_SPACING = 80;
-const DEFAULT_BAR_SPACING = 9;
-const DEFAULT_RIGHT_OFFSET = 8;
+export const MIN_BAR_SPACING = 0.25;
+export const MAX_BAR_SPACING = 120;
+export const DEFAULT_BAR_SPACING = 8;
+export const DEFAULT_RIGHT_OFFSET = 10;
 const MIN_TICK_SPACING_PX = 72;
 
 const MONTH_NAMES = [
@@ -108,17 +108,37 @@ export class TimeScale {
   }
 
   /**
+   * Resets barSpacing and rightOffset to default values.
+   */
+  resetScale(): void {
+    this._barSpacing = DEFAULT_BAR_SPACING;
+    this._rightOffset = DEFAULT_RIGHT_OFFSET;
+  }
+
+  /**
    * Cursor-anchored zoom. scaleFactor > 1 zooms in (wider bars), < 1 zooms out.
    */
   zoom(scaleFactor: number, anchorX: number, width: number): void {
     if (!(scaleFactor > 0) || !Number.isFinite(scaleFactor) || width <= 0) return;
 
-    const anchorIndex = this.xToIndex(anchorX, width);
+    let effectiveAnchorX = anchorX;
+    if (
+      this._rightOffset >= -2 &&
+      this._rightOffset <= DEFAULT_RIGHT_OFFSET + 6 &&
+      anchorX > width * 0.72
+    ) {
+      const latestX = this.indexToX(this._baseIndex, width);
+      if (latestX > 0) {
+        effectiveAnchorX = Math.min(anchorX, latestX);
+      }
+    }
+
+    const anchorIndex = this.xToIndex(effectiveAnchorX, width);
     const nextSpacing = clamp(this._barSpacing * scaleFactor, MIN_BAR_SPACING, MAX_BAR_SPACING);
     if (nextSpacing === this._barSpacing) return;
 
     this._barSpacing = nextSpacing;
-    this._rightOffset = (width - anchorX) / this._barSpacing + anchorIndex - this._baseIndex;
+    this._rightOffset = (width - effectiveAnchorX) / this._barSpacing + anchorIndex - this._baseIndex;
   }
 
   /**
@@ -130,14 +150,91 @@ export class TimeScale {
   }
 
   /**
-   * Clamps rightOffset so at least a couple bars remain near the viewport when bars exist.
+   * Clamps rightOffset so zooming out never leaves all bars off-screen.
    */
   clampOffset(width: number, totalBars: number): void {
     if (totalBars <= 0 || width <= 0) return;
     const barsOnScreen = width / this._barSpacing;
     const minRightOffset = -(totalBars - 2);
-    const maxRightOffset = Math.max(DEFAULT_RIGHT_OFFSET, barsOnScreen - 2);
+    const maxRightOffset = Math.max(
+      DEFAULT_RIGHT_OFFSET,
+      Math.min(barsOnScreen * 0.65, barsOnScreen - 3),
+    );
     this._rightOffset = clamp(this._rightOffset, minRightOffset, maxRightOffset);
+  }
+
+  /**
+   * Adjusts barSpacing and rightOffset to display the requested time range preset cleanly.
+   */
+  applyTimeRangePreset(
+    preset: TimeRangePreset,
+    store: ColumnarBarStore,
+    interval: Interval,
+    width: number,
+  ): void {
+    const len = store.length;
+    if (len === 0 || width <= 0) return;
+
+    this._baseIndex = Math.max(0, len - 1);
+    const targetRightOffset = 6;
+    const usableWidth = Math.max(1, width - 16);
+
+    if (preset === 'ALL') {
+      this._barSpacing = clamp(
+        usableWidth / (len + targetRightOffset),
+        MIN_BAR_SPACING,
+        MAX_BAR_SPACING,
+      );
+      this._rightOffset = targetRightOffset;
+      this.clampOffset(width, len);
+      return;
+    }
+
+    const latestTime = store.times[len - 1];
+    const stepSec = intervalToSeconds(interval);
+    let targetSeconds: number;
+
+    switch (preset) {
+      case '1D':
+        targetSeconds = 86400;
+        break;
+      case '5D':
+        targetSeconds = 5 * 86400;
+        break;
+      case '1M':
+        targetSeconds = 30 * 86400;
+        break;
+      case '3M':
+        targetSeconds = 90 * 86400;
+        break;
+      case '6M':
+        targetSeconds = 180 * 86400;
+        break;
+      case 'YTD': {
+        const d = new Date(latestTime * 1000);
+        const jan1 = Date.UTC(d.getUTCFullYear(), 0, 1) / 1000;
+        targetSeconds = Math.max(stepSec, latestTime - jan1);
+        break;
+      }
+      case '1Y':
+        targetSeconds = 365 * 86400;
+        break;
+      case '5Y':
+        targetSeconds = 5 * 365 * 86400;
+        break;
+    }
+
+    const targetStartTime = latestTime - targetSeconds;
+    const startIdx = store.findNearestIndexByTime(targetStartTime);
+    const barsInWindow = Math.max(2, len - (startIdx >= 0 ? startIdx : 0));
+
+    this._barSpacing = clamp(
+      usableWidth / (barsInWindow + targetRightOffset),
+      MIN_BAR_SPACING,
+      MAX_BAR_SPACING,
+    );
+    this._rightOffset = targetRightOffset;
+    this.clampOffset(width, len);
   }
 
   fitContent(width: number, totalBars?: number): void {
@@ -205,6 +302,7 @@ export class TimeScale {
     store: ColumnarBarStore,
     width: number,
     interval: Interval,
+    locale: Locale = 'zh-CN',
   ): TimeTickMark[] {
     const len = store.length;
     if (len === 0 || width <= 0) return [];
@@ -218,6 +316,7 @@ export class TimeScale {
     const candidates: TimeTickMark[] = [];
 
     const isDailyOrHigher = interval === '1d' || interval === '1w';
+    const isZh = locale === 'zh-CN';
 
     let prevYear = -1;
     let prevMonth = -1;
@@ -258,15 +357,21 @@ export class TimeScale {
       if (prevYear !== -1 && year !== prevYear) {
         weight = 60;
         isMajor = true;
-        label = `${year}`;
+        label = isZh ? `${year}年${month + 1}月` : `${year}`;
       } else if (prevMonth !== -1 && month !== prevMonth) {
         weight = 50;
         isMajor = true;
-        label = MONTH_NAMES[month];
+        label = isZh ? `${month + 1}月` : MONTH_NAMES[month];
       } else if (prevDate !== -1 && date !== prevDate) {
         weight = 40;
         isMajor = !isDailyOrHigher;
-        label = isDailyOrHigher ? `${date}` : `${MONTH_NAMES[month]} ${date}`;
+        label = isZh
+          ? isDailyOrHigher
+            ? `${date}`
+            : `${month + 1}月${date}日`
+          : isDailyOrHigher
+            ? `${date}`
+            : `${MONTH_NAMES[month]} ${date}`;
       } else if (!isDailyOrHigher && prevHour !== -1 && hour !== prevHour) {
         if (hour % 6 === 0) weight = 32;
         else if (hour % 4 === 0) weight = 28;
@@ -281,7 +386,7 @@ export class TimeScale {
         label = `${pad2(hour)}:${pad2(minute)}`;
       } else if (i === startIdx) {
         weight = 15;
-        label = `${MONTH_NAMES[month]} ${date}`;
+        label = isZh ? `${month + 1}月${date}日` : `${MONTH_NAMES[month]} ${date}`;
       }
 
       if (weight > 0) {
@@ -319,11 +424,25 @@ export class TimeScale {
     return selected;
   }
 
-  static formatCrosshairTime(timeSeconds: number, interval: Interval): string {
+  static formatCrosshairTime(
+    timeSeconds: number,
+    interval: Interval,
+    locale: Locale = 'zh-CN',
+  ): string {
     const d = new Date(timeSeconds * 1000);
     const yyyy = d.getUTCFullYear();
-    const mm = pad2(d.getUTCMonth() + 1);
-    const dd = pad2(d.getUTCDate());
+    const monthNum = d.getUTCMonth() + 1;
+    const dayNum = d.getUTCDate();
+    if (locale === 'zh-CN') {
+      if (interval === '1d' || interval === '1w') {
+        return `${yyyy}年${monthNum}月${dayNum}日`;
+      }
+      const hh = pad2(d.getUTCHours());
+      const min = pad2(d.getUTCMinutes());
+      return `${yyyy}年${monthNum}月${dayNum}日 ${hh}:${min}`;
+    }
+    const mm = pad2(monthNum);
+    const dd = pad2(dayNum);
     if (interval === '1d' || interval === '1w') {
       return `${yyyy}-${mm}-${dd}`;
     }

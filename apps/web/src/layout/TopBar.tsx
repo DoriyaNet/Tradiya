@@ -12,6 +12,7 @@ import {
   replayProxy,
   useWorkspaceStore,
 } from '../stores/workspaceStore';
+import { formatIntervalLabel, t } from '../i18n/translations';
 import {
   IconAlert,
   IconCamera,
@@ -30,22 +31,22 @@ import {
 
 const PRIMARY_INTERVALS: Interval[] = ['1m', '5m', '15m', '1h', '4h', '1d'];
 
-const CHART_STYLE_OPTIONS: Array<{ value: ChartStyle; label: string }> = [
-  { value: 'candles', label: 'Candles' },
-  { value: 'hollow', label: 'Hollow Candles' },
-  { value: 'bars', label: 'OHLC Bars' },
-  { value: 'line', label: 'Line' },
-  { value: 'area', label: 'Area' },
-  { value: 'heikin_ashi', label: 'Heikin Ashi' },
+const CHART_STYLE_OPTIONS: Array<{ value: ChartStyle; key: string }> = [
+  { value: 'candles', key: 'style.candles' },
+  { value: 'hollow', key: 'style.hollow' },
+  { value: 'bars', key: 'style.bars' },
+  { value: 'line', key: 'style.line' },
+  { value: 'area', key: 'style.area' },
+  { value: 'heikin_ashi', key: 'style.heikin_ashi' },
 ];
 
-const LAYOUT_OPTIONS: Array<{ value: LayoutMode; label: string }> = [
-  { value: '1', label: 'Single (1)' },
-  { value: '2h', label: '2 Columns (1×2)' },
-  { value: '2v', label: '2 Rows (2×1)' },
-  { value: '3', label: '3 Split (1+2)' },
-  { value: '4', label: '4 Grid (2×2)' },
-  { value: '6', label: '6 Grid (3×2)' },
+const LAYOUT_OPTIONS: Array<{ value: LayoutMode; key: string }> = [
+  { value: '1', key: 'topbar.layout.1' },
+  { value: '2h', key: 'topbar.layout.2h' },
+  { value: '2v', key: 'topbar.layout.2v' },
+  { value: '3', key: 'topbar.layout.3' },
+  { value: '4', key: 'topbar.layout.4' },
+  { value: '6', key: 'topbar.layout.6' },
 ];
 
 export function TopBar() {
@@ -58,6 +59,8 @@ export function TopBar() {
   const replayState = useWorkspaceStore((s) => s.replayState);
   const appearance = useWorkspaceStore((s) => s.appearance);
   const renderMetrics = useWorkspaceStore((s) => s.renderMetrics);
+
+  const locale = appearance.locale;
 
   const setSymbolModalOpen = useWorkspaceStore((s) => s.setSymbolModalOpen);
   const setIndicatorModalOpen = useWorkspaceStore((s) => s.setIndicatorModalOpen);
@@ -111,7 +114,11 @@ export function TopBar() {
       const cutoffTime = bars[Math.min(cutoffIdx, bars.length - 5)].time;
       replayProxy.startReplay(activeChart.symbol, activeChart.interval, cutoffTime, bars);
       setReplayState(replayProxy.getState());
-      pushToast('Bar Replay Active', `Replaying ${activeChart.symbol} (${activeChart.interval})`, 'info');
+      pushToast(
+        t(locale, 'replay.title'),
+        `${activeChart.symbol} (${formatIntervalLabel(activeChart.interval, locale)})`,
+        'info',
+      );
     }
   };
 
@@ -124,7 +131,7 @@ export function TopBar() {
     a.href = url;
     a.download = `tradiya-${activeChart.symbol}-${activeChart.interval}.png`;
     a.click();
-    pushToast('Snapshot Saved', `${activeChart.symbol} PNG exported`, 'info');
+    pushToast(t(locale, 'topbar.screenshot'), `${activeChart.symbol} PNG`, 'info');
   };
 
   const handleExportJson = () => {
@@ -143,7 +150,7 @@ export function TopBar() {
   return (
     <header
       ref={barRef}
-      className="h-[38px] shrink-0 flex items-center justify-between px-2 select-none z-30 min-w-0"
+      className="h-[38px] shrink-0 flex items-center justify-between pl-1.5 pr-1 select-none z-30 min-w-0"
       style={{
         backgroundColor: 'var(--tv-surface)',
         borderBottom: '1px solid var(--tv-border)',
@@ -151,18 +158,13 @@ export function TopBar() {
     >
       {/* Left Cluster */}
       <div className="flex items-center gap-0.5 min-w-0 overflow-x-auto no-scrollbar">
-        {/* Brand Badge */}
-        <div className="flex items-center gap-1.5 pr-2 pl-1 shrink-0">
-          <div
-            className="w-5 h-5 rounded flex items-center justify-center font-bold text-[11px] text-white"
-            style={{ backgroundColor: 'var(--tv-accent)' }}
-          >
-            T
-          </div>
-          <span className="font-semibold text-[13px] tracking-tight hidden sm:inline">
-            Tradiya
-          </span>
-        </div>
+        {/* Clean Text-Only Brand Mark flush to left border */}
+        <span
+          className="font-bold text-[16px] tracking-tight pl-0.5 pr-2 shrink-0 leading-none"
+          style={{ color: 'var(--tv-text)' }}
+        >
+          Tradiya
+        </span>
 
         <div className="tv-divider-v" />
 
@@ -171,9 +173,9 @@ export function TopBar() {
           type="button"
           onClick={() => setSymbolModalOpen(true)}
           className="tv-btn font-semibold shrink-0"
-          title="Symbol Search (Ctrl+K)"
+          title={t(locale, 'topbar.symbolSearch')}
         >
-          <IconSearch size={14} />
+          <IconSearch size={15} />
           <span>{activeChart.symbol}</span>
         </button>
 
@@ -190,20 +192,20 @@ export function TopBar() {
                 activeChart.interval === iv ? 'is-active font-semibold' : ''
               }`}
             >
-              {iv}
+              {formatIntervalLabel(iv, locale)}
             </button>
           ))}
           <button
             type="button"
             onClick={() => setOpenMenu(openMenu === 'intervals' ? null : 'intervals')}
             className="tv-btn px-1"
-            title="All intervals"
+            title={t(locale, 'topbar.allIntervals')}
           >
             <IconChevronDown size={12} />
           </button>
 
           {openMenu === 'intervals' && (
-            <div className="tv-popover fixed top-[40px] left-[190px] p-1.5 w-32 z-50 grid grid-cols-2 gap-1">
+            <div className="tv-popover fixed top-[40px] left-[190px] p-1.5 w-36 z-50 grid grid-cols-2 gap-1">
               {ALL_INTERVALS.map((iv) => (
                 <button
                   key={iv}
@@ -216,7 +218,7 @@ export function TopBar() {
                     activeChart.interval === iv ? 'is-active' : ''
                   }`}
                 >
-                  {iv}
+                  {formatIntervalLabel(iv, locale)}
                 </button>
               ))}
             </div>
@@ -231,14 +233,14 @@ export function TopBar() {
             type="button"
             onClick={() => setOpenMenu(openMenu === 'style' ? null : 'style')}
             className="tv-btn"
-            title="Chart Style"
+            title={t(locale, 'topbar.chartStyle')}
           >
-            <IconCandles size={15} />
+            <IconCandles size={16} />
             <IconChevronDown size={11} />
           </button>
 
           {openMenu === 'style' && (
-            <div className="tv-popover fixed top-[40px] left-[360px] p-1 w-40 z-50 flex flex-col">
+            <div className="tv-popover fixed top-[40px] left-[360px] p-1 w-36 z-50 flex flex-col">
               {CHART_STYLE_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
@@ -251,7 +253,7 @@ export function TopBar() {
                     activeChart.chartStyle === opt.value ? 'is-active' : ''
                   }`}
                 >
-                  {opt.label}
+                  {t(locale, opt.key)}
                 </button>
               ))}
             </div>
@@ -265,10 +267,10 @@ export function TopBar() {
           type="button"
           onClick={() => setIndicatorModalOpen(true)}
           className="tv-btn shrink-0"
-          title="Indicators & Metrics"
+          title={t(locale, 'topbar.indicators')}
         >
-          <IconIndicators size={15} />
-          <span className="hidden md:inline">Indicators</span>
+          <IconIndicators size={16} />
+          <span className="hidden md:inline">{t(locale, 'topbar.indicators')}</span>
         </button>
 
         {/* Alert */}
@@ -276,10 +278,10 @@ export function TopBar() {
           type="button"
           onClick={() => setAlertModalOpen(true)}
           className="tv-btn shrink-0"
-          title="Create Price Alert"
+          title={t(locale, 'topbar.alert')}
         >
-          <IconAlert size={15} />
-          <span className="hidden lg:inline">Alert</span>
+          <IconAlert size={16} />
+          <span className="hidden lg:inline">{t(locale, 'topbar.alert')}</span>
         </button>
 
         {/* Replay */}
@@ -287,10 +289,10 @@ export function TopBar() {
           type="button"
           onClick={handleToggleReplay}
           className={`tv-btn shrink-0 ${replayState.active ? 'is-active' : ''}`}
-          title="Bar Replay"
+          title={t(locale, 'topbar.replay')}
         >
-          <IconReplay size={15} />
-          <span className="hidden lg:inline">Replay</span>
+          <IconReplay size={16} />
+          <span className="hidden lg:inline">{t(locale, 'topbar.replay')}</span>
         </button>
 
         <div className="tv-divider-v" />
@@ -300,17 +302,17 @@ export function TopBar() {
           type="button"
           onClick={() => activeEngine?.undo()}
           className="tv-btn px-1.5 shrink-0"
-          title="Undo Drawing (Ctrl+Z)"
+          title={t(locale, 'topbar.undo')}
         >
-          <IconUndo size={14} />
+          <IconUndo size={15} />
         </button>
         <button
           type="button"
           onClick={() => activeEngine?.redo()}
           className="tv-btn px-1.5 shrink-0"
-          title="Redo Drawing (Ctrl+Shift+Z)"
+          title={t(locale, 'topbar.redo')}
         >
-          <IconRedo size={14} />
+          <IconRedo size={15} />
         </button>
       </div>
 
@@ -321,7 +323,7 @@ export function TopBar() {
           type="button"
           onClick={() => setSettingsModalOpen(true)}
           className="tv-btn hidden xl:inline-flex text-[10px] tabular-nums px-1.5"
-          title="Renderer Backend & Frame Telemetry"
+          title={t(locale, 'topbar.settings')}
           style={{ color: 'var(--tv-text-sec)' }}
         >
           <span
@@ -335,9 +337,7 @@ export function TopBar() {
           >
             {appearance.rendererBackend === 'webgl2' ? 'GL2' : 'C2D'}
           </span>
-          {renderMetrics && (
-            <span>{renderMetrics.lastFrameMs.toFixed(1)}ms</span>
-          )}
+          {renderMetrics && <span>{renderMetrics.lastFrameMs.toFixed(1)}ms</span>}
         </button>
 
         {/* Data Source */}
@@ -346,7 +346,7 @@ export function TopBar() {
             type="button"
             onClick={() => setOpenMenu(openMenu === 'source' ? null : 'source')}
             className="tv-btn text-[11px]"
-            title="Switch Market Datafeed"
+            title={t(locale, 'topbar.dataSource')}
           >
             <span
               className="w-1.5 h-1.5 rounded-full"
@@ -356,36 +356,26 @@ export function TopBar() {
               }}
             />
             <span className="hidden sm:inline">
-              {dataSource === 'mock'
-                ? 'Mock 50k'
-                : dataSource === 'binance'
-                  ? 'Binance'
-                  : 'OKX'}
+              {t(locale, `topbar.sourceLabel.${dataSource}`)}
             </span>
             <IconChevronDown size={11} />
           </button>
 
           {openMenu === 'source' && (
-            <div className="tv-popover absolute top-[34px] right-0 p-1 w-48 z-50 flex flex-col">
-              {(
-                [
-                  { id: 'mock', label: 'Mock 50k (Offline Live)' },
-                  { id: 'binance', label: 'Binance Public REST/WS' },
-                  { id: 'okx', label: 'OKX Public REST/WS' },
-                ] as Array<{ id: DataSourceKind; label: string }>
-              ).map((src) => (
+            <div className="tv-popover absolute top-[34px] right-0 p-1 w-52 z-50 flex flex-col">
+              {(['mock', 'binance', 'okx'] as DataSourceKind[]).map((srcId) => (
                 <button
-                  key={src.id}
+                  key={srcId}
                   type="button"
                   onClick={() => {
-                    setDataSource(src.id);
+                    setDataSource(srcId);
                     setOpenMenu(null);
                   }}
                   className={`tv-btn justify-start w-full px-2.5 text-[11px] ${
-                    dataSource === src.id ? 'is-active' : ''
+                    dataSource === srcId ? 'is-active' : ''
                   }`}
                 >
-                  {src.label}
+                  {t(locale, `topbar.source.${srcId}`)}
                 </button>
               ))}
             </div>
@@ -400,16 +390,16 @@ export function TopBar() {
             type="button"
             onClick={() => setOpenMenu(openMenu === 'layout' ? null : 'layout')}
             className="tv-btn"
-            title="Chart Layout & Sync"
+            title={t(locale, 'topbar.layoutAndSync')}
           >
-            <IconLayout size={15} />
+            <IconLayout size={16} />
             <IconChevronDown size={11} />
           </button>
 
           {openMenu === 'layout' && (
             <div className="tv-popover absolute top-[34px] right-0 p-2 w-56 z-50 flex flex-col gap-1.5">
               <div className="text-[11px] font-semibold px-1" style={{ color: 'var(--tv-text-sec)' }}>
-                Layout
+                {t(locale, 'topbar.layout')}
               </div>
               <div className="grid grid-cols-2 gap-1">
                 {LAYOUT_OPTIONS.map((opt) => (
@@ -421,31 +411,24 @@ export function TopBar() {
                       layout === opt.value ? 'is-active' : ''
                     }`}
                   >
-                    {opt.label}
+                    {t(locale, opt.key)}
                   </button>
                 ))}
               </div>
               <div className="border-t my-0.5" style={{ borderColor: 'var(--tv-border)' }} />
               <div className="text-[11px] font-semibold px-1" style={{ color: 'var(--tv-text-sec)' }}>
-                Sync Across Charts
+                {t(locale, 'topbar.syncAcross')}
               </div>
-              {(
-                [
-                  { key: 'crosshair', label: 'Crosshair' },
-                  { key: 'symbol', label: 'Symbol' },
-                  { key: 'interval', label: 'Interval' },
-                  { key: 'timeRange', label: 'Time Range' },
-                ] as const
-              ).map((item) => (
+              {(['crosshair', 'symbol', 'interval', 'timeRange'] as const).map((key) => (
                 <label
-                  key={item.key}
+                  key={key}
                   className="flex items-center justify-between px-1.5 py-1 rounded cursor-pointer hover:bg-[var(--tv-hover)] text-[12px]"
                 >
-                  <span>{item.label}</span>
+                  <span>{t(locale, `topbar.sync.${key}`)}</span>
                   <input
                     type="checkbox"
-                    checked={sync[item.key]}
-                    onChange={(e) => setSyncOption(item.key, e.target.checked)}
+                    checked={sync[key]}
+                    onChange={(e) => setSyncOption(key, e.target.checked)}
                     className="accent-[#2962FF]"
                   />
                 </label>
@@ -457,14 +440,14 @@ export function TopBar() {
                   onClick={handleExportJson}
                   className="tv-btn flex-1 text-[11px]"
                 >
-                  Export JSON
+                  {t(locale, 'topbar.exportJson')}
                 </button>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   className="tv-btn flex-1 text-[11px]"
                 >
-                  Import JSON
+                  {t(locale, 'topbar.importJson')}
                 </button>
               </div>
             </div>
@@ -480,8 +463,8 @@ export function TopBar() {
               const text = await file.text();
               const ok = await importSnapshotJson(text);
               pushToast(
-                ok ? 'Workspace Imported' : 'Import Failed',
-                ok ? 'Layout restored cleanly' : 'Invalid workspace JSON',
+                t(locale, ok ? 'topbar.importJson' : 'topbar.layout'),
+                ok ? 'OK' : 'JSON Error',
                 'info',
               );
               e.target.value = '';
@@ -494,21 +477,21 @@ export function TopBar() {
           type="button"
           onClick={() => setSettingsModalOpen(true)}
           className="tv-btn px-1.5"
-          title="Chart Settings & 50k Benchmark"
+          title={t(locale, 'topbar.settings')}
         >
-          <IconSettings size={15} />
+          <IconSettings size={16} />
         </button>
 
-        {/* Theme Switcher: Near-Black -> Pure-Black -> Pure-White */}
+        {/* Theme Switcher */}
         <button
           type="button"
           onClick={cycleTheme}
           className="tv-btn px-2"
-          title={`Theme: ${theme} (click to switch Near-Black / Pure-Black / Pure-White)`}
+          title={t(locale, 'topbar.themeTooltip')}
         >
-          {theme === 'light' ? <IconSun size={15} /> : <IconMoon size={15} />}
+          {theme === 'light' ? <IconSun size={16} /> : <IconMoon size={16} />}
           <span className="hidden xl:inline text-[11px]">
-            {theme === 'dark' ? 'Black' : theme === 'pure-black' ? 'OLED' : 'White'}
+            {t(locale, `topbar.theme.${theme}`)}
           </span>
         </button>
 
@@ -517,9 +500,9 @@ export function TopBar() {
           type="button"
           onClick={handleScreenshot}
           className="tv-btn px-1.5"
-          title="Take PNG Snapshot"
+          title={t(locale, 'topbar.screenshot')}
         >
-          <IconCamera size={15} />
+          <IconCamera size={16} />
         </button>
       </div>
     </header>

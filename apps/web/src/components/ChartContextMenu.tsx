@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { DrawingObject } from '@tradiya/shared';
+import type { DrawingObject, Locale } from '@tradiya/shared';
+import { t } from '../i18n/translations';
+import { useWorkspaceStore } from '../stores/workspaceStore';
 
 export interface ChartContextMenuProps {
   x: number;
@@ -7,6 +9,7 @@ export interface ChartContextMenuProps {
   price: number | null;
   symbol: string;
   drawing: DrawingObject | null;
+  locale?: Locale;
   onAddAlertAtPrice: (price: number) => void;
   onPlaceLimitOrder: (side: 'buy' | 'sell', price: number) => void;
   onResetView: () => void;
@@ -32,6 +35,7 @@ export function ChartContextMenu({
   price,
   symbol,
   drawing,
+  locale: localeProp,
   onAddAlertAtPrice,
   onPlaceLimitOrder,
   onResetView,
@@ -43,6 +47,10 @@ export function ChartContextMenu({
   onOpenSettings,
   onClose,
 }: ChartContextMenuProps) {
+  const storeLocale = useWorkspaceStore((s) => s.appearance.locale);
+  const locale = localeProp ?? storeLocale ?? 'zh-CN';
+  const isZh = locale === 'zh-CN';
+
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number }>({
     left: x,
@@ -92,7 +100,7 @@ export function ChartContextMenu({
       ref={menuRef}
       role="menu"
       onContextMenu={(e) => e.preventDefault()}
-      className="tv-popover fixed z-[60] w-[236px] py-1.5 px-1 flex flex-col gap-0.5 select-none"
+      className="tv-popover fixed z-[60] w-[248px] py-1.5 px-1 flex flex-col gap-0.5 select-none"
       style={{ left: pos.left, top: pos.top }}
     >
       {hasValidPrice && (
@@ -106,7 +114,11 @@ export function ChartContextMenu({
             }}
             className={itemClass}
           >
-            <span className="truncate">Add Alert on {symbol}</span>
+            <span className="truncate">
+              {isZh
+                ? `${t(locale, 'ctx.addAlert')} · ${symbol}`
+                : `${t(locale, 'ctx.addAlert')} on ${symbol}`}
+            </span>
             <span
               className="tabular-nums text-[11px]"
               style={{ color: 'var(--tv-text-sec)' }}
@@ -124,7 +136,9 @@ export function ChartContextMenu({
             }}
             className={itemClass}
           >
-            <span style={{ color: 'var(--tv-up)' }}>Buy Limit</span>
+            <span style={{ color: 'var(--tv-up)' }}>
+              {t(locale, 'ctx.buyLimit')}
+            </span>
             <span className="tabular-nums text-[11px]" style={{ color: 'var(--tv-up)' }}>
               @ {priceLabel}
             </span>
@@ -139,7 +153,9 @@ export function ChartContextMenu({
             }}
             className={itemClass}
           >
-            <span style={{ color: 'var(--tv-down)' }}>Sell Limit</span>
+            <span style={{ color: 'var(--tv-down)' }}>
+              {t(locale, 'ctx.sellLimit')}
+            </span>
             <span className="tabular-nums text-[11px]" style={{ color: 'var(--tv-down)' }}>
               @ {priceLabel}
             </span>
@@ -154,7 +170,7 @@ export function ChartContextMenu({
             }}
             className={itemClass}
           >
-            <span>Copy Price</span>
+            <span>{t(locale, 'ctx.copyPrice')}</span>
             <span
               className="tabular-nums text-[11px]"
               style={{ color: 'var(--tv-text-sec)' }}
@@ -176,7 +192,7 @@ export function ChartContextMenu({
             className="px-2.5 py-0.5 text-[10px] uppercase tracking-wide"
             style={{ color: 'var(--tv-text-sec)' }}
           >
-            Drawing ({drawing.type.replace('_', ' ')})
+            {isZh ? '画线' : 'Drawing'} ({t(locale, `tool.${drawing.type}`)})
           </div>
 
           <button
@@ -188,7 +204,7 @@ export function ChartContextMenu({
             }}
             className={itemClass}
           >
-            <span>Edit Properties...</span>
+            <span>{t(locale, 'ctx.editDrawing')}</span>
           </button>
 
           <button
@@ -200,7 +216,11 @@ export function ChartContextMenu({
             }}
             className={itemClass}
           >
-            <span>{drawing.locked ? 'Unlock Drawing' : 'Lock Drawing'}</span>
+            <span>
+              {drawing.locked
+                ? t(locale, 'ctx.unlockDrawing')
+                : t(locale, 'ctx.lockDrawing')}
+            </span>
           </button>
 
           <button
@@ -212,7 +232,7 @@ export function ChartContextMenu({
             }}
             className={itemClass}
           >
-            <span>Clone Drawing</span>
+            <span>{t(locale, 'ctx.cloneDrawing')}</span>
           </button>
 
           <button
@@ -225,7 +245,7 @@ export function ChartContextMenu({
             className={itemClass}
             style={{ color: 'var(--tv-down)' }}
           >
-            <span>Delete Drawing</span>
+            <span>{t(locale, 'ctx.deleteDrawing')}</span>
           </button>
 
           <div
@@ -244,7 +264,7 @@ export function ChartContextMenu({
         }}
         className={itemClass}
       >
-        <span>Reset Chart View</span>
+        <span>{t(locale, 'ctx.resetView')}</span>
       </button>
 
       <button
@@ -256,7 +276,7 @@ export function ChartContextMenu({
         }}
         className={itemClass}
       >
-        <span>Chart Settings...</span>
+        <span>{t(locale, 'ctx.chartSettings')}</span>
       </button>
     </div>
   );

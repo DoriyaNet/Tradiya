@@ -1,5 +1,13 @@
 export { ColumnarBarStore, type RangeMinMax } from './model/ColumnarBarStore';
-export { TimeScale, type LogicalRange, type TimeTickMark } from './model/TimeScale';
+export {
+  TimeScale,
+  MIN_BAR_SPACING,
+  MAX_BAR_SPACING,
+  DEFAULT_BAR_SPACING,
+  DEFAULT_RIGHT_OFFSET,
+  type LogicalRange,
+  type TimeTickMark,
+} from './model/TimeScale';
 export { PriceScale, type PriceTick, decimalsFromMinMove } from './model/PriceScale';
 
 export type { IRendererBackend, TextDrawOptions } from './renderer/IRendererBackend';
@@ -15,6 +23,7 @@ export { GridRenderer } from './primitives/GridRenderer';
 export { SeriesRenderer, formatBarCountdown } from './primitives/SeriesRenderer';
 export {
   AxisRenderer,
+  type IndicatorAxisLabel,
   type PriceAxisRenderOptions,
   type TimeAxisRenderOptions,
 } from './primitives/AxisRenderer';
@@ -22,6 +31,7 @@ export {
   CrosshairRenderer,
   type CrosshairState,
   type MeasurementState,
+  type ZoomBoxRect,
 } from './primitives/CrosshairRenderer';
 
 export {

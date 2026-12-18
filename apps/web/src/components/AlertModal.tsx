@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { AlertCondition, AlertFrequency } from '@tradiya/shared';
+import { formatIntervalLabel, t } from '../i18n/translations';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import { IconClose } from './Icons';
 
@@ -12,6 +13,7 @@ export function AlertModal() {
   const lastPrices = useWorkspaceStore((s) => s.lastPrices);
   const addAlertRule = useWorkspaceStore((s) => s.addAlertRule);
   const pushToast = useWorkspaceStore((s) => s.pushToast);
+  const locale = useWorkspaceStore((s) => s.appearance.locale);
 
   const activeChart = charts.find((c) => c.id === activeChartId) ?? charts[0];
   const currentPrice = lastPrices[activeChart.symbol] ?? 0;
@@ -32,6 +34,8 @@ export function AlertModal() {
 
   if (!open) return null;
 
+  const isZh = locale === 'zh-CN';
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const val = Number(target);
@@ -47,8 +51,8 @@ export function AlertModal() {
       note: note.trim() || undefined,
     });
     pushToast(
-      'Alert Created',
-      `${activeChart.symbol} ${condition} ${val}`,
+      isZh ? '已创建警报' : 'Alert Created',
+      `${activeChart.symbol} ${t(locale, `alerts.cond.${condition}`)} ${val}`,
       'info',
     );
     setOpen(false);
@@ -66,34 +70,42 @@ export function AlertModal() {
       >
         <div className="flex items-center justify-between">
           <span className="font-semibold text-[13px]">
-            Create Alert on {activeChart.symbol} ({activeChart.interval})
+            {isZh
+              ? `${t(locale, 'alerts.modalTitle')} · ${activeChart.symbol} (${formatIntervalLabel(activeChart.interval, locale)})`
+              : `${t(locale, 'alerts.modalTitle')} on ${activeChart.symbol} (${activeChart.interval})`}
           </span>
           <button
             type="button"
             onClick={() => setOpen(false)}
             className="tv-btn h-6 w-6 p-0"
+            aria-label={t(locale, 'common.close')}
+            title={t(locale, 'common.close')}
           >
             <IconClose size={14} />
           </button>
         </div>
 
         <label className="flex flex-col gap-1 text-[11px]">
-          <span style={{ color: 'var(--tv-text-sec)' }}>Condition</span>
+          <span style={{ color: 'var(--tv-text-sec)' }}>
+            {t(locale, 'alerts.condition')}
+          </span>
           <select
             value={condition}
             onChange={(e) => setCondition(e.target.value as AlertCondition)}
             className="tv-input"
           >
-            <option value="crossing_up">Crossing Up</option>
-            <option value="crossing_down">Crossing Down</option>
-            <option value="price_above">Price Greater Than</option>
-            <option value="price_below">Price Less Than</option>
-            <option value="percent_change">Bar % Change &gt;=</option>
+            <option value="crossing_up">{t(locale, 'alerts.cond.crossing_up')}</option>
+            <option value="crossing_down">{t(locale, 'alerts.cond.crossing_down')}</option>
+            <option value="price_above">{t(locale, 'alerts.cond.price_above')}</option>
+            <option value="price_below">{t(locale, 'alerts.cond.price_below')}</option>
+            <option value="percent_change">{t(locale, 'alerts.cond.percent_change')}</option>
           </select>
         </label>
 
         <label className="flex flex-col gap-1 text-[11px]">
-          <span style={{ color: 'var(--tv-text-sec)' }}>Target Value</span>
+          <span style={{ color: 'var(--tv-text-sec)' }}>
+            {t(locale, 'alerts.targetValue')}
+          </span>
           <input
             value={target}
             onChange={(e) => setTarget(e.target.value)}
@@ -102,24 +114,28 @@ export function AlertModal() {
         </label>
 
         <label className="flex flex-col gap-1 text-[11px]">
-          <span style={{ color: 'var(--tv-text-sec)' }}>Trigger Frequency</span>
+          <span style={{ color: 'var(--tv-text-sec)' }}>
+            {t(locale, 'alerts.frequency')}
+          </span>
           <select
             value={frequency}
             onChange={(e) => setFrequency(e.target.value as AlertFrequency)}
             className="tv-input"
           >
-            <option value="once">Only Once</option>
-            <option value="once_per_bar">Once Per Bar</option>
-            <option value="every_time">Every Tick</option>
+            <option value="once">{t(locale, 'alerts.freq.once')}</option>
+            <option value="once_per_bar">{t(locale, 'alerts.freq.once_per_bar')}</option>
+            <option value="every_time">{t(locale, 'alerts.freq.every_time')}</option>
           </select>
         </label>
 
         <label className="flex flex-col gap-1 text-[11px]">
-          <span style={{ color: 'var(--tv-text-sec)' }}>Note (optional)</span>
+          <span style={{ color: 'var(--tv-text-sec)' }}>
+            {t(locale, 'alerts.note')}
+          </span>
           <input
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Breakout level"
+            placeholder={t(locale, 'alerts.notePlaceholder')}
             className="tv-input"
           />
         </label>
@@ -130,14 +146,14 @@ export function AlertModal() {
             onClick={() => setOpen(false)}
             className="tv-btn px-3"
           >
-            Cancel
+            {t(locale, 'common.cancel')}
           </button>
           <button
             type="submit"
             className="tv-btn px-4 font-semibold text-white"
             style={{ backgroundColor: 'var(--tv-accent)' }}
           >
-            Create
+            {t(locale, 'common.create')}
           </button>
         </div>
       </form>

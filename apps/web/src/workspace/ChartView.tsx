@@ -19,6 +19,7 @@ import {
   replayProxy,
   useWorkspaceStore,
 } from '../stores/workspaceStore';
+import { formatIntervalLabel, t } from '../i18n/translations';
 import {
   IconChevronDown,
   IconChevronUp,
@@ -26,6 +27,7 @@ import {
   IconCopy,
   IconEye,
   IconEyeOff,
+  IconGoRealtime,
   IconLock,
   IconSettings,
   IconUnlock,
@@ -87,6 +89,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   const dataSource = useWorkspaceStore((s) => s.dataSource);
   const appearance = useWorkspaceStore((s) => s.appearance);
   const activeTool = useWorkspaceStore((s) => s.activeTool);
+  const zoomBoxMode = useWorkspaceStore((s) => s.zoomBoxMode);
   const magnetMode = useWorkspaceStore((s) => s.magnetMode);
   const hideAllDrawings = useWorkspaceStore((s) => s.hideAllDrawings);
   const lockAllDrawings = useWorkspaceStore((s) => s.lockAllDrawings);
@@ -97,8 +100,12 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   const replayState = useWorkspaceStore((s) => s.replayState);
   const benchmarkNonce = useWorkspaceStore((s) => s.benchmarkNonce);
 
+  const locale = appearance.locale;
+
   const setActiveChartId = useWorkspaceStore((s) => s.setActiveChartId);
   const setActiveTool = useWorkspaceStore((s) => s.setActiveTool);
+  const setZoomBoxMode = useWorkspaceStore((s) => s.setZoomBoxMode);
+  const setActiveCrosshairData = useWorkspaceStore((s) => s.setActiveCrosshairData);
   const setDrawingsForSymbol = useWorkspaceStore((s) => s.setDrawingsForSymbol);
   const setSelectedDrawingId = useWorkspaceStore((s) => s.setSelectedDrawingId);
   const updateChartState = useWorkspaceStore((s) => s.updateChartState);
@@ -128,6 +135,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   >([]);
   const [paneRects, setPaneRects] = useState<PaneRectInfo[]>([]);
   const [autoScaleOn, setAutoScaleOn] = useState(true);
+  const [awayFromRealtime, setAwayFromRealtime] = useState(false);
   const [loading, setLoading] = useState(true);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -153,6 +161,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
 
     const engine = new ChartEngine(el, {
       theme,
+      locale: appearance.locale,
       interval: chart.interval,
       chartStyle: chart.chartStyle,
       priceScaleMode: chart.priceScaleMode,
@@ -164,6 +173,8 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
 
     engine.setShowGrid(appearance.showGrid);
     engine.setShowWatermark(appearance.showWatermark);
+    engine.setShowHighLowLabels(appearance.showHighLowLabels);
+    engine.setShowIndicatorAxisLabels(appearance.showIndicatorAxisLabels);
     engine.setCandleColorScheme(appearance.candleColorScheme);
     if (appearance.rendererBackend !== 'canvas2d') {
       engine.setRendererBackend(appearance.rendererBackend);
@@ -171,23 +182,34 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
 
     engine.setCallbacks({
       onCrosshairMove: (ev: CrosshairMoveEvent) => {
-        if (ev.bar) {
-          setLegendBar(ev.bar);
-        } else if (engine.store.length > 0) {
-          setLegendBar(engine.store.getBar(engine.store.length - 1));
+        const displayBar =
+          ev.bar ??
+          (engine.store.length > 0 ? engine.store.getBar(engine.store.length - 1) : null);
+        if (displayBar) {
+          setLegendBar(displayBar);
         }
         const vals = engine.getIndicatorValuesAt(
           ev.index ?? Math.max(0, engine.store.length - 1),
         );
-        setLegendInds(
-          vals.map((v) => ({
-            id: v.id,
-            name: v.name,
-            values: v.values,
-          })),
-        );
+        const mappedVals = vals.map((v) => ({
+          id: v.id,
+          name: v.name,
+          values: v.values,
+        }));
+        setLegendInds(mappedVals);
 
         const state = useWorkspaceStore.getState();
+        if (state.activeChartId === chart.id) {
+          const activeCfg = state.charts.find((c) => c.id === chart.id);
+          setActiveCrosshairData({
+            symbol: activeCfg?.symbol ?? chart.symbol,
+            interval: activeCfg?.interval ?? chart.interval,
+            time: ev.time ?? displayBar?.time ?? null,
+            bar: displayBar,
+            indicatorValues: mappedVals,
+          });
+        }
+
         if (state.sync.crosshair) {
           for (const [otherId, otherEngine] of chartInstanceRegistry.entries()) {
             if (otherId !== chart.id) {
@@ -207,6 +229,14 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
             }
           }
           syncingRangeRef.current = false;
+        }
+      },
+      onScrollStateChange: (away) => {
+        setAwayFromRealtime(away);
+      },
+      onZoomBoxModeChange: (active) => {
+        if (useWorkspaceStore.getState().activeChartId === chart.id) {
+          setZoomBoxMode(active);
         }
       },
       onNeedMoreHistory: async (earliestTime) => {
@@ -273,7 +303,11 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
         if (px) {
           paperEngine.closePosition(sym, px);
           syncPaperAccount();
-          pushToast('Position Closed', `${sym} closed @ ${px.toFixed(2)}`, 'trade');
+          pushToast(
+            t(useWorkspaceStore.getState().appearance.locale, 'paper.closePos'),
+            `${sym} @ ${px.toFixed(2)}`,
+            'trade',
+          );
         }
       },
       onCancelOrderClick: (orderId) => {
@@ -338,9 +372,8 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
         noMoreHistoryRef.current = hist.noMoreData;
 
         // Recompute any Pine-Lite scripts against the newly loaded symbol/interval bars
-        const latestInds = useWorkspaceStore
-          .getState()
-          .charts.find((c) => c.id === chart.id)?.indicators ?? [];
+        const latestInds =
+          useWorkspaceStore.getState().charts.find((c) => c.id === chart.id)?.indicators ?? [];
         const pineInds = latestInds.filter(
           (ind) => ind.type === 'PINE_SCRIPT' && ind.scriptSource,
         );
@@ -355,8 +388,8 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           }
           if (updatedMap.size > 0) {
             const merged = (
-              useWorkspaceStore.getState().charts.find((c) => c.id === chart.id)
-                ?.indicators ?? latestInds
+              useWorkspaceStore.getState().charts.find((c) => c.id === chart.id)?.indicators ??
+              latestInds
             ).map((ind) => updatedMap.get(ind.id) ?? ind);
             updateChartState(chart.id, { indicators: merged });
           }
@@ -370,13 +403,21 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
         }
 
         const vals = engine.getIndicatorValuesAt(Math.max(0, engine.store.length - 1));
-        setLegendInds(
-          vals.map((v) => ({
-            id: v.id,
-            name: v.name,
-            values: v.values,
-          })),
-        );
+        const mappedVals = vals.map((v) => ({
+          id: v.id,
+          name: v.name,
+          values: v.values,
+        }));
+        setLegendInds(mappedVals);
+        if (useWorkspaceStore.getState().activeChartId === chart.id && tail) {
+          setActiveCrosshairData({
+            symbol: chart.symbol,
+            interval: chart.interval,
+            time: tail.time,
+            bar: tail,
+            indicatorValues: mappedVals,
+          });
+        }
         setLoading(false);
 
         unsub = feed.subscribeBars(chart.symbol, chart.interval, (bar) => {
@@ -385,7 +426,8 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           updateLastPrice(chart.symbol, bar.close);
 
           if (engine.store.length > 0) {
-            setLegendBar(engine.store.getBar(engine.store.length - 1));
+            const tailBar = engine.store.getBar(engine.store.length - 1);
+            setLegendBar(tailBar);
             const nextVals = engine.getIndicatorValuesAt(engine.store.length - 1);
             setLegendInds(
               nextVals.map((v) => ({
@@ -419,8 +461,8 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
         if (!cancelled) {
           setLoading(false);
           pushToast(
-            'Datafeed Notice',
-            err instanceof Error ? err.message : 'Unable to load bars',
+            t(useWorkspaceStore.getState().appearance.locale, 'topbar.dataSource'),
+            err instanceof Error ? err.message : 'Load error',
             'info',
           );
         }
@@ -466,8 +508,8 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
       const elapsed = performance.now() - t0;
       noMoreHistoryRef.current = true;
       pushToast(
-        '50,000-Bar Benchmark Loaded',
-        `${chart.symbol} (${bars.length.toLocaleString()} bars) loaded & fit in ${elapsed.toFixed(1)}ms`,
+        '50,000 根 K 线压测完成',
+        `${chart.symbol} (${bars.length.toLocaleString()} bars) · ${elapsed.toFixed(1)}ms`,
         'info',
       );
     })();
@@ -489,9 +531,12 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
+    engine.setLocale(appearance.locale);
     engine.setShowGrid(appearance.showGrid);
     engine.setShowWatermark(appearance.showWatermark);
     engine.setShowCountdown(appearance.showCountdown);
+    engine.setShowHighLowLabels(appearance.showHighLowLabels);
+    engine.setShowIndicatorAxisLabels(appearance.showIndicatorAxisLabels);
     engine.setPriceAxisSide(appearance.priceAxisSide);
     engine.setCandleColorScheme(appearance.candleColorScheme);
     engine.setRendererBackend(appearance.rendererBackend);
@@ -526,10 +571,12 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   useEffect(() => {
     if (isActive) {
       engineRef.current?.setActiveTool(activeTool);
+      engineRef.current?.setZoomBoxMode(zoomBoxMode);
     } else {
       engineRef.current?.setActiveTool(null);
+      engineRef.current?.setZoomBoxMode(false);
     }
-  }, [activeTool, isActive]);
+  }, [activeTool, zoomBoxMode, isActive]);
 
   useEffect(() => {
     engineRef.current?.setMagnetMode(magnetMode);
@@ -567,6 +614,13 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   const legendLeftOffset = appearance.priceAxisSide === 'left' ? 'left-[78px]' : 'left-2.5';
   const legendRightOffset = appearance.priceAxisSide === 'right' ? 'right-20' : 'right-3';
 
+  const displayIndName = (ind: IndicatorConfig) => {
+    if (locale === 'zh-CN' && ind.type === 'VOL' && ind.name === 'Volume') {
+      return '成交量';
+    }
+    return ind.name;
+  };
+
   return (
     <div
       className="relative w-full h-full overflow-hidden flex flex-col"
@@ -589,7 +643,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
             {chart.symbol}
           </span>
           <span className="text-[11px] font-medium" style={{ color: 'var(--tv-text-sec)' }}>
-            {chart.interval}
+            · {formatIntervalLabel(chart.interval, locale)}
           </span>
           <span
             className="text-[10px] px-1 rounded"
@@ -599,45 +653,33 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
             }}
           >
             {replayState.active && replayState.symbol === chart.symbol
-              ? 'REPLAY'
-              : dataSource.toUpperCase()}
+              ? t(locale, 'replay.title')
+              : t(locale, `topbar.sourceLabel.${dataSource}`)}
           </span>
 
           {legendBar && (
             <div className="flex items-center gap-1.5 tabular-nums text-[11px]">
               <span style={{ color: 'var(--tv-text-sec)' }}>
-                O
-                <span
-                  className="ml-0.5"
-                  style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}
-                >
+                {t(locale, 'chart.openShort')}=
+                <span style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}>
                   {formatCompactPrice(legendBar.open)}
                 </span>
               </span>
               <span style={{ color: 'var(--tv-text-sec)' }}>
-                H
-                <span
-                  className="ml-0.5"
-                  style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}
-                >
+                {t(locale, 'chart.highShort')}=
+                <span style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}>
                   {formatCompactPrice(legendBar.high)}
                 </span>
               </span>
               <span style={{ color: 'var(--tv-text-sec)' }}>
-                L
-                <span
-                  className="ml-0.5"
-                  style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}
-                >
+                {t(locale, 'chart.lowShort')}=
+                <span style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}>
                   {formatCompactPrice(legendBar.low)}
                 </span>
               </span>
               <span style={{ color: 'var(--tv-text-sec)' }}>
-                C
-                <span
-                  className="ml-0.5"
-                  style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}
-                >
+                {t(locale, 'chart.closeShort')}=
+                <span style={{ color: isUp ? 'var(--tv-up)' : 'var(--tv-down)' }}>
                   {formatCompactPrice(legendBar.close)}
                 </span>
               </span>
@@ -647,7 +689,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                 {changePct.toFixed(2)}%)
               </span>
               <span style={{ color: 'var(--tv-text-sec)' }}>
-                Vol{' '}
+                {t(locale, 'chart.volShort')}{' '}
                 <span style={{ color: 'var(--tv-text)' }}>
                   {formatCompactVol(legendBar.volume)}
                 </span>
@@ -671,7 +713,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                   opacity: ind.visible ? 1 : 0.55,
                 }}
               >
-                {ind.name}
+                {displayIndName(ind)}
               </span>
               {ind.visible &&
                 computed?.values.map((v, idx) => (
@@ -686,7 +728,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
               <span className="inline-flex items-center gap-0.5 ml-1 opacity-75 hover:opacity-100">
                 <button
                   type="button"
-                  title={ind.visible ? 'Hide indicator' : 'Show indicator'}
+                  title={t(locale, ind.visible ? 'chart.hideInd' : 'chart.showInd')}
                   onClick={(e) => {
                     e.stopPropagation();
                     toggleIndicatorVisibilityOnChart(chart.id, ind.id);
@@ -697,7 +739,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                 </button>
                 <button
                   type="button"
-                  title="Indicator settings"
+                  title={t(locale, 'chart.indSettings')}
                   onClick={(e) => {
                     e.stopPropagation();
                     setEditingIndicator({ chartId: chart.id, indicatorId: ind.id });
@@ -708,7 +750,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                 </button>
                 <button
                   type="button"
-                  title="Remove indicator"
+                  title={t(locale, 'chart.removeInd')}
                   onClick={(e) => {
                     e.stopPropagation();
                     removeIndicatorFromChart(chart.id, ind.id);
@@ -744,7 +786,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                   className="pointer-events-auto inline-flex items-center gap-1.5 w-fit px-1 py-0.5 rounded text-[11px] leading-none"
                 >
                   <span className="font-medium" style={{ color: 'var(--tv-text)' }}>
-                    {ind.name}
+                    {displayIndName(ind)}
                   </span>
                   {!paneRect.collapsed &&
                     computed?.values.map((v, idx) => (
@@ -759,7 +801,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                   <span className="inline-flex items-center gap-0.5 ml-1 opacity-75 hover:opacity-100">
                     <button
                       type="button"
-                      title={paneRect.collapsed ? 'Expand pane' : 'Collapse pane'}
+                      title={t(locale, paneRect.collapsed ? 'chart.expandPane' : 'chart.collapsePane')}
                       onClick={(e) => {
                         e.stopPropagation();
                         engineRef.current?.collapsePane(paneRect.id);
@@ -774,7 +816,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                     </button>
                     <button
                       type="button"
-                      title="Indicator settings"
+                      title={t(locale, 'chart.indSettings')}
                       onClick={(e) => {
                         e.stopPropagation();
                         setEditingIndicator({ chartId: chart.id, indicatorId: ind.id });
@@ -785,7 +827,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                     </button>
                     <button
                       type="button"
-                      title="Remove sub-pane indicator"
+                      title={t(locale, 'chart.removeInd')}
                       onClick={(e) => {
                         e.stopPropagation();
                         removeIndicatorFromChart(chart.id, ind.id);
@@ -809,7 +851,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           onMouseDown={(e) => e.stopPropagation()}
         >
           <span className="text-[11px] font-medium px-1" style={{ color: 'var(--tv-text-sec)' }}>
-            {selectedDrawing.type}
+            {t(locale, `tool.${selectedDrawing.type}`)}
           </span>
           <div className="tv-divider-v" />
           {DRAWING_COLORS.map((c) => (
@@ -825,7 +867,6 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                 borderColor:
                   selectedDrawing.style.color === c ? '#FFFFFF' : 'var(--tv-border)',
               }}
-              title={`Color ${c}`}
             />
           ))}
           <div className="tv-divider-v" />
@@ -848,7 +889,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           <div className="tv-divider-v" />
           <button
             type="button"
-            title="Drawing Properties"
+            title={t(locale, 'chart.drawProps')}
             onClick={() =>
               setEditingDrawing({
                 chartId: chart.id,
@@ -862,7 +903,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           </button>
           <button
             type="button"
-            title={selectedDrawing.locked ? 'Unlock' : 'Lock'}
+            title={t(locale, selectedDrawing.locked ? 'chart.unlock' : 'chart.lock')}
             onClick={() => engineRef.current?.toggleDrawingLocked(selectedDrawing.id)}
             className={`tv-btn h-6 w-6 p-0 ${selectedDrawing.locked ? 'is-active' : ''}`}
           >
@@ -870,7 +911,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           </button>
           <button
             type="button"
-            title="Clone Drawing"
+            title={t(locale, 'chart.clone')}
             onClick={() => engineRef.current?.cloneDrawing(selectedDrawing.id)}
             className="tv-btn h-6 w-6 p-0"
           >
@@ -882,12 +923,28 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
             className="tv-btn h-6 px-1.5 text-[11px]"
             style={{ color: 'var(--tv-down)' }}
           >
-            Delete
+            {t(locale, 'common.delete')}
           </button>
         </div>
       )}
 
-      {/* Bottom-Right Price Scale Quick Toggles (% / log / auto) */}
+      {/* Floating Scroll-to-RealTime (>>) Button */}
+      {awayFromRealtime && (
+        <button
+          type="button"
+          title={t(locale, 'chart.goRealtime')}
+          onClick={() => engineRef.current?.scrollToRealTime()}
+          className="tv-popover absolute bottom-9 z-20 w-8 h-8 rounded-full flex items-center justify-center cursor-pointer hover:bg-[var(--tv-hover)]"
+          style={{
+            right: appearance.priceAxisSide === 'right' ? '82px' : '16px',
+            color: 'var(--tv-text)',
+          }}
+        >
+          <IconGoRealtime size={15} />
+        </button>
+      )}
+
+      {/* Bottom-Right Price Scale Quick Toggles (% / 对数 / 自动) */}
       {appearance.priceAxisSide !== 'none' && (
         <div
           className="absolute bottom-[4px] z-10 flex items-center gap-0.5 px-1"
@@ -901,7 +958,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
         >
           <button
             type="button"
-            title="Percentage scale"
+            title={t(locale, 'chart.pctTitle')}
             onClick={() =>
               updateChartState(chart.id, {
                 priceScaleMode:
@@ -914,11 +971,11 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                 : 'text-[var(--tv-text-sec)] hover:text-[var(--tv-text)]'
             }`}
           >
-            %
+            {t(locale, 'chart.pctBtn')}
           </button>
           <button
             type="button"
-            title="Logarithmic scale"
+            title={t(locale, 'chart.logTitle')}
             onClick={() =>
               updateChartState(chart.id, {
                 priceScaleMode:
@@ -931,11 +988,11 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                 : 'text-[var(--tv-text-sec)] hover:text-[var(--tv-text)]'
             }`}
           >
-            log
+            {t(locale, 'chart.logBtn')}
           </button>
           <button
             type="button"
-            title="Auto fit price scale"
+            title={t(locale, 'chart.autoTitle')}
             onClick={() => {
               const next = engineRef.current?.toggleAutoScale() ?? true;
               setAutoScaleOn(next);
@@ -946,7 +1003,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                 : 'text-[var(--tv-text-sec)] hover:text-[var(--tv-text)]'
             }`}
           >
-            auto
+            {t(locale, 'chart.autoBtn')}
           </button>
         </div>
       )}
@@ -959,6 +1016,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           price={contextMenu.price}
           symbol={chart.symbol}
           drawing={contextMenu.drawing}
+          locale={locale}
           onAddAlertAtPrice={(px) => setAlertModalOpen(true, px)}
           onPlaceLimitOrder={(side, px) => {
             const mark =
@@ -975,15 +1033,15 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
             );
             syncPaperAccount();
             pushToast(
-              'Limit Order Placed',
-              `${side.toUpperCase()} 0.1 ${chart.symbol} @ ${px.toFixed(2)}`,
+              t(locale, side === 'buy' ? 'ctx.buyLimit' : 'ctx.sellLimit'),
+              `0.1 ${chart.symbol} @ ${px.toFixed(2)}`,
               'trade',
             );
           }}
           onResetView={() => engineRef.current?.resetChartView()}
           onCopyPrice={(px) => {
             void navigator.clipboard?.writeText(px.toFixed(2));
-            pushToast('Price Copied', `${px.toFixed(2)} copied to clipboard`, 'info');
+            pushToast(t(locale, 'ctx.copyPrice'), `${px.toFixed(2)}`, 'info');
           }}
           onEditDrawing={(d) =>
             setEditingDrawing({
@@ -1008,7 +1066,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs"
           style={{ color: 'var(--tv-text-sec)' }}
         >
-          Loading {chart.symbol}...
+          {t(locale, 'chart.loading')} {chart.symbol}...
         </div>
       )}
     </div>

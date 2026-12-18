@@ -6,9 +6,13 @@ import type {
   MagnetMode,
 } from '@tradiya/shared';
 import type { ColumnarBarStore } from '../model/ColumnarBarStore';
-import type { TimeScale } from '../model/TimeScale';
+import {
+  MAX_BAR_SPACING,
+  MIN_BAR_SPACING,
+  type TimeScale,
+} from '../model/TimeScale';
 import type { Pane } from '../core/Pane';
-import type { MeasurementState } from '../primitives/CrosshairRenderer';
+import type { MeasurementState, ZoomBoxRect } from '../primitives/CrosshairRenderer';
 import { applyMagnet } from '../drawings/Magnet';
 import {
   drawingPointToPixel,
@@ -47,6 +51,10 @@ export interface InteractionHost {
   clearCrosshair(): void;
   setMeasurement(m: MeasurementState | null): void;
   setDraftDrawing(d: DrawingObject | null): void;
+  getZoomBoxMode(): boolean;
+  setZoomBoxMode(active: boolean): void;
+  setZoomBoxRect(rect: ZoomBoxRect | null, paneId?: string | null): void;
+  resetChartView(): void;
   resizePaneDivider(upperPaneId: string, lowerPaneId: string, deltaY: number): void;
   requestRender(level: 'light' | 'full' | 'layout'): void;
   notifyVisibleRangeChange(): void;
@@ -63,6 +71,7 @@ type DragMode =
   | { kind: 'pan_chart'; pane: Pane; lastX: number; lastY: number; vx: number; lastTime: number; pannedY: boolean }
   | { kind: 'zoom_price'; pane: Pane; lastY: number; anchorY: number }
   | { kind: 'zoom_time'; lastX: number; anchorX: number }
+  | { kind: 'zoom_box'; pane: Pane; startX: number; startY: number }
   | { kind: 'resize_divider'; upperId: string; lowerId: string; lastClientY: number }
   | { kind: 'measure'; pane: Pane; startX: number; startY: number; startPrice: number; startIndex: number }
   | {
@@ -109,6 +118,10 @@ export class InteractionController {
 
   private inertiaRaf: number | null = null;
   private inertiaVx = 0;
+  private zoomTargetSpacing: number | null = null;
+  private zoomAnchorX = 0;
+  private zoomPaneWidth = 0;
+  private zoomAnimRaf: number | null = null;
   private activeTouches = new Map<number, { x: number; y: number }>();
   private lastPinchDist = 0;
 
@@ -121,17 +134,26 @@ export class InteractionController {
   }
 
   attachTimeAxis(canvas: HTMLCanvasElement): void {
+    canvas.style.cursor = 'ew-resize';
+
     const onMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
       this.stopInertia();
+      this.stopZoomAnim();
       const rect = canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
-      this.drag = { kind: 'zoom_time', lastX: x, anchorX: rect.width * 0.5 };
+      const width = this.host.getPanes()[0]?.plotWidth ?? rect.width;
+      this.drag = { kind: 'zoom_time', lastX: x, anchorX: Math.max(40, width - 24) };
     };
 
     const onDblClick = () => {
       this.stopInertia();
-      this.host.timeScale.scrollToRealTime();
+      this.stopZoomAnim();
+      this.host.timeScale.resetScale();
+      const panes = this.host.getPanes();
+      for (let i = 0; i < panes.length; i++) {
+        panes[i].priceScale.resetAutoScale();
+      }
       this.host.requestRender('full');
       this.host.notifyVisibleRangeChange();
     };
@@ -150,6 +172,7 @@ export class InteractionController {
 
     const plotEl = pane.plotContainerEl;
     const axisEl = pane.priceAxisCanvas;
+    axisEl.style.cursor = 'ns-resize';
 
     const getLocalPos = (e: MouseEvent, el: HTMLElement) => {
       const rect = el.getBoundingClientRect();
@@ -160,10 +183,19 @@ export class InteractionController {
       if (e.button === 2) return;
       if (e.button !== 0) return;
       this.stopInertia();
+      this.stopZoomAnim();
 
       const { x, y } = getLocalPos(e, plotEl);
       const width = pane.plotWidth;
       const height = pane.height;
+
+      // 0. Zoom-Box Selection Mode
+      if (this.host.getZoomBoxMode()) {
+        this.drag = { kind: 'zoom_box', pane, startX: x, startY: y };
+        this.host.setZoomBoxRect({ x1: x, y1: y, x2: x, y2: y }, pane.id);
+        this.host.requestRender('light');
+        return;
+      }
 
       // 1. Shift+Drag Measurement Ruler
       if (e.shiftKey) {
@@ -283,22 +315,46 @@ export class InteractionController {
     const onPlotWheel = (e: WheelEvent) => {
       e.preventDefault();
       this.stopInertia();
-      const { x } = getLocalPos(e, plotEl);
+      const { x, y } = getLocalPos(e, plotEl);
       const width = pane.plotWidth;
       if (width <= 0) return;
 
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && !e.ctrlKey && !e.metaKey) {
+        this.stopZoomAnim();
         this.host.timeScale.scrollByPixels(-e.deltaX);
-      } else {
-        const delta = -e.deltaY;
-        const factor = delta > 0 ? 1.1 : 1 / 1.1;
-        this.host.timeScale.zoom(factor, x, width);
+        this.host.timeScale.clampOffset(width, this.host.store.length);
+        this.host.setCrosshair(x, y, pane.id);
+        this.host.requestRender('full');
+        this.host.notifyVisibleRangeChange();
+        return;
       }
 
-      this.host.timeScale.clampOffset(width, this.host.store.length);
-      this.host.setCrosshair(x, getLocalPos(e, plotEl).y, pane.id);
-      this.host.requestRender('full');
-      this.host.notifyVisibleRangeChange();
+      let normDelta = e.deltaY;
+      if (e.deltaMode === 1) normDelta *= 32;
+      else if (e.deltaMode === 2) normDelta *= 400;
+      normDelta = Math.max(-240, Math.min(240, normDelta));
+
+      const factor = Math.exp(-normDelta * (e.ctrlKey || e.metaKey ? 0.005 : 0.0018));
+      const isDiscreteWheel = Math.abs(e.deltaY) >= 40 && !e.ctrlKey && !e.metaKey;
+
+      if (isDiscreteWheel && typeof requestAnimationFrame === 'function') {
+        const baseSpacing = this.zoomTargetSpacing ?? this.host.timeScale.barSpacing;
+        this.zoomTargetSpacing = Math.max(
+          MIN_BAR_SPACING,
+          Math.min(MAX_BAR_SPACING, baseSpacing * factor),
+        );
+        this.zoomAnchorX = x;
+        this.zoomPaneWidth = width;
+        this.host.setCrosshair(x, y, pane.id);
+        this.startZoomAnim();
+      } else {
+        this.stopZoomAnim();
+        this.host.timeScale.zoom(factor, x, width);
+        this.host.timeScale.clampOffset(width, this.host.store.length);
+        this.host.setCrosshair(x, y, pane.id);
+        this.host.requestRender('full');
+        this.host.notifyVisibleRangeChange();
+      }
     };
 
     const onContextMenu = (e: MouseEvent) => {
@@ -528,7 +584,7 @@ export class InteractionController {
           const dy = y - this.drag.lastY;
           this.drag.lastY = y;
           // Dragging up (dy < 0) zooms in
-          const factor = Math.exp(-dy * 0.008);
+          const factor = Math.exp(-dy * 0.007);
           this.drag.pane.priceScale.zoomAtY(factor, this.drag.anchorY, this.drag.pane.height);
           this.host.requestRender('full');
           break;
@@ -541,10 +597,23 @@ export class InteractionController {
           this.drag.lastX = x;
           const factor = Math.exp(dx * 0.006);
           const width = this.host.getPanes()[0]?.plotWidth ?? rect.width;
-          this.host.timeScale.zoom(factor, this.drag.anchorX, width);
+          const anchorX = Math.max(40, width - 24);
+          this.host.timeScale.zoom(factor, anchorX, width);
           this.host.timeScale.clampOffset(width, this.host.store.length);
           this.host.requestRender('full');
           this.host.notifyVisibleRangeChange();
+          break;
+        }
+
+        case 'zoom_box': {
+          const rect = this.drag.pane.plotContainerEl.getBoundingClientRect();
+          const x = Math.max(0, Math.min(this.drag.pane.plotWidth, e.clientX - rect.left));
+          const y = Math.max(0, Math.min(this.drag.pane.height, e.clientY - rect.top));
+          this.host.setZoomBoxRect(
+            { x1: this.drag.startX, y1: this.drag.startY, x2: x, y2: y },
+            this.drag.pane.id,
+          );
+          this.host.requestRender('light');
           break;
         }
 
@@ -601,6 +670,26 @@ export class InteractionController {
         return;
       }
 
+      if (this.drag.kind === 'zoom_box') {
+        const rect = this.drag.pane.plotContainerEl.getBoundingClientRect();
+        const endX = Math.max(0, Math.min(this.drag.pane.plotWidth, e.clientX - rect.left));
+        const dragWidth = Math.abs(endX - this.drag.startX);
+        if (dragWidth > 12) {
+          const xMin = Math.min(this.drag.startX, endX);
+          const xMax = Math.max(this.drag.startX, endX);
+          const minIdx = this.host.timeScale.xToIndex(xMin, this.drag.pane.plotWidth);
+          const maxIdx = this.host.timeScale.xToIndex(xMax, this.drag.pane.plotWidth);
+          this.host.timeScale.setVisibleLogicalRange(minIdx, maxIdx, this.drag.pane.plotWidth);
+          this.host.timeScale.clampOffset(this.drag.pane.plotWidth, this.host.store.length);
+          this.host.notifyVisibleRangeChange();
+        }
+        this.host.setZoomBoxRect(null);
+        this.host.setZoomBoxMode(false);
+        this.drag = { kind: 'none' };
+        this.host.requestRender('full');
+        return;
+      }
+
       if (this.drag.kind === 'measure') {
         this.host.setMeasurement(null);
         this.drag = { kind: 'none' };
@@ -654,17 +743,27 @@ export class InteractionController {
 
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.isContentEditable)
-      ) {
+      const active =
+        typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+      const isEditable = (el: HTMLElement | null): boolean =>
+        Boolean(
+          el &&
+            (el.tagName === 'INPUT' ||
+              el.tagName === 'TEXTAREA' ||
+              el.tagName === 'SELECT' ||
+              el.isContentEditable),
+        );
+      if (isEditable(target) || isEditable(active)) {
         return;
       }
 
       if (e.key === 'Escape') {
-        if (this.draft) {
+        if (this.host.getZoomBoxMode()) {
+          this.drag = { kind: 'none' };
+          this.host.setZoomBoxRect(null);
+          this.host.setZoomBoxMode(false);
+          this.host.requestRender('light');
+        } else if (this.draft) {
           this.draft = null;
           this.draftStep = 0;
           this.host.setDraftDrawing(null);
@@ -677,6 +776,52 @@ export class InteractionController {
           this.host.requestRender('full');
         }
         return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        this.stopInertia();
+        this.stopZoomAnim();
+        this.host.resetChartView();
+        return;
+      }
+
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const mainPane = this.host.getPanes()[0];
+        const width = mainPane?.plotWidth ?? 0;
+        if (width > 0) {
+          const rightAnchorX = Math.max(40, width - 24);
+          if (e.key === '+' || e.key === '=' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            this.stopInertia();
+            this.stopZoomAnim();
+            this.host.timeScale.zoom(1.18, rightAnchorX, width);
+            this.host.timeScale.clampOffset(width, this.host.store.length);
+            this.host.requestRender('full');
+            this.host.notifyVisibleRangeChange();
+            return;
+          }
+          if (e.key === '-' || e.key === '_' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            this.stopInertia();
+            this.stopZoomAnim();
+            this.host.timeScale.zoom(1 / 1.18, rightAnchorX, width);
+            this.host.timeScale.clampOffset(width, this.host.store.length);
+            this.host.requestRender('full');
+            this.host.notifyVisibleRangeChange();
+            return;
+          }
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            this.stopInertia();
+            this.stopZoomAnim();
+            this.host.timeScale.scrollByPixels(e.key === 'ArrowLeft' ? 60 : -60);
+            this.host.timeScale.clampOffset(width, this.host.store.length);
+            this.host.requestRender('full');
+            this.host.notifyVisibleRangeChange();
+            return;
+          }
+        }
       }
 
       if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -989,6 +1134,55 @@ export class InteractionController {
     }
   }
 
+  private startZoomAnim(): void {
+    if (this.zoomAnimRaf !== null || typeof requestAnimationFrame !== 'function') return;
+    let lastTs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+    const step = (ts: number) => {
+      const dt = Math.min(32, Math.max(1, ts - lastTs));
+      lastTs = ts;
+      const target = this.zoomTargetSpacing;
+      const current = this.host.timeScale.barSpacing;
+      const width = this.zoomPaneWidth;
+
+      if (target === null || width <= 0 || current <= 0) {
+        this.zoomAnimRaf = null;
+        this.zoomTargetSpacing = null;
+        return;
+      }
+
+      const relDiff = Math.abs(target - current) / Math.max(0.01, current);
+      if (relDiff < 0.002) {
+        this.host.timeScale.zoom(target / current, this.zoomAnchorX, width);
+        this.host.timeScale.clampOffset(width, this.host.store.length);
+        this.host.requestRender('full');
+        this.host.notifyVisibleRangeChange();
+        this.zoomTargetSpacing = null;
+        this.zoomAnimRaf = null;
+        return;
+      }
+
+      const alpha = 1 - Math.exp(-dt / 26);
+      const nextSpacing = current + (target - current) * alpha;
+      this.host.timeScale.zoom(nextSpacing / current, this.zoomAnchorX, width);
+      this.host.timeScale.clampOffset(width, this.host.store.length);
+      this.host.requestRender('full');
+      this.host.notifyVisibleRangeChange();
+
+      this.zoomAnimRaf = requestAnimationFrame(step);
+    };
+
+    this.zoomAnimRaf = requestAnimationFrame(step);
+  }
+
+  private stopZoomAnim(): void {
+    if (this.zoomAnimRaf !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.zoomAnimRaf);
+    }
+    this.zoomAnimRaf = null;
+    this.zoomTargetSpacing = null;
+  }
+
   private stopInertia(): void {
     if (this.inertiaRaf !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(this.inertiaRaf);
@@ -999,6 +1193,7 @@ export class InteractionController {
 
   destroy(): void {
     this.stopInertia();
+    this.stopZoomAnim();
     for (let i = 0; i < this.cleanupFns.length; i++) {
       this.cleanupFns[i]();
     }

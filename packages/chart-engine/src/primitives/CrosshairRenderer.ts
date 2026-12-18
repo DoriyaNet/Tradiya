@@ -19,12 +19,20 @@ export interface MeasurementState {
   timeText: string;
 }
 
+export interface ZoomBoxRect {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
 export class CrosshairRenderer {
   render(
     backend: IRendererBackend,
     state: CrosshairState,
     theme: ChartTheme,
     measurement?: MeasurementState | null,
+    zoomBox?: ZoomBoxRect | null,
   ): void {
     const { width, height } = backend;
     if (width <= 0 || height <= 0) return;
@@ -47,6 +55,21 @@ export class CrosshairRenderer {
     if (measurement && measurement.active) {
       this.renderMeasurement(backend, measurement, theme);
     }
+
+    if (zoomBox) {
+      this.renderZoomBox(backend, zoomBox);
+    }
+  }
+
+  private renderZoomBox(backend: IRendererBackend, box: ZoomBoxRect): void {
+    const x = Math.min(box.x1, box.x2);
+    const y = Math.min(box.y1, box.y2);
+    const w = Math.abs(box.x2 - box.x1);
+    const h = Math.abs(box.y2 - box.y1);
+    if (w <= 1 && h <= 1) return;
+
+    backend.fillRect(x, y, w, h, 'rgba(41,98,255,0.14)');
+    backend.drawRect(x, y, w, h, '#2962FF', 1);
   }
 
   private renderMeasurement(

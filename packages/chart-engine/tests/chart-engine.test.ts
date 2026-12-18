@@ -157,11 +157,11 @@ describe('TimeScale', () => {
     expect(ts.barSpacing).toBeCloseTo(15, 8);
     expect(ts.indexToX(anchorIdxBefore, width)).toBeCloseTo(anchorX, 8);
 
-    // Clamping bounds [0.4, 80]
+    // Clamping bounds [0.25, 120]
     ts.zoom(100, anchorX, width);
-    expect(ts.barSpacing).toBe(80);
+    expect(ts.barSpacing).toBe(120);
     ts.zoom(0.001, anchorX, width);
-    expect(ts.barSpacing).toBe(0.4);
+    expect(ts.barSpacing).toBe(0.25);
   });
 
   it('keeps visible bars pinned at same pixel X when prepending historical bars', () => {
@@ -191,6 +191,99 @@ describe('TimeScale', () => {
     }
     // Should include at least one major transition (Feb / day)
     expect(ticks.some((t) => t.isMajor)).toBe(true);
+  });
+
+  it('resets scale to defaults via resetScale and clamps zoom-out offset safely', () => {
+    const ts = new TimeScale(24, 30);
+    ts.resetScale();
+    expect(ts.barSpacing).toBe(8);
+    expect(ts.rightOffset).toBe(10);
+
+    // Zoomed far out: width=1000, barSpacing=0.5 -> barsOnScreen=2000
+    // maxRightOffset = min(2000 * 0.65, 2000 - 3) = 1300
+    const tsOut = new TimeScale(0.5, 5000);
+    tsOut.setBaseIndex(500);
+    tsOut.clampOffset(1000, 501);
+    expect(tsOut.rightOffset).toBeCloseTo(1300, 8);
+    // At least 35% of viewport remains populated (latest bar stays >= 350px)
+    expect(tsOut.indexToX(500, 1000)).toBeGreaterThanOrEqual(350);
+
+    // Zoomed left past oldest bar clamps at -(totalBars - 2)
+    tsOut.rightOffset = -1000;
+    tsOut.clampOffset(1000, 501);
+    expect(tsOut.rightOffset).toBe(-499);
+  });
+
+  it('applies TimeRangePreset presets cleanly with rightOffset=6 and clamped barSpacing', () => {
+    const store = new ColumnarBarStore();
+    // 1000 1h bars (~41.6 days) ending in 2026-06-15
+    const endUtc = Date.UTC(2026, 5, 15, 12, 0) / 1000;
+    const bars = makeBars(1000, endUtc - 999 * 3600, 3600);
+    store.setBars(bars);
+
+    const ts = new TimeScale();
+    const width = 960;
+
+    ts.applyTimeRangePreset('1D', store, '1h', width);
+    expect(ts.rightOffset).toBe(6);
+    const range1D = ts.getVisibleBarRange(width, store.length);
+    // ~24-26 bars for 1D of 1h candles
+    expect(range1D.to - range1D.from).toBeGreaterThanOrEqual(23);
+    expect(range1D.to - range1D.from).toBeLessThanOrEqual(32);
+
+    const spacing1D = ts.barSpacing;
+    ts.applyTimeRangePreset('5D', store, '1h', width);
+    expect(ts.rightOffset).toBe(6);
+    expect(ts.barSpacing).toBeLessThan(spacing1D);
+
+    const spacing5D = ts.barSpacing;
+    ts.applyTimeRangePreset('1M', store, '1h', width);
+    expect(ts.rightOffset).toBe(6);
+    expect(ts.barSpacing).toBeLessThan(spacing5D);
+
+    ts.applyTimeRangePreset('YTD', store, '1h', width);
+    expect(ts.rightOffset).toBe(6);
+    expect(ts.barSpacing).toBeGreaterThanOrEqual(0.25);
+
+    ts.applyTimeRangePreset('ALL', store, '1h', width);
+    expect(ts.rightOffset).toBe(6);
+    expect(ts.indexToX(0, width)).toBeGreaterThanOrEqual(0);
+    expect(ts.indexToX(store.length - 1, width)).toBeLessThanOrEqual(width);
+  });
+
+  it('formats zh-CN and en-US time ticks and crosshair timestamps accurately', () => {
+    const store = new ColumnarBarStore();
+    // 1d bars crossing from Dec 2025 into Jan 2026 and Feb 2026
+    const startUtc = Date.UTC(2025, 11, 20, 0, 0) / 1000;
+    const bars = makeBars(60, startUtc, 86400);
+    store.setBars(bars);
+
+    const ts = new TimeScale(14, 4);
+    ts.setBaseIndex(bars.length - 1);
+
+    const zhTicks = ts.generateTickMarks(store, 1000, '1d', 'zh-CN');
+    expect(zhTicks.some((t) => t.label === '2026年1月' && t.isMajor)).toBe(true);
+    expect(zhTicks.some((t) => t.label === '2月' && t.isMajor)).toBe(true);
+
+    const enTicks = ts.generateTickMarks(store, 1000, '1d', 'en-US');
+    expect(enTicks.some((t) => t.label === '2026' && t.isMajor)).toBe(true);
+    expect(enTicks.some((t) => t.label === 'Feb' && t.isMajor)).toBe(true);
+
+    // Intraday zh-CN day ticks use M月D日
+    const intraStore = new ColumnarBarStore();
+    const intraStart = Date.UTC(2026, 11, 17, 18, 0) / 1000;
+    intraStore.setBars(makeBars(30, intraStart, 3600));
+    const tsIntra = new TimeScale(26, 3);
+    tsIntra.setBaseIndex(29);
+    const intraTicks = tsIntra.generateTickMarks(intraStore, 900, '1h', 'zh-CN');
+    expect(intraTicks.some((t) => t.label === '12月18日')).toBe(true);
+
+    // Crosshair formatting
+    const sampleTime = Date.UTC(2026, 11, 18, 10, 30) / 1000;
+    expect(TimeScale.formatCrosshairTime(sampleTime, '15m', 'zh-CN')).toBe('2026年12月18日 10:30');
+    expect(TimeScale.formatCrosshairTime(sampleTime, '1d', 'zh-CN')).toBe('2026年12月18日');
+    expect(TimeScale.formatCrosshairTime(sampleTime, '15m', 'en-US')).toBe('2026-12-18 10:30');
+    expect(TimeScale.formatCrosshairTime(sampleTime, '1d', 'en-US')).toBe('2026-12-18');
   });
 });
 
@@ -901,6 +994,46 @@ describe('ChartEngine M4-M6 features', () => {
     expect(metricsEvents.length).toBeGreaterThanOrEqual(1);
     expect(metricsEvents[metricsEvents.length - 1].barCount).toBe(60);
     expect(metricsEvents[metricsEvents.length - 1].visibleBars).toBeGreaterThan(0);
+
+    engine.destroy();
+  });
+
+  it('supports locale, zoom-box mode, time range presets, and scroll-away-from-realtime callbacks', async () => {
+    const scrollEvents: boolean[] = [];
+    const zoomBoxEvents: boolean[] = [];
+    const container = createMockContainer(900, 520);
+    const engine = new ChartEngine(container, {
+      interval: '1h',
+      onScrollStateChange: (away) => scrollEvents.push(away),
+      onZoomBoxModeChange: (active) => zoomBoxEvents.push(active),
+    });
+
+    engine.setBars(makeBars(300, Date.UTC(2026, 5, 1, 0, 0) / 1000, 3600));
+    expect(engine.getLocale()).toBe('zh-CN');
+    engine.setLocale('en-US');
+    expect(engine.getLocale()).toBe('en-US');
+
+    engine.setShowHighLowLabels(false);
+    engine.setShowIndicatorAxisLabels(false);
+
+    expect(engine.getZoomBoxMode()).toBe(false);
+    engine.setZoomBoxMode(true);
+    expect(engine.getZoomBoxMode()).toBe(true);
+    engine.setZoomBoxMode(false);
+    expect(zoomBoxEvents).toEqual([true, false]);
+
+    expect(engine.isScrolledAwayFromRealtime()).toBe(false);
+    engine.timeScale.scrollByPixels(2000);
+    engine.notifyVisibleRangeChange();
+    expect(engine.isScrolledAwayFromRealtime()).toBe(true);
+
+    engine.scrollToRealTime();
+    engine.notifyVisibleRangeChange();
+    expect(engine.isScrolledAwayFromRealtime()).toBe(false);
+    expect(scrollEvents).toEqual([true, false]);
+
+    engine.applyTimeRangePreset('1D');
+    expect(engine.timeScale.rightOffset).toBe(6);
 
     engine.destroy();
   });
