@@ -2,13 +2,16 @@ import { describe, expect, it, vi, afterEach } from 'vitest';
 import type { Bar } from '@tradiya/shared';
 import {
   BUILTIN_SYMBOLS,
+  TRADFI_SYMBOLS,
   BinanceDatafeed,
   HybridDatafeed,
   MockDatafeed,
   OkxDatafeed,
   ReplayDatafeedProxy,
+  classifySymbolAsset,
   fromOkxBar,
   fromOkxInstId,
+  searchBuiltinSymbols,
   toOkxBar,
   toOkxInstId,
 } from '../src/index';
@@ -43,6 +46,30 @@ describe('symbols catalog', () => {
       expect(s.quoteAsset).toBe('USDT');
       expect(s.basePrice).toBeGreaterThan(0);
     }
+  });
+
+  it('includes TradFi metals, commodities, stocks, indices, and forex with keyword search', () => {
+    expect(TRADFI_SYMBOLS.length).toBeGreaterThanOrEqual(25);
+    expect(classifySymbolAsset('XAU', 'XAUUSDT')).toEqual({ category: 'metal', tradfi: true });
+    expect(classifySymbolAsset('CL', 'CLUSDT')).toEqual({ category: 'commodity', tradfi: true });
+    expect(classifySymbolAsset('TSLA', 'TSLAUSDT')).toEqual({ category: 'stock', tradfi: true });
+    expect(classifySymbolAsset('SPY', 'SPYUSDT')).toEqual({ category: 'index', tradfi: true });
+    expect(classifySymbolAsset('EUR', 'EURUSDT')).toEqual({ category: 'forex', tradfi: true });
+    expect(classifySymbolAsset('NVDA', 'NVDAUSDT', { contractType: 'TRADIFI_PERPETUAL' })).toEqual({
+      category: 'stock',
+      tradfi: true,
+    });
+    expect(classifySymbolAsset('XAU', 'XAUUSDT', { instCategory: '4' })).toEqual({
+      category: 'metal',
+      tradfi: true,
+    });
+
+    const goldMatches = searchBuiltinSymbols('黄金');
+    expect(goldMatches.some((s) => s.symbol === 'XAUUSDT')).toBe(true);
+    const teslaMatches = searchBuiltinSymbols('特斯拉');
+    expect(teslaMatches.some((s) => s.symbol === 'TSLAUSDT')).toBe(true);
+    const oilMatches = searchBuiltinSymbols('原油');
+    expect(oilMatches.some((s) => s.symbol === 'CLUSDT')).toBe(true);
   });
 });
 
@@ -329,6 +356,15 @@ describe('OkxDatafeed', () => {
     let instrumentsCalls = 0;
     const mockFetch: typeof fetch = async (input) => {
       const url = String(input);
+      if (url.includes('/api/v5/public/instruments?instType=SWAP')) {
+        return new Response(
+          JSON.stringify({
+            code: '0',
+            data: [],
+          }),
+          { status: 200 },
+        );
+      }
       if (url.includes('/api/v5/public/instruments')) {
         instrumentsCalls += 1;
         return new Response(
@@ -379,9 +415,84 @@ describe('OkxDatafeed', () => {
     });
 
     // resolveSymbol uses catalogCache without issuing another network request
+    const callsAfterCatalog = instrumentsCalls;
     const resolved = await okx.resolveSymbol('PEPEUSDT');
     expect(resolved?.pricescale).toBe(100_000_000);
-    expect(instrumentsCalls).toBe(1);
+    expect(instrumentsCalls).toBe(callsAfterCatalog);
+  });
+
+  it('loads OKX TradFi SWAP instruments and routes XAUUSDT history to XAU-USDT-SWAP', async () => {
+    const requestedUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes('instType=SPOT')) {
+        return new Response(JSON.stringify({ code: '0', data: [] }), { status: 200 });
+      }
+      if (url.includes('instType=SWAP')) {
+        return new Response(
+          JSON.stringify({
+            code: '0',
+            data: [
+              {
+                instId: 'XAU-USDT-SWAP',
+                instCategory: '4',
+                pairType: 'B-TradFi',
+                baseCcy: 'XAU',
+                quoteCcy: 'USDT',
+                tickSz: '0.1',
+                state: 'live',
+              },
+              {
+                instId: 'TSLA-USDT-SWAP',
+                instCategory: '3',
+                pairType: 'B-TradFi',
+                baseCcy: 'TSLA',
+                quoteCcy: 'USDT',
+                tickSz: '0.01',
+                state: 'live',
+              },
+              {
+                instId: 'CL-USDT-SWAP',
+                instCategory: '4',
+                pairType: 'B-TradFi',
+                baseCcy: 'CL',
+                quoteCcy: 'USDT',
+                tickSz: '0.01',
+                state: 'live',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v5/market/candles')) {
+        return new Response(
+          JSON.stringify({
+            code: '0',
+            data: [['1700000000000', '2915', '2925', '2910', '2920', '420']],
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const okx = new OkxDatafeed({ fetchFn: mockFetch });
+    const list = await okx.getSymbols('XAU');
+    const xau = list.find((s) => s.symbol === 'XAUUSDT');
+    expect(xau).toMatchObject({
+      symbol: 'XAUUSDT',
+      exchange: 'OKX',
+      category: 'metal',
+      market: 'perp',
+      tradfi: true,
+      instId: 'XAU-USDT-SWAP',
+    });
+
+    const hist = await okx.getHistory({ symbol: 'XAUUSDT', interval: '1h', limit: 1 });
+    expect(hist.bars[0].close).toBe(2920);
+    expect(requestedUrls.some((u) => u.includes('instId=XAU-USDT-SWAP'))).toBe(true);
   });
 });
 
@@ -570,6 +681,64 @@ describe('BinanceDatafeed live catalog & resolveSymbol', () => {
     shouldFail = false;
     const recoveredResults = await binance.getSymbols('WIF');
     expect(recoveredResults.map((s) => s.symbol)).toEqual(['WIFUSDT']);
+  });
+
+  it('loads Binance TRADIFI_PERPETUAL symbols from fapi and routes klines accordingly', async () => {
+    const requestedUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes('/fapi/v1/exchangeInfo')) {
+        return new Response(
+          JSON.stringify({
+            symbols: [
+              {
+                symbol: 'XAUUSDT',
+                status: 'TRADING',
+                contractType: 'TRADIFI_PERPETUAL',
+                baseAsset: 'XAU',
+                quoteAsset: 'USDT',
+                filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.01' }],
+              },
+              {
+                symbol: 'TSLAUSDT',
+                status: 'TRADING',
+                contractType: 'TRADIFI_PERPETUAL',
+                baseAsset: 'TSLA',
+                quoteAsset: 'USDT',
+                filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.01' }],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v3/exchangeInfo')) {
+        return new Response(JSON.stringify({ symbols: [] }), { status: 200 });
+      }
+      if (url.includes('/fapi/v1/klines')) {
+        return new Response(
+          JSON.stringify([[1700000000000, '350', '358', '349', '355', '1200', 1700003599999]]),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const binance = new BinanceDatafeed({ fetchFn: mockFetch });
+    const tslaList = await binance.getSymbols('TSLA');
+    const tsla = tslaList.find((s) => s.symbol === 'TSLAUSDT');
+    expect(tsla).toMatchObject({
+      symbol: 'TSLAUSDT',
+      exchange: 'Binance',
+      category: 'stock',
+      market: 'perp',
+      tradfi: true,
+    });
+
+    const hist = await binance.getHistory({ symbol: 'TSLAUSDT', interval: '1h', limit: 1 });
+    expect(hist.bars[0].close).toBe(355);
+    expect(requestedUrls.some((u) => u.includes('fapi.binance.com/fapi/v1/klines'))).toBe(true);
   });
 });
 

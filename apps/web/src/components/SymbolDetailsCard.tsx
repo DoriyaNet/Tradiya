@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Bar, DataSourceKind, Locale, Ticker24h } from '@tradiya/shared';
+import { classifySymbolAsset, findBuiltinSymbol } from '@tradiya/datafeed';
 import { t } from '../i18n/translations';
 import { hybridDatafeed } from '../stores/workspaceStore';
 import {
@@ -508,6 +509,34 @@ export function SymbolDetailsCard({
         ? 'var(--tv-accent)'
         : 'var(--tv-text-sec)';
 
+  const builtinMeta = findBuiltinSymbol(symbol);
+  const assetCls = classifySymbolAsset(builtinMeta?.baseAsset, symbol);
+  const categorySubtitle = (() => {
+    const isPerp = builtinMeta?.market === 'perp';
+    const marketLabel = isPerp
+      ? locale === 'zh-CN'
+        ? '永续合约'
+        : 'Perpetual'
+      : locale === 'zh-CN'
+        ? '现货'
+        : 'Spot';
+    switch (assetCls.category) {
+      case 'metal':
+        return `${locale === 'zh-CN' ? '贵金属' : 'Metal'} · ${marketLabel}`;
+      case 'commodity':
+        return `${locale === 'zh-CN' ? '大宗商品' : 'Commodity'} · ${marketLabel}`;
+      case 'stock':
+        return `${locale === 'zh-CN' ? '股票' : 'Stock'} · TradFi`;
+      case 'index':
+        return `${locale === 'zh-CN' ? '指数 / ETF' : 'Index / ETF'} · TradFi`;
+      case 'forex':
+        return `${locale === 'zh-CN' ? '外汇' : 'Forex'} · ${marketLabel}`;
+      case 'crypto':
+      default:
+        return t(locale, 'details.spotCrypto');
+    }
+  })();
+
   return (
     <div
       key={symbol}
@@ -523,7 +552,7 @@ export function SymbolDetailsCard({
               {symbol}
             </div>
             <div className="text-[11.5px] truncate" style={{ color: 'var(--tv-text-sec)' }}>
-              {t(locale, 'details.spotCrypto')}
+              {categorySubtitle}
             </div>
           </div>
         </div>

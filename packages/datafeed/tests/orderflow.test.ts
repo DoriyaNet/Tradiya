@@ -1174,4 +1174,77 @@ describe('TradiyaCloudOrderflowProvider', () => {
     });
     unsub();
   });
+
+  it('preserves priceStep, bids, asks in normalizeOrderbookDepth and passes levels/max_price_bins when provided', async () => {
+    const urls: string[] = [];
+    const fetchMock: typeof fetch = vi.fn(async (input) => {
+      urls.push(String(input));
+      if (String(input).includes('/orderbook/depth')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            data: {
+              symbol: 'BTCUSDT',
+              marketType: 'perp',
+              midPrice: 60_000,
+              priceStep: 25,
+              bands: [],
+              byExchange: [],
+              walls: [],
+              bids: [
+                [59_975, 450_000],
+                { price: 59_950, notionalUsd: 800_000 },
+              ],
+              asks: [[60_025, 520_000]],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ ok: true, data: { columns: [] } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const provider = new TradiyaCloudOrderflowProvider({
+      baseUrl: 'https://api.example.invalid',
+      fetchFn: fetchMock,
+      debounceMs: 0,
+    });
+
+    const depth = await provider.getOrderbookDepth({
+      symbol: 'BTCUSDT',
+      marketType: 'perp',
+      levels: 80,
+    });
+    expect(urls[0]).toContain('levels=80');
+    expect(depth.priceStep).toBe(25);
+    expect(depth.bids).toEqual([
+      [59_975, 450_000],
+      [59_950, 800_000],
+    ]);
+    expect(depth.asks).toEqual([[60_025, 520_000]]);
+
+    await provider.getOrderbookHeatmap({
+      symbol: 'BTCUSDT',
+      interval: '5m',
+      from: 1000,
+      to: 2000,
+      maxPriceBins: 600,
+    });
+    expect(urls[1]).toContain('max_price_bins=600');
+
+    const mock = new MockOrderflowProvider({ anchorTimeSec: 1_735_000_000 });
+    const mockDepth = await mock.getOrderbookDepth({
+      symbol: 'BTCUSDT',
+      marketType: 'perp',
+      levels: 30,
+    });
+    expect(mockDepth.priceStep).toBeGreaterThan(0);
+    expect(mockDepth.bids).toHaveLength(30);
+    expect(mockDepth.asks).toHaveLength(30);
+    expect(mockDepth.bids!.every(([p, u]) => p < mockDepth.midPrice && u > 0)).toBe(true);
+    expect(mockDepth.asks!.every(([p, u]) => p > mockDepth.midPrice && u > 0)).toBe(true);
+  });
 });

@@ -1,16 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ALL_INTERVALS,
-  ALL_LIQUIDATION_WINDOWS,
-  ALL_ORDERFLOW_EXCHANGES,
   DEFAULT_ORDERFLOW_OVERLAY,
   hasAnyOrderflowOverlayEnabled,
   type ChartStyle,
   type DataSourceKind,
   type Interval,
   type LayoutMode,
-  type OrderflowExchange,
-  type OrderflowMarketType,
   type OrderflowOverlaySettings,
 } from '@tradiya/shared';
 import {
@@ -20,6 +16,7 @@ import {
   useWorkspaceStore,
 } from '../stores/workspaceStore';
 import { formatIntervalLabel, t } from '../i18n/translations';
+import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence';
 import { composeTradingViewSnapshot } from '../utils/snapshot';
 import {
   closeWindow,
@@ -67,49 +64,6 @@ const LAYOUT_OPTIONS: Array<{ value: LayoutMode; label?: string; key?: string }>
   { value: '3', label: '1+2' },
   { value: '4', label: '2×2' },
   { value: '6', label: '3×2' },
-];
-
-const ORDERFLOW_OVERLAY_LAYERS: Array<{
-  key: keyof Pick<
-    OrderflowOverlaySettings,
-    | 'showOrderbookHeatmap'
-    | 'showLiquidationHeatmap'
-    | 'showLiquidationMap'
-    | 'showOrderbookWalls'
-    | 'showLiquidationEvents'
-  >;
-  i18nKey: string;
-}> = [
-  { key: 'showOrderbookHeatmap', i18nKey: 'orderflow.showOrderbookHeatmap' },
-  { key: 'showLiquidationHeatmap', i18nKey: 'orderflow.showLiquidationHeatmap' },
-  { key: 'showLiquidationMap', i18nKey: 'orderflow.showLiquidationMap' },
-  { key: 'showOrderbookWalls', i18nKey: 'orderflow.showOrderbookWalls' },
-  { key: 'showLiquidationEvents', i18nKey: 'orderflow.showLiquidationEvents' },
-];
-
-const ORDERFLOW_MARKET_TYPES: Array<{ value: OrderflowMarketType; i18nKey: string }> = [
-  { value: 'perp', i18nKey: 'orderflow.marketPerp' },
-  { value: 'spot', i18nKey: 'orderflow.marketSpot' },
-  { value: 'all', i18nKey: 'orderflow.marketAll' },
-];
-
-const ORDERFLOW_EXCHANGE_LABELS: Record<OrderflowExchange, string> = {
-  binance: 'Binance',
-  okx: 'OKX',
-  bybit: 'Bybit',
-  bitget: 'Bitget',
-  gate: 'Gate',
-  hyperliquid: 'Hyperliquid',
-};
-
-const ORDERFLOW_MIN_USD_OPTIONS: Array<{ value: number; label: string }> = [
-  { value: 0, label: '$0' },
-  { value: 10_000, label: '$10K' },
-  { value: 50_000, label: '$50K' },
-  { value: 100_000, label: '$100K' },
-  { value: 250_000, label: '$250K' },
-  { value: 500_000, label: '$500K' },
-  { value: 1_000_000, label: '$1M' },
 ];
 
 function renderLayoutIcon(mode: LayoutMode) {
@@ -167,18 +121,16 @@ export function TopBar() {
   const charts = useWorkspaceStore((s) => s.charts);
   const replayState = useWorkspaceStore((s) => s.replayState);
   const appearance = useWorkspaceStore((s) => s.appearance);
-  const renderMetrics = useWorkspaceStore((s) => s.renderMetrics);
   const orderflowConnection = useWorkspaceStore((s) => s.orderflowConnection);
 
   const locale = appearance.locale;
 
+  const orderflowModalOpen = useWorkspaceStore((s) => s.orderflowModalOpen);
   const setSymbolModalOpen = useWorkspaceStore((s) => s.setSymbolModalOpen);
   const setIndicatorModalOpen = useWorkspaceStore((s) => s.setIndicatorModalOpen);
+  const setOrderflowModalOpen = useWorkspaceStore((s) => s.setOrderflowModalOpen);
   const setAlertModalOpen = useWorkspaceStore((s) => s.setAlertModalOpen);
   const setSettingsModalOpen = useWorkspaceStore((s) => s.setSettingsModalOpen);
-  const openSettingsAtTab = useWorkspaceStore((s) => s.openSettingsAtTab);
-  const setOrderflowConnection = useWorkspaceStore((s) => s.setOrderflowConnection);
-  const updateActiveOrderflowOverlay = useWorkspaceStore((s) => s.updateActiveOrderflowOverlay);
   const setActiveInterval = useWorkspaceStore((s) => s.setActiveInterval);
   const setActiveChartStyle = useWorkspaceStore((s) => s.setActiveChartStyle);
   const setDataSource = useWorkspaceStore((s) => s.setDataSource);
@@ -199,8 +151,11 @@ export function TopBar() {
     orderflowConnection.mode !== 'off' && hasAnyOrderflowOverlayEnabled(orderflowOverlay);
 
   const [openMenu, setOpenMenu] = useState<
-    'intervals' | 'style' | 'orderflow' | 'layout' | 'source' | 'snapshot' | null
+    'intervals' | 'style' | 'layout' | 'source' | 'snapshot' | null
   >(null);
+  const menuPresence = useAnimatedPresence(openMenu !== null, 130);
+  const displayedMenu = useRetainedValue(openMenu, menuPresence.mounted);
+  const menuAnimClass = menuPresence.exiting ? 'tv-animate-popover-out' : 'tv-animate-popover';
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 50, left: 190 });
   const [isMaximized, setIsMaximized] = useState(false);
   const barRef = useRef<HTMLDivElement | null>(null);
@@ -238,7 +193,7 @@ export function TopBar() {
   }, [isTauri]);
 
   const toggleAnchoredMenu = (
-    kind: 'intervals' | 'style' | 'orderflow',
+    kind: 'intervals' | 'style',
     anchorEl: HTMLElement,
   ) => {
     if (openMenu === kind) {
@@ -246,20 +201,12 @@ export function TopBar() {
       return;
     }
     const rect = anchorEl.getBoundingClientRect();
-    const menuWidth = kind === 'orderflow' ? 324 : 196;
+    const menuWidth = 196;
     setMenuPos({
       top: Math.round(rect.bottom + 4),
       left: Math.round(Math.min(rect.left, Math.max(8, window.innerWidth - menuWidth))),
     });
     setOpenMenu(kind);
-  };
-
-  const toggleOrderflowExchange = (ex: OrderflowExchange) => {
-    const current = orderflowOverlay.exchanges;
-    const next = current.includes(ex)
-      ? current.filter((item) => item !== ex)
-      : [...current, ex];
-    updateActiveOrderflowOverlay({ exchanges: next });
   };
 
   const handleToggleReplay = async () => {
@@ -415,9 +362,9 @@ export function TopBar() {
             <IconChevronDown size={13} />
           </button>
 
-          {openMenu === 'intervals' && (
+          {displayedMenu === 'intervals' && menuPresence.mounted && (
             <div
-              className="tv-popover tv-animate-popover fixed p-2 w-44 z-50 grid grid-cols-2 gap-1"
+              className={`tv-popover ${menuAnimClass} fixed p-2 w-44 z-50 grid grid-cols-2 gap-1`}
               style={{ top: menuPos.top, left: menuPos.left }}
             >
               {ALL_INTERVALS.map((iv) => (
@@ -453,9 +400,9 @@ export function TopBar() {
             <IconChevronDown size={12} />
           </button>
 
-          {openMenu === 'style' && (
+          {displayedMenu === 'style' && menuPresence.mounted && (
             <div
-              className="tv-popover tv-animate-popover fixed p-1.5 w-44 z-50 flex flex-col gap-0.5"
+              className={`tv-popover ${menuAnimClass} fixed p-1.5 w-44 z-50 flex flex-col gap-0.5`}
               style={{ top: menuPos.top, left: menuPos.left }}
             >
               {CHART_STYLE_OPTIONS.map((opt) => (
@@ -491,321 +438,26 @@ export function TopBar() {
         </button>
 
         {/* Orderflow / Liquidation */}
-        <div className="relative shrink-0">
-          <button
-            type="button"
-            onClick={(e) => toggleAnchoredMenu('orderflow', e.currentTarget)}
-            className={`tv-btn shrink-0 ${
-              orderflowActive || openMenu === 'orderflow' ? 'is-active' : ''
-            }`}
-            title={t(locale, 'orderflow.title')}
-          >
-            <IconOrderflow size={18} />
-            <span className="hidden md:inline">{t(locale, 'topbar.orderflow')}</span>
-            {orderflowActive && (
-              <span
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{ backgroundColor: 'var(--tv-up)' }}
-              />
-            )}
-          </button>
-
-          {openMenu === 'orderflow' && (
-            <div
-              className="tv-popover tv-animate-popover fixed w-[312px] p-2.5 z-50 flex flex-col gap-2.5 max-h-[82vh] overflow-y-auto"
-              style={{ top: menuPos.top, left: menuPos.left }}
-            >
-              <div className="flex items-center justify-between px-0.5">
-                <span className="text-[12.5px] font-semibold" style={{ color: 'var(--tv-text)' }}>
-                  {t(locale, 'orderflow.title')}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    openSettingsAtTab('orderflow');
-                  }}
-                  className="tv-btn px-1.5 h-6 text-[11px]"
-                  title={t(locale, 'orderflow.configureServer')}
-                >
-                  <IconSettings size={14} />
-                </button>
-              </div>
-
-              {orderflowConnection.mode === 'off' && (
-                <div
-                  className="rounded-md p-2 flex flex-col gap-2"
-                  style={{
-                    backgroundColor: 'var(--tv-accent-soft)',
-                    border: '1px solid var(--tv-accent)',
-                  }}
-                >
-                  <div className="text-[11.5px] leading-snug" style={{ color: 'var(--tv-text)' }}>
-                    {t(locale, 'orderflow.modeOffBanner')}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOrderflowConnection({ mode: 'mock' });
-                        if (!hasAnyOrderflowOverlayEnabled(orderflowOverlay)) {
-                          updateActiveOrderflowOverlay({
-                            showOrderbookHeatmap: true,
-                            showOrderbookWalls: true,
-                          });
-                        }
-                      }}
-                      className="tv-btn flex-1 h-7 px-2 text-[11.5px] font-semibold"
-                      style={{
-                        backgroundColor: 'var(--tv-accent)',
-                        color: '#ffffff',
-                      }}
-                    >
-                      {t(locale, 'orderflow.enableMock')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenMenu(null);
-                        openSettingsAtTab('orderflow');
-                      }}
-                      className="tv-btn flex-1 h-7 px-2 text-[11.5px]"
-                      style={{
-                        backgroundColor: 'var(--tv-surface)',
-                        border: '1px solid var(--tv-border)',
-                      }}
-                    >
-                      {t(locale, 'orderflow.configureServer')}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Section 1: Layers */}
-              <div className="flex flex-col gap-1">
-                <div
-                  className="text-[11px] font-semibold uppercase tracking-wider px-0.5"
-                  style={{ color: 'var(--tv-text-sec)' }}
-                >
-                  {t(locale, 'orderflow.layers')}
-                </div>
-                <div className="flex flex-col">
-                  {ORDERFLOW_OVERLAY_LAYERS.map((layer) => (
-                    <label
-                      key={layer.key}
-                      className="flex items-center justify-between px-1.5 py-1 rounded cursor-pointer hover:bg-[var(--tv-hover)] text-[12.5px]"
-                    >
-                      <span>{t(locale, layer.i18nKey)}</span>
-                      <input
-                        type="checkbox"
-                        checked={orderflowOverlay[layer.key]}
-                        onChange={(e) =>
-                          updateActiveOrderflowOverlay({ [layer.key]: e.target.checked })
-                        }
-                        className="w-4 h-4 accent-[#2962FF] cursor-pointer shrink-0"
-                      />
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div className="border-t" style={{ borderColor: 'var(--tv-border)' }} />
-
-              {/* Section 2: Market Type */}
-              <div className="flex flex-col gap-1.5">
-                <div
-                  className="text-[11px] font-semibold uppercase tracking-wider px-0.5"
-                  style={{ color: 'var(--tv-text-sec)' }}
-                >
-                  {t(locale, 'orderflow.marketType')}
-                </div>
-                <div className="grid grid-cols-3 gap-1">
-                  {ORDERFLOW_MARKET_TYPES.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => updateActiveOrderflowOverlay({ marketType: opt.value })}
-                      className={`tv-btn h-7 px-2 text-[12px] ${
-                        orderflowOverlay.marketType === opt.value ? 'is-active' : ''
-                      }`}
-                      style={
-                        orderflowOverlay.marketType === opt.value
-                          ? undefined
-                          : { border: '1px solid var(--tv-border)' }
-                      }
-                    >
-                      {t(locale, opt.i18nKey)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Section 3: Liquidation Window */}
-              <div className="flex flex-col gap-1.5">
-                <div
-                  className="text-[11px] font-semibold uppercase tracking-wider px-0.5"
-                  style={{ color: 'var(--tv-text-sec)' }}
-                >
-                  {t(locale, 'orderflow.window')}
-                </div>
-                <div className="grid grid-cols-5 gap-1">
-                  {ALL_LIQUIDATION_WINDOWS.map((win) => (
-                    <button
-                      key={win}
-                      type="button"
-                      onClick={() => updateActiveOrderflowOverlay({ liquidationWindow: win })}
-                      className={`tv-btn h-7 px-1 text-[11.5px] tabular-nums ${
-                        orderflowOverlay.liquidationWindow === win ? 'is-active' : ''
-                      }`}
-                      style={
-                        orderflowOverlay.liquidationWindow === win
-                          ? undefined
-                          : { border: '1px solid var(--tv-border)' }
-                      }
-                    >
-                      {win}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Section 4: Exchanges */}
-              <div className="flex flex-col gap-1.5">
-                <div
-                  className="text-[11px] font-semibold uppercase tracking-wider px-0.5"
-                  style={{ color: 'var(--tv-text-sec)' }}
-                >
-                  {t(locale, 'orderflow.exchanges')}
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  <button
-                    type="button"
-                    onClick={() => updateActiveOrderflowOverlay({ exchanges: [] })}
-                    className={`tv-btn h-6 px-2 text-[11.5px] ${
-                      orderflowOverlay.exchanges.length === 0 ? 'is-active' : ''
-                    }`}
-                    style={
-                      orderflowOverlay.exchanges.length === 0
-                        ? undefined
-                        : { border: '1px solid var(--tv-border)' }
-                    }
-                  >
-                    {t(locale, 'orderflow.allExchanges')}
-                  </button>
-                  {ALL_ORDERFLOW_EXCHANGES.map((ex) => {
-                    const selected = orderflowOverlay.exchanges.includes(ex);
-                    return (
-                      <button
-                        key={ex}
-                        type="button"
-                        onClick={() => toggleOrderflowExchange(ex)}
-                        className={`tv-btn h-6 px-2 text-[11.5px] ${selected ? 'is-active' : ''}`}
-                        style={
-                          selected
-                            ? undefined
-                            : { border: '1px solid var(--tv-border)' }
-                        }
-                      >
-                        {ORDERFLOW_EXCHANGE_LABELS[ex]}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="border-t" style={{ borderColor: 'var(--tv-border)' }} />
-
-              {/* Section 5: Opacity & Min USD */}
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
-                    {t(locale, 'orderflow.opacity')}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="range"
-                      min={0.1}
-                      max={0.95}
-                      step={0.05}
-                      value={orderflowOverlay.heatmapOpacity}
-                      onChange={(e) =>
-                        updateActiveOrderflowOverlay({ heatmapOpacity: Number(e.target.value) })
-                      }
-                      className="w-28 accent-[#2962FF] cursor-pointer"
-                    />
-                    <span className="text-[11.5px] tabular-nums w-9 text-right">
-                      {Math.round(orderflowOverlay.heatmapOpacity * 100)}%
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
-                    {t(locale, 'orderflow.minUsd')}
-                  </span>
-                  <select
-                    value={orderflowOverlay.minUsdThreshold}
-                    onChange={(e) =>
-                      updateActiveOrderflowOverlay({ minUsdThreshold: Number(e.target.value) })
-                    }
-                    className="tv-input h-7 px-2 text-[12px] tabular-nums w-28"
-                  >
-                    {ORDERFLOW_MIN_USD_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
-                    {t(locale, 'orderflow.palette')}
-                  </span>
-                  <select
-                    value={orderflowOverlay.liquidationPalette ?? 'viridis'}
-                    onChange={(e) =>
-                      updateActiveOrderflowOverlay({
-                        liquidationPalette: e.target.value as 'viridis' | 'magma' | 'classic',
-                      })
-                    }
-                    className="tv-input h-7 px-2 text-[12px] w-28"
-                  >
-                    <option value="viridis">{t(locale, 'orderflow.paletteViridis')}</option>
-                    <option value="magma">{t(locale, 'orderflow.paletteMagma')}</option>
-                    <option value="classic">{t(locale, 'orderflow.paletteClassic')}</option>
-                  </select>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
-                    {t(locale, 'orderflow.obMode')}
-                  </span>
-                  <div className="flex items-center gap-1 w-28">
-                    <button
-                      type="button"
-                      onClick={() => updateActiveOrderflowOverlay({ orderbookRenderMode: 'heatmap' })}
-                      className={`tv-btn h-7 flex-1 text-[11px] px-1 ${
-                        (orderflowOverlay.orderbookRenderMode ?? 'heatmap') === 'heatmap' ? 'is-active' : ''
-                      }`}
-                    >
-                      {t(locale, 'orderflow.obModeHeatmap')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updateActiveOrderflowOverlay({ orderbookRenderMode: 'bars' })}
-                      className={`tv-btn h-7 flex-1 text-[11px] px-1 ${
-                        orderflowOverlay.orderbookRenderMode === 'bars' ? 'is-active' : ''
-                      }`}
-                    >
-                      {t(locale, 'orderflow.obModeBars')}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
+        <button
+          type="button"
+          onClick={() => {
+            setOpenMenu(null);
+            setOrderflowModalOpen(true);
+          }}
+          className={`tv-btn shrink-0 ${
+            orderflowActive || orderflowModalOpen ? 'is-active' : ''
+          }`}
+          title={t(locale, 'orderflow.title')}
+        >
+          <IconOrderflow size={18} />
+          <span className="hidden md:inline">{t(locale, 'topbar.orderflow')}</span>
+          {orderflowActive && (
+            <span
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{ backgroundColor: 'var(--tv-up)' }}
+            />
           )}
-        </div>
+        </button>
 
         {/* Alert */}
         <button
@@ -856,28 +508,6 @@ export function TopBar() {
       {/* Right Cluster + Optional Native Window Controls */}
       <div data-tauri-drag-region className="flex items-center h-full shrink-0">
         <div data-tauri-drag-region className="flex items-center gap-1 shrink-0">
-          {/* Compact Engine Telemetry Pill */}
-          <button
-            type="button"
-            onClick={() => setSettingsModalOpen(true)}
-            className="tv-btn hidden xl:inline-flex text-[12px] tabular-nums px-2"
-            title={t(locale, 'topbar.settings')}
-            style={{ color: 'var(--tv-text-sec)' }}
-          >
-            <span
-              className="font-semibold"
-              style={{
-                color:
-                  appearance.rendererBackend === 'webgl2'
-                    ? 'var(--tv-up)'
-                    : 'var(--tv-text)',
-              }}
-            >
-              {appearance.rendererBackend === 'webgl2' ? 'GL2' : 'C2D'}
-            </span>
-            {renderMetrics && <span>{renderMetrics.lastFrameMs.toFixed(1)}ms</span>}
-          </button>
-
           {/* Data Source */}
           <div className="relative">
             <button
@@ -899,8 +529,8 @@ export function TopBar() {
               <IconChevronDown size={12} />
             </button>
 
-            {openMenu === 'source' && (
-              <div className="tv-popover tv-animate-popover absolute top-[38px] right-0 p-1.5 w-36 z-50 flex flex-col gap-0.5">
+            {displayedMenu === 'source' && menuPresence.mounted && (
+              <div className={`tv-popover ${menuAnimClass} absolute top-[38px] right-0 p-1.5 w-36 z-50 flex flex-col gap-0.5`}>
                 {(['binance', 'okx'] as DataSourceKind[]).map((srcId) => (
                   <button
                     key={srcId}
@@ -934,8 +564,8 @@ export function TopBar() {
               <IconChevronDown size={12} />
             </button>
 
-            {openMenu === 'layout' && (
-              <div className="tv-popover tv-animate-popover absolute top-[38px] right-0 p-2.5 w-64 z-50 flex flex-col gap-2">
+            {displayedMenu === 'layout' && menuPresence.mounted && (
+              <div className={`tv-popover ${menuAnimClass} absolute top-[38px] right-0 p-2.5 w-64 z-50 flex flex-col gap-2`}>
                 <div className="text-[12px] font-semibold px-1" style={{ color: 'var(--tv-text-sec)' }}>
                   {t(locale, 'topbar.layout')}
                 </div>
@@ -1045,8 +675,8 @@ export function TopBar() {
               <IconCamera size={18} />
             </button>
 
-            {openMenu === 'snapshot' && (
-              <div className="tv-popover tv-animate-popover absolute top-[38px] right-0 p-1.5 w-44 z-50 flex flex-col gap-0.5">
+            {displayedMenu === 'snapshot' && menuPresence.mounted && (
+              <div className={`tv-popover ${menuAnimClass} absolute top-[38px] right-0 p-1.5 w-44 z-50 flex flex-col gap-0.5`}>
                 <button
                   type="button"
                   onClick={() => void handleDownloadSnapshot()}

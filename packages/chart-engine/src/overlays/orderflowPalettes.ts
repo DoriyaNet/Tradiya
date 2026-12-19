@@ -28,20 +28,51 @@ function buildPaletteLut(stops: readonly RgbaStop[]): readonly string[] {
   return Object.freeze(lut);
 }
 
-/** Emerald/teal 256-entry RGBA LUT for orderbook bid depth heatmaps. */
-export const ORDERBOOK_BID_PALETTE: readonly string[] = buildPaletteLut([
-  [0.0, 6, 78, 59, 0.08],
-  [0.35, 8, 153, 129, 0.34],
-  [0.7, 16, 185, 129, 0.65],
-  [1.0, 110, 231, 183, 0.94],
+/** CoinGlass Legend Aurora 256-entry RGBA LUT: transparent dark base -> indigo -> blue -> cyan -> green -> neon yellow. */
+export const ORDERBOOK_AURORA_PALETTE: readonly string[] = buildPaletteLut([
+  [0.0, 10, 12, 24, 0.0],
+  [0.12, 28, 16, 68, 0.2],
+  [0.32, 34, 64, 142, 0.44],
+  [0.56, 18, 162, 168, 0.7],
+  [0.78, 86, 222, 124, 0.86],
+  [0.92, 232, 238, 70, 0.94],
+  [1.0, 255, 252, 178, 0.98],
 ]);
 
-/** Crimson/vermilion 256-entry RGBA LUT for orderbook ask depth heatmaps. */
+/** CoinGlass split-mode bid 256-entry RGBA LUT: dark transparent floor -> deep emerald -> vivid green -> bright mint. */
+export const ORDERBOOK_BID_PALETTE: readonly string[] = buildPaletteLut([
+  [0.0, 4, 34, 24, 0.0],
+  [0.14, 6, 78, 54, 0.16],
+  [0.38, 10, 148, 92, 0.42],
+  [0.66, 22, 208, 122, 0.72],
+  [0.88, 114, 244, 176, 0.9],
+  [1.0, 220, 255, 236, 0.97],
+]);
+
+/** CoinGlass split-mode ask 256-entry RGBA LUT: dark transparent floor -> burnt rust -> fiery orange -> bright amber-gold. */
 export const ORDERBOOK_ASK_PALETTE: readonly string[] = buildPaletteLut([
-  [0.0, 127, 29, 29, 0.08],
-  [0.35, 220, 38, 38, 0.34],
-  [0.7, 242, 54, 69, 0.65],
-  [1.0, 253, 164, 175, 0.94],
+  [0.0, 40, 14, 6, 0.0],
+  [0.14, 112, 36, 12, 0.18],
+  [0.38, 188, 66, 18, 0.44],
+  [0.66, 240, 112, 28, 0.74],
+  [0.88, 252, 176, 68, 0.9],
+  [1.0, 255, 236, 180, 0.97],
+]);
+
+/** Horizontal resting buy-wall bar LUT: subtle thin dim lines -> blazing high-opacity whale walls. */
+export const ORDERBOOK_BAR_BID_PALETTE: readonly string[] = buildPaletteLut([
+  [0.0, 14, 118, 88, 0.22],
+  [0.35, 16, 172, 120, 0.48],
+  [0.72, 24, 214, 148, 0.8],
+  [1.0, 134, 255, 208, 0.98],
+]);
+
+/** Horizontal resting sell-wall bar LUT: subtle thin dim lines -> blazing high-opacity whale walls. */
+export const ORDERBOOK_BAR_ASK_PALETTE: readonly string[] = buildPaletteLut([
+  [0.0, 148, 38, 48, 0.22],
+  [0.35, 214, 52, 66, 0.48],
+  [0.72, 244, 72, 86, 0.8],
+  [1.0, 255, 164, 174, 0.98],
 ]);
 
 /** Figure 2 magma-style 256-entry RGBA LUT: transparent dark base -> deep purple -> magenta -> rose coral -> warm peach -> cream yellow. */

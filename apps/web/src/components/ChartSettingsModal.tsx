@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   resolveFontStack,
+  type AnimationSpeed,
   type CandleColorScheme,
   type ChartAppearanceSettings,
   type DataSourceKind,
@@ -26,10 +27,13 @@ import {
 } from '@tradiya/datafeed';
 import { getActiveProxyFetch, useWorkspaceStore } from '../stores/workspaceStore';
 import { t } from '../i18n/translations';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence';
+import { CustomSelect } from './CustomSelect';
 import {
   IconAlert,
   IconCandles,
   IconClose,
+  IconCode,
   IconDataWindow,
   IconEye,
   IconEyeOff,
@@ -65,7 +69,8 @@ type SettingsTab =
   | 'trading'
   | 'alerts'
   | 'engine'
-  | 'orderflow';
+  | 'orderflow'
+  | 'developer';
 
 const VALID_SETTINGS_TABS = new Set<SettingsTab>([
   'symbol',
@@ -76,6 +81,7 @@ const VALID_SETTINGS_TABS = new Set<SettingsTab>([
   'alerts',
   'engine',
   'orderflow',
+  'developer',
 ]);
 
 type SymbolPriceMode = 'value_line' | 'value_only' | 'line_only' | 'none';
@@ -89,6 +95,66 @@ const TIMEZONE_OPTIONS: Array<{ offset: number; label: string; labelZh: string }
   { offset: 8, label: 'UTC+8 (Shanghai / Singapore)', labelZh: 'UTC+8 (北京时间)' },
   { offset: 9, label: 'UTC+9 (Tokyo / Seoul)', labelZh: 'UTC+9 (东京/首尔)' },
 ];
+
+const ANIMATION_SPEED_OPTIONS: Array<{ id: AnimationSpeed; labelKey: string }> = [
+  { id: 'off', labelKey: 'settings.animOff' },
+  { id: 'slow', labelKey: 'settings.animSlow' },
+  { id: 'normal', labelKey: 'settings.animNormal' },
+  { id: 'fast', labelKey: 'settings.animFast' },
+];
+
+function SectionTitle({ title }: { title: string }) {
+  return (
+    <div
+      className="text-[11px] font-semibold uppercase tracking-wider mb-1"
+      style={{ color: 'var(--tv-text-sec)' }}
+    >
+      {title}
+    </div>
+  );
+}
+
+function CheckRow({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (val: boolean) => void;
+}) {
+  return (
+    <label className="flex items-center gap-2.5 py-1 cursor-pointer select-none w-fit">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="w-4 h-4 accent-[#2962FF] cursor-pointer shrink-0 rounded"
+      />
+      <span className="text-[13px]">{label}</span>
+    </label>
+  );
+}
+
+function SettingRow({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-4 min-h-[34px]">
+      <span
+        className="w-[164px] shrink-0 text-[13px]"
+        style={{ color: 'var(--tv-text)' }}
+      >
+        {label}
+      </span>
+      <div className="flex-1 min-w-0 flex items-center gap-2">{children}</div>
+    </div>
+  );
+}
 
 export function ChartSettingsModal({
   open,
@@ -117,6 +183,7 @@ export function ChartSettingsModal({
     );
   const locale: Locale = appearance.locale ?? 'zh-CN';
   const isZh = locale === 'zh-CN';
+  const { mounted, exiting } = useAnimatedPresence(open, 170);
 
   const snapshotRef = useRef<{
     theme: ThemeMode;
@@ -240,7 +307,7 @@ export function ChartSettingsModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, handleCancel]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   const estimatedFps =
     metrics && metrics.avgFrameMs > 0
@@ -255,7 +322,7 @@ export function ChartSettingsModal({
   const effWickDown = appearance.wickDownColor || effDown;
   const effBorderUp = appearance.borderUpColor || effUp;
   const effBorderDown = appearance.borderDownColor || effDown;
-  const defaultBg = theme === 'light' ? '#ffffff' : theme === 'pure-black' ? '#000000' : '#060709';
+  const defaultBg = theme === 'light' ? '#ffffff' : '#000000';
   const effBg = appearance.customBgColor || defaultBg;
   const effGridColor =
     appearance.gridColor || (theme === 'light' ? '#cfd6e4' : '#2a3142');
@@ -295,14 +362,8 @@ export function ChartSettingsModal({
     desc: string;
   }> = [
     {
-      mode: 'dark',
-      label: isZh ? t(locale, 'topbar.theme.dark') : 'Near-Black',
-      swatch: '#060709',
-      desc: '#060709',
-    },
-    {
       mode: 'pure-black',
-      label: isZh ? t(locale, 'topbar.theme.pure-black') : 'OLED Black',
+      label: t(locale, 'topbar.theme.pure-black'),
       swatch: '#000000',
       desc: '#000000',
     },
@@ -320,25 +381,18 @@ export function ChartSettingsModal({
     desc: string;
   }> = [
     {
-      kind: 'mock',
-      label: t(locale, 'topbar.sourceLabel.mock'),
-      desc: isZh
-        ? '确定性本地合成行情生成器（支持 50k 离线实时模拟）'
-        : 'Deterministic local synthetic market generator',
-    },
-    {
       kind: 'binance',
       label: t(locale, 'topbar.sourceLabel.binance'),
       desc: isZh
-        ? 'Binance 公开 K线 REST + WebSocket 实时行情'
-        : 'Binance public klines REST + WebSocket',
+        ? 'Binance 公开 K线 REST + WebSocket 实时行情（含 TradFi 永续）'
+        : 'Binance public klines REST + WebSocket (incl. TradFi Perps)',
     },
     {
       kind: 'okx',
       label: t(locale, 'topbar.sourceLabel.okx'),
       desc: isZh
-        ? 'OKX 公开 K线 REST + WebSocket 实时行情'
-        : 'OKX public candlesticks REST + WebSocket',
+        ? 'OKX 公开 K线 REST + WebSocket 实时行情（含 TradFi 永续）'
+        : 'OKX public candlesticks REST + WebSocket (incl. TradFi Swaps)',
     },
   ];
 
@@ -364,63 +418,23 @@ export function ChartSettingsModal({
     { id: 'alerts', label: t(locale, 'settings.tabAlerts'), icon: <IconAlert size={17} /> },
     { id: 'engine', label: t(locale, 'settings.tabEngine'), icon: <IconIndicators size={17} /> },
     { id: 'orderflow', label: t(locale, 'settings.tabOrderflow'), icon: <IconServer size={15} /> },
+    { id: 'developer', label: t(locale, 'settings.tabDeveloper'), icon: <IconCode size={16} /> },
   ];
-
-  const SectionTitle = ({ title }: { title: string }) => (
-    <div
-      className="text-[11px] font-semibold uppercase tracking-wider mb-1"
-      style={{ color: 'var(--tv-text-sec)' }}
-    >
-      {title}
-    </div>
-  );
-
-  const CheckRow = ({
-    label,
-    checked,
-    onChange,
-  }: {
-    label: string;
-    checked: boolean;
-    onChange: (val: boolean) => void;
-  }) => (
-    <label className="flex items-center gap-2.5 py-1 cursor-pointer select-none w-fit">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="w-4 h-4 accent-[#2962FF] cursor-pointer shrink-0 rounded"
-      />
-      <span className="text-[13px]">{label}</span>
-    </label>
-  );
-
-  const SettingRow = ({
-    label,
-    children,
-  }: {
-    label: string;
-    children: React.ReactNode;
-  }) => (
-    <div className="flex items-center gap-4 min-h-[34px]">
-      <span
-        className="w-[164px] shrink-0 text-[13px]"
-        style={{ color: 'var(--tv-text)' }}
-      >
-        {label}
-      </span>
-      <div className="flex-1 min-w-0 flex items-center gap-2">{children}</div>
-    </div>
-  );
 
   return (
     <div
-      className="tv-animate-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
-      onMouseDown={handleCancel}
+      className={`tv-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 ${
+        exiting ? 'tv-animate-backdrop-out' : 'tv-animate-backdrop'
+      }`}
+      onMouseDown={() => {
+        if (open) handleCancel();
+      }}
     >
       <div
         onMouseDown={(e) => e.stopPropagation()}
-        className="tv-popover tv-animate-modal w-[760px] max-w-[94vw] h-[min(660px,86vh)] rounded-xl overflow-hidden flex flex-col"
+        className={`tv-modal-glass w-[760px] max-w-[94vw] h-[min(660px,86vh)] overflow-hidden flex flex-col ${
+          exiting ? 'tv-animate-modal-out' : 'tv-animate-modal'
+        }`}
       >
         {/* Header */}
         <div
@@ -446,26 +460,33 @@ export function ChartSettingsModal({
           <nav
             className="w-[196px] shrink-0 py-3 px-2.5 flex flex-col gap-1 overflow-y-auto"
             style={{
-              backgroundColor: 'var(--tv-surface)',
+              backgroundColor: 'var(--tv-glass-subtle)',
               borderRight: '1px solid var(--tv-border)',
             }}
           >
             {tabs.map((item) => {
               const active = tab === item.id;
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTab(item.id)}
-                  className="flex items-center gap-3 px-3 h-10 w-full rounded-md border-0 cursor-pointer text-[13.5px] font-medium transition-colors text-left"
-                  style={{
-                    backgroundColor: active ? 'var(--tv-hover)' : 'transparent',
-                    color: active ? 'var(--tv-text)' : 'var(--tv-text-sec)',
-                  }}
-                >
-                  {item.icon}
-                  <span className="truncate">{item.label}</span>
-                </button>
+                <div key={item.id}>
+                  {item.id === 'developer' && (
+                    <div
+                      className="my-2 mx-2 border-t"
+                      style={{ borderColor: 'var(--tv-glass-border)' }}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setTab(item.id)}
+                    className="flex items-center gap-3 px-3 h-10 w-full rounded-md border-0 cursor-pointer text-[13.5px] font-medium transition-colors text-left"
+                    style={{
+                      backgroundColor: active ? 'var(--tv-hover)' : 'transparent',
+                      color: active ? 'var(--tv-text)' : 'var(--tv-text-sec)',
+                    }}
+                  >
+                    {item.icon}
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                </div>
               );
             })}
           </nav>
@@ -514,7 +535,7 @@ export function ChartSettingsModal({
                           }
                           className="p-3 rounded-md flex flex-col gap-1.5 text-left cursor-pointer"
                           style={{
-                            backgroundColor: active ? 'var(--tv-accent-soft)' : 'var(--tv-bg)',
+                            backgroundColor: active ? 'var(--tv-accent-soft)' : 'var(--tv-glass-subtle)',
                             border: active
                               ? '1px solid var(--tv-accent)'
                               : '1px solid var(--tv-border)',
@@ -632,40 +653,35 @@ export function ChartSettingsModal({
                       }
                       className="w-4 h-4 accent-[#2962FF] cursor-pointer"
                     />
-                    <select
+                    <CustomSelect<LineDashStyle>
                       disabled={!showLastLine}
                       value={appearance.lastPriceLineStyle ?? 'dashed'}
-                      onChange={(e) =>
+                      onChange={(st) =>
                         onAppearanceChange({
-                          lastPriceLineStyle: e.target.value as LineDashStyle,
+                          lastPriceLineStyle: st,
                         })
                       }
-                      className="tv-input w-44 disabled:opacity-45"
-                    >
-                      {dashStyles.map((st) => (
-                        <option key={st.value} value={st.value}>
-                          {st.label}
-                        </option>
-                      ))}
-                    </select>
+                      className="w-44"
+                      ariaLabel={t(locale, 'settings.lastPriceLine')}
+                      options={dashStyles}
+                    />
                   </SettingRow>
 
                   <SettingRow label={t(locale, 'settings.timezone')}>
-                    <select
+                    <CustomSelect<number>
                       value={appearance.timezoneOffsetHours ?? 8}
-                      onChange={(e) =>
+                      onChange={(offset) =>
                         onAppearanceChange({
-                          timezoneOffsetHours: parseInt(e.target.value, 10),
+                          timezoneOffsetHours: offset,
                         })
                       }
-                      className="tv-input w-60"
-                    >
-                      {TIMEZONE_OPTIONS.map((tz) => (
-                        <option key={tz.offset} value={tz.offset}>
-                          {isZh ? tz.labelZh : tz.label}
-                        </option>
-                      ))}
-                    </select>
+                      className="w-60"
+                      ariaLabel={t(locale, 'settings.timezone')}
+                      options={TIMEZONE_OPTIONS.map((tz) => ({
+                        value: tz.offset,
+                        label: isZh ? tz.labelZh : tz.label,
+                      }))}
+                    />
                   </SettingRow>
                 </div>
               </>
@@ -719,71 +735,78 @@ export function ChartSettingsModal({
                   <SectionTitle title={t(locale, 'settings.sectionPriceScale')} />
 
                   <SettingRow label={t(locale, 'settings.currencyUnit')}>
-                    <select
+                    <CustomSelect<'always' | 'none'>
                       value={(appearance.showQuoteCurrencyBadge ?? true) ? 'always' : 'none'}
-                      onChange={(e) =>
+                      onChange={(val) =>
                         onAppearanceChange({
-                          showQuoteCurrencyBadge: e.target.value === 'always',
+                          showQuoteCurrencyBadge: val === 'always',
                         })
                       }
-                      className="tv-input w-56"
-                    >
-                      <option value="always">{t(locale, 'settings.alwaysShow')}</option>
-                      <option value="none">{t(locale, 'settings.hidden')}</option>
-                    </select>
+                      className="w-56"
+                      ariaLabel={t(locale, 'settings.currencyUnit')}
+                      options={[
+                        { value: 'always', label: t(locale, 'settings.alwaysShow') },
+                        { value: 'none', label: t(locale, 'settings.hidden') },
+                      ]}
+                    />
                   </SettingRow>
 
                   <SettingRow label={t(locale, 'settings.scaleModeAL')}>
-                    <select
+                    <CustomSelect<ScaleButtonsMode>
                       value={effectiveScaleBtnMode}
-                      onChange={(e) => {
-                        const mode = e.target.value as ScaleButtonsMode;
+                      onChange={(mode) => {
                         onAppearanceChange({
                           scaleButtonsMode: mode,
                           showPaneScaleButtons: mode !== 'never',
                         });
                       }}
-                      className="tv-input w-56"
-                    >
-                      <option value="always">{t(locale, 'settings.alwaysShow')}</option>
-                      <option value="hover">{t(locale, 'settings.visibleOnHover')}</option>
-                      <option value="never">{t(locale, 'settings.hidden')}</option>
-                    </select>
+                      className="w-56"
+                      ariaLabel={t(locale, 'settings.scaleModeAL')}
+                      options={[
+                        { value: 'always', label: t(locale, 'settings.alwaysShow') },
+                        { value: 'hover', label: t(locale, 'settings.visibleOnHover') },
+                        { value: 'never', label: t(locale, 'settings.hidden') },
+                      ]}
+                    />
                   </SettingRow>
 
                   <SettingRow label={t(locale, 'settings.scalePlacement')}>
-                    <select
+                    <CustomSelect<PriceAxisSide>
                       value={appearance.priceAxisSide}
-                      onChange={(e) =>
+                      onChange={(side) =>
                         onAppearanceChange({
-                          priceAxisSide: e.target.value as PriceAxisSide,
+                          priceAxisSide: side,
                         })
                       }
-                      className="tv-input w-56"
-                    >
-                      <option value="right">{t(locale, 'settings.axisRight')}</option>
-                      <option value="left">{t(locale, 'settings.axisLeft')}</option>
-                      <option value="none">{t(locale, 'settings.axisNone')}</option>
-                    </select>
+                      className="w-56"
+                      ariaLabel={t(locale, 'settings.scalePlacement')}
+                      options={[
+                        { value: 'right', label: t(locale, 'settings.axisRight') },
+                        { value: 'left', label: t(locale, 'settings.axisLeft') },
+                        { value: 'none', label: t(locale, 'settings.axisNone') },
+                      ]}
+                    />
                   </SettingRow>
 
                   <SettingRow label={t(locale, 'settings.axisFontSize')}>
-                    <select
+                    <CustomSelect<number>
                       value={appearance.axisFontSize ?? 0}
-                      onChange={(e) =>
+                      onChange={(sz) =>
                         onAppearanceChange({
-                          axisFontSize: parseInt(e.target.value, 10),
+                          axisFontSize: sz,
                         })
                       }
-                      className="tv-input w-56 tabular-nums"
-                    >
-                      <option value={0}>{t(locale, 'settings.autoFit')}</option>
-                      <option value={10}>10px</option>
-                      <option value={11}>11px</option>
-                      <option value={12}>12px</option>
-                      <option value={13}>13px</option>
-                      <option value={14}>14px</option>
-                    </select>
+                      className="w-56 tabular-nums"
+                      ariaLabel={t(locale, 'settings.axisFontSize')}
+                      options={[
+                        { value: 0, label: t(locale, 'settings.autoFit') },
+                        { value: 10, label: '10px' },
+                        { value: 11, label: '11px' },
+                        { value: 12, label: '12px' },
+                        { value: 13, label: '13px' },
+                        { value: 14, label: '14px' },
+                      ]}
+                    />
                   </SettingRow>
 
                   <CheckRow
@@ -813,90 +836,91 @@ export function ChartSettingsModal({
                   />
 
                   <SettingRow label={t(locale, 'settings.symbolLastValue')}>
-                    <select
+                    <CustomSelect<SymbolPriceMode>
                       value={symbolPriceMode}
-                      onChange={(e) => {
-                        const mode = e.target.value as SymbolPriceMode;
+                      onChange={(mode) => {
                         onAppearanceChange({
                           showLastPriceLabel: mode === 'value_line' || mode === 'value_only',
                           showLastPriceLine: mode === 'value_line' || mode === 'line_only',
                         });
                       }}
-                      className="tv-input w-44"
-                    >
-                      <option value="value_line">{t(locale, 'settings.modeValueLine')}</option>
-                      <option value="value_only">{t(locale, 'settings.modeValueOnly')}</option>
-                      <option value="line_only">{t(locale, 'settings.modeLineOnly')}</option>
-                      <option value="none">{t(locale, 'settings.hidden')}</option>
-                    </select>
-                    <select
+                      className="w-44"
+                      ariaLabel={t(locale, 'settings.symbolLastValue')}
+                      options={[
+                        { value: 'value_line', label: t(locale, 'settings.modeValueLine') },
+                        { value: 'value_only', label: t(locale, 'settings.modeValueOnly') },
+                        { value: 'line_only', label: t(locale, 'settings.modeLineOnly') },
+                        { value: 'none', label: t(locale, 'settings.hidden') },
+                      ]}
+                    />
+                    <CustomSelect<LineDashStyle>
                       disabled={!showLastLine}
                       value={appearance.lastPriceLineStyle ?? 'dashed'}
-                      onChange={(e) =>
+                      onChange={(st) =>
                         onAppearanceChange({
-                          lastPriceLineStyle: e.target.value as LineDashStyle,
+                          lastPriceLineStyle: st,
                         })
                       }
-                      className="tv-input w-24 disabled:opacity-45"
-                    >
-                      {dashStyles.map((st) => (
-                        <option key={st.value} value={st.value}>
-                          {st.label}
-                        </option>
-                      ))}
-                    </select>
+                      className="w-28"
+                      ariaLabel={t(locale, 'settings.lastPriceLine')}
+                      options={dashStyles}
+                    />
                   </SettingRow>
 
                   <SettingRow label={t(locale, 'settings.indicatorsAndFinancials')}>
-                    <select
+                    <CustomSelect<IndicatorAxisLabelMode>
                       value={effectiveIndLabelMode}
-                      onChange={(e) => {
-                        const mode = e.target.value as IndicatorAxisLabelMode;
+                      onChange={(mode) => {
                         onAppearanceChange({
                           indicatorAxisLabelMode: mode,
                           showIndicatorAxisLabels: mode !== 'none',
                         });
                       }}
-                      className="tv-input w-56"
-                    >
-                      <option value="name_value">{t(locale, 'settings.modeNameValue')}</option>
-                      <option value="value">{t(locale, 'settings.modeValueOnly')}</option>
-                      <option value="none">{t(locale, 'settings.hidden')}</option>
-                    </select>
+                      className="w-56"
+                      ariaLabel={t(locale, 'settings.indicatorsAndFinancials')}
+                      options={[
+                        { value: 'name_value', label: t(locale, 'settings.modeNameValue') },
+                        { value: 'value', label: t(locale, 'settings.modeValueOnly') },
+                        { value: 'none', label: t(locale, 'settings.hidden') },
+                      ]}
+                    />
                   </SettingRow>
 
                   <SettingRow label={t(locale, 'settings.highAndLow')}>
-                    <select
+                    <CustomSelect<HighLowLabelMode>
                       value={effectiveHighLowMode}
-                      onChange={(e) => {
-                        const mode = e.target.value as HighLowLabelMode;
+                      onChange={(mode) => {
                         onAppearanceChange({
                           highLowLabelMode: mode,
                           showHighLowLabels: mode !== 'none',
                         });
                       }}
-                      className="tv-input w-56"
-                    >
-                      <option value="name_value">{t(locale, 'settings.modeNameValue')}</option>
-                      <option value="name_value_line">{t(locale, 'settings.modeNameValueLine')}</option>
-                      <option value="value">{t(locale, 'settings.modeValueOnly')}</option>
-                      <option value="none">{t(locale, 'settings.hidden')}</option>
-                    </select>
+                      className="w-56"
+                      ariaLabel={t(locale, 'settings.highAndLow')}
+                      options={[
+                        { value: 'name_value', label: t(locale, 'settings.modeNameValue') },
+                        { value: 'name_value_line', label: t(locale, 'settings.modeNameValueLine') },
+                        { value: 'value', label: t(locale, 'settings.modeValueOnly') },
+                        { value: 'none', label: t(locale, 'settings.hidden') },
+                      ]}
+                    />
                   </SettingRow>
 
                   <SettingRow label={t(locale, 'settings.bidAndAsk')}>
-                    <select
+                    <CustomSelect<'show' | 'none'>
                       value={(appearance.showBidAskLines ?? false) ? 'show' : 'none'}
-                      onChange={(e) =>
+                      onChange={(val) =>
                         onAppearanceChange({
-                          showBidAskLines: e.target.value === 'show',
+                          showBidAskLines: val === 'show',
                         })
                       }
-                      className="tv-input w-56"
-                    >
-                      <option value="show">{t(locale, 'settings.show')}</option>
-                      <option value="none">{t(locale, 'settings.hidden')}</option>
-                    </select>
+                      className="w-56"
+                      ariaLabel={t(locale, 'settings.bidAndAsk')}
+                      options={[
+                        { value: 'show', label: t(locale, 'settings.show') },
+                        { value: 'none', label: t(locale, 'settings.hidden') },
+                      ]}
+                    />
                   </SettingRow>
                 </div>
 
@@ -914,19 +938,21 @@ export function ChartSettingsModal({
                   />
 
                   <SettingRow label={t(locale, 'settings.dateFormat')}>
-                    <select
+                    <CustomSelect<DateFormatKind>
                       value={appearance.dateFormat ?? 'yyyy-mm-dd'}
-                      onChange={(e) =>
+                      onChange={(fmt) =>
                         onAppearanceChange({
-                          dateFormat: e.target.value as DateFormatKind,
+                          dateFormat: fmt,
                         })
                       }
-                      className="tv-input w-56 tabular-nums"
-                    >
-                      <option value="yyyy-mm-dd">2026-12-18 (YYYY-MM-DD)</option>
-                      <option value="yyyy/mm/dd">2026/12/18 (YYYY/MM/DD)</option>
-                      <option value="locale">{t(locale, 'settings.dateFmtLocale')}</option>
-                    </select>
+                      className="w-56 tabular-nums"
+                      ariaLabel={t(locale, 'settings.dateFormat')}
+                      options={[
+                        { value: 'yyyy-mm-dd', label: '2026-12-18 (YYYY-MM-DD)' },
+                        { value: 'yyyy/mm/dd', label: '2026/12/18 (YYYY/MM/DD)' },
+                        { value: 'locale', label: t(locale, 'settings.dateFmtLocale') },
+                      ]}
+                    />
                   </SettingRow>
 
                   <SettingRow label={t(locale, 'settings.topMargin')}>
@@ -996,16 +1022,18 @@ export function ChartSettingsModal({
                   <SectionTitle title={t(locale, 'settings.sectionCanvasStyle')} />
 
                   <SettingRow label={t(locale, 'settings.language')}>
-                    <select
+                    <CustomSelect<Locale>
                       value={locale}
-                      onChange={(e) =>
-                        onAppearanceChange({ locale: e.target.value as Locale })
+                      onChange={(nextLocale) =>
+                        onAppearanceChange({ locale: nextLocale })
                       }
-                      className="tv-input w-56"
-                    >
-                      <option value="zh-CN">简体中文</option>
-                      <option value="en-US">English</option>
-                    </select>
+                      className="w-56"
+                      ariaLabel={t(locale, 'settings.language')}
+                      options={[
+                        { value: 'zh-CN', label: '简体中文' },
+                        { value: 'en-US', label: 'English' },
+                      ]}
+                    />
                   </SettingRow>
 
                   {/* Font Family Picker (including offline bundled LXGW WenKai) */}
@@ -1057,7 +1085,7 @@ export function ChartSettingsModal({
                               fontFamily: stack.ui,
                               backgroundColor: active
                                 ? 'var(--tv-accent-soft)'
-                                : 'var(--tv-bg)',
+                                : 'var(--tv-glass-subtle)',
                               border: active
                                 ? '1px solid var(--tv-accent)'
                                 : '1px solid var(--tv-border)',
@@ -1079,9 +1107,10 @@ export function ChartSettingsModal({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2.5 mt-1">
+                  <div className="grid grid-cols-2 gap-2.5 mt-1">
                     {themeOptions.map((opt) => {
-                      const active = theme === opt.mode;
+                      const active =
+                        opt.mode === 'light' ? theme === 'light' : theme !== 'light';
                       return (
                         <button
                           key={opt.mode}
@@ -1094,7 +1123,7 @@ export function ChartSettingsModal({
                           }}
                           className="p-2.5 rounded-md flex flex-col gap-1 text-left cursor-pointer transition-colors"
                           style={{
-                            backgroundColor: active ? 'var(--tv-accent-soft)' : 'var(--tv-bg)',
+                            backgroundColor: active ? 'var(--tv-accent-soft)' : 'var(--tv-glass-subtle)',
                             border: active
                               ? '1px solid var(--tv-accent)'
                               : '1px solid var(--tv-border)',
@@ -1118,6 +1147,26 @@ export function ChartSettingsModal({
                       );
                     })}
                   </div>
+
+                  <SettingRow label={t(locale, 'settings.animationSpeed')}>
+                    <div className="grid grid-cols-4 gap-2 w-64">
+                      {ANIMATION_SPEED_OPTIONS.map((opt) => {
+                        const active = (appearance.animationSpeed ?? 'normal') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => onAppearanceChange({ animationSpeed: opt.id })}
+                            className={`tv-option-card h-8 px-2 text-[12.5px] font-medium flex items-center justify-center ${
+                              active ? 'is-selected' : ''
+                            }`}
+                          >
+                            {t(locale, opt.labelKey)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </SettingRow>
 
                   <SettingRow label={t(locale, 'settings.customBg')}>
                     <input
@@ -1150,45 +1199,36 @@ export function ChartSettingsModal({
                   <SectionTitle title={t(locale, 'settings.sectionGridCrosshair')} />
 
                   <SettingRow label={t(locale, 'settings.gridMode')}>
-                    <select
+                    <CustomSelect<GridMode>
                       value={
                         appearance.showGrid === false
                           ? 'none'
                           : (appearance.gridMode ?? 'both')
                       }
-                      onChange={(e) => {
-                        const gm = e.target.value as GridMode;
+                      onChange={(gm) => {
                         onAppearanceChange({
                           gridMode: gm,
                           showGrid: gm !== 'none',
                         });
                       }}
-                      className="tv-input w-44"
-                    >
-                      {gridModes.map((gm) => (
-                        <option key={gm.value} value={gm.value}>
-                          {gm.label}
-                        </option>
-                      ))}
-                    </select>
+                      className="w-44"
+                      ariaLabel={t(locale, 'settings.gridMode')}
+                      options={gridModes}
+                    />
                   </SettingRow>
 
                   <SettingRow label={t(locale, 'settings.gridStyle')}>
-                    <select
+                    <CustomSelect<LineDashStyle>
                       value={appearance.gridStyle ?? 'solid'}
-                      onChange={(e) =>
+                      onChange={(st) =>
                         onAppearanceChange({
-                          gridStyle: e.target.value as LineDashStyle,
+                          gridStyle: st,
                         })
                       }
-                      className="tv-input w-36"
-                    >
-                      {dashStyles.map((st) => (
-                        <option key={st.value} value={st.value}>
-                          {st.label}
-                        </option>
-                      ))}
-                    </select>
+                      className="w-36"
+                      ariaLabel={t(locale, 'settings.gridStyle')}
+                      options={dashStyles}
+                    />
                     <input
                       type="color"
                       value={effGridColor}
@@ -1205,36 +1245,34 @@ export function ChartSettingsModal({
                   />
 
                   <SettingRow label={t(locale, 'settings.crosshairLine')}>
-                    <select
+                    <CustomSelect<LineDashStyle>
                       disabled={!(appearance.crosshairVisible ?? true)}
                       value={appearance.crosshairStyle ?? 'dashed'}
-                      onChange={(e) =>
+                      onChange={(st) =>
                         onAppearanceChange({
-                          crosshairStyle: e.target.value as LineDashStyle,
+                          crosshairStyle: st,
                         })
                       }
-                      className="tv-input w-28 disabled:opacity-45"
-                    >
-                      {dashStyles.map((st) => (
-                        <option key={st.value} value={st.value}>
-                          {st.label}
-                        </option>
-                      ))}
-                    </select>
-                    <select
+                      className="w-32"
+                      ariaLabel={t(locale, 'settings.crosshairLine')}
+                      options={dashStyles}
+                    />
+                    <CustomSelect<number>
                       disabled={!(appearance.crosshairVisible ?? true)}
                       value={appearance.crosshairWidth ?? 1}
-                      onChange={(e) =>
+                      onChange={(w) =>
                         onAppearanceChange({
-                          crosshairWidth: parseInt(e.target.value, 10),
+                          crosshairWidth: w,
                         })
                       }
-                      className="tv-input w-20 tabular-nums disabled:opacity-45"
-                    >
-                      <option value={1}>1px</option>
-                      <option value={2}>2px</option>
-                      <option value={3}>3px</option>
-                    </select>
+                      className="w-24 tabular-nums"
+                      ariaLabel={t(locale, 'settings.crosshairLine')}
+                      options={[
+                        { value: 1, label: '1px' },
+                        { value: 2, label: '2px' },
+                        { value: 3, label: '3px' },
+                      ]}
+                    />
                     <input
                       type="color"
                       disabled={!(appearance.crosshairVisible ?? true)}
@@ -1437,7 +1475,7 @@ export function ChartSettingsModal({
                           }
                           className="p-3 rounded-md flex flex-col gap-1.5 text-left cursor-pointer"
                           style={{
-                            backgroundColor: active ? 'var(--tv-accent-soft)' : 'var(--tv-bg)',
+                            backgroundColor: active ? 'var(--tv-accent-soft)' : 'var(--tv-glass-subtle)',
                             border: active
                               ? '1px solid var(--tv-accent)'
                               : '1px solid var(--tv-border)',
@@ -1454,87 +1492,24 @@ export function ChartSettingsModal({
                   </div>
                 </div>
 
-                {/* Live Telemetry Card */}
-                <div
-                  className="p-3.5 rounded-md flex flex-col gap-3"
-                  style={{
-                    backgroundColor: 'var(--tv-bg)',
-                    border: '1px solid var(--tv-border)',
-                  }}
-                >
-                  <div className="flex items-center justify-between">
-                    <SectionTitle title={t(locale, 'settings.telemetry')} />
-                    <span
-                      className="text-[11.5px] px-2 py-0.5 rounded uppercase tabular-nums"
-                      style={{
-                        backgroundColor: 'var(--tv-accent-soft)',
-                        color: 'var(--tv-accent)',
-                      }}
-                    >
-                      {metrics?.backend ?? appearance.rendererBackend}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3 text-[13px]">
-                    <div className="flex items-center justify-between">
-                      <span style={{ color: 'var(--tv-text-sec)' }}>
-                        {t(locale, 'settings.lastFrame')}
-                      </span>
-                      <span className="tabular-nums font-semibold">
-                        {metrics ? `${metrics.lastFrameMs.toFixed(2)} ms` : '--'}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span style={{ color: 'var(--tv-text-sec)' }}>
-                        {t(locale, 'settings.avgFrame')}
-                      </span>
-                      <span className="tabular-nums font-semibold">
-                        {metrics ? `${metrics.avgFrameMs.toFixed(2)} ms` : '--'}
-                        {estimatedFps !== null ? ` (${estimatedFps} fps)` : ''}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span style={{ color: 'var(--tv-text-sec)' }}>
-                        {t(locale, 'settings.totalBars')}
-                      </span>
-                      <span className="tabular-nums font-semibold">
-                        {metrics ? metrics.barCount.toLocaleString() : '--'}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span style={{ color: 'var(--tv-text-sec)' }}>
-                        {t(locale, 'settings.visibleBars')}
-                      </span>
-                      <span className="tabular-nums font-semibold">
-                        {metrics ? metrics.visibleBars.toLocaleString() : '--'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 50k Benchmark Button */}
-                <div className="flex flex-col gap-2">
-                  <button
-                    type="button"
-                    onClick={onRun50kBenchmark}
-                    className="tv-btn h-10 px-4 text-[13.5px] font-semibold text-white justify-center"
-                    style={{ backgroundColor: 'var(--tv-accent)' }}
-                  >
-                    {t(locale, 'settings.run50k')}
-                  </button>
-                  <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
-                    {isZh
-                      ? '向列式 TypedArray 存储注入 50,000 根 OHLCV K线，压力测试平移、缩放与单帧渲染耗时。'
-                      : 'Generates 50,000 OHLCV bars into the columnar TypedArray store to stress-test pan, zoom, and frame latency.'}
-                  </span>
-                </div>
-
                 {/* Data Source & Proxy */}
                 <div
                   className="flex flex-col gap-3 pt-4"
                   style={{ borderTop: '1px solid var(--tv-border)' }}
                 >
                   <SectionTitle title={isZh ? '行情数据源' : 'Market Data Source'} />
+                  {dataSource === 'mock' && (
+                    <div
+                      className="px-3 py-2 rounded-md text-[12px] flex items-center justify-between gap-2"
+                      style={{
+                        backgroundColor: 'var(--tv-accent-soft)',
+                        border: '1px solid var(--tv-accent)',
+                        color: 'var(--tv-text)',
+                      }}
+                    >
+                      <span>{t(locale, 'settings.devMockActiveHint')}</span>
+                    </div>
+                  )}
                   <div className="flex flex-col gap-2">
                     {dataSources.map((src) => {
                       const active = dataSource === src.kind;
@@ -1545,7 +1520,7 @@ export function ChartSettingsModal({
                           onClick={() => onDataSourceChange(src.kind)}
                           className="p-3 rounded-md flex items-center justify-between text-left cursor-pointer"
                           style={{
-                            backgroundColor: active ? 'var(--tv-accent-soft)' : 'var(--tv-bg)',
+                            backgroundColor: active ? 'var(--tv-accent-soft)' : 'var(--tv-glass-subtle)',
                             border: active
                               ? '1px solid var(--tv-accent)'
                               : '1px solid var(--tv-border)',
@@ -1594,6 +1569,18 @@ export function ChartSettingsModal({
               <>
                 <div className="flex flex-col gap-2.5">
                   <SectionTitle title={t(locale, 'settings.tabOrderflow')} />
+                  {orderflowConnection.mode === 'mock' && (
+                    <div
+                      className="px-3 py-2 rounded-md text-[12px]"
+                      style={{
+                        backgroundColor: 'var(--tv-accent-soft)',
+                        border: '1px solid var(--tv-accent)',
+                        color: 'var(--tv-text)',
+                      }}
+                    >
+                      {t(locale, 'settings.devOrderflowMockActiveHint')}
+                    </div>
+                  )}
                   <div className="flex flex-col gap-2">
                     {(
                       [
@@ -1601,11 +1588,6 @@ export function ChartSettingsModal({
                           mode: 'off' as OrderflowSourceMode,
                           titleKey: 'orderflow.modeOff',
                           descKey: 'orderflow.modeOffDesc',
-                        },
-                        {
-                          mode: 'mock' as OrderflowSourceMode,
-                          titleKey: 'orderflow.modeMock',
-                          descKey: 'orderflow.modeMockDesc',
                         },
                         {
                           mode: 'server' as OrderflowSourceMode,
@@ -1626,7 +1608,7 @@ export function ChartSettingsModal({
                           }}
                           className="p-3 rounded-md flex items-center justify-between text-left cursor-pointer"
                           style={{
-                            backgroundColor: active ? 'var(--tv-accent-soft)' : 'var(--tv-bg)',
+                            backgroundColor: active ? 'var(--tv-accent-soft)' : 'var(--tv-glass-subtle)',
                             border: active
                               ? '1px solid var(--tv-accent)'
                               : '1px solid var(--tv-border)',
@@ -1826,7 +1808,7 @@ export function ChartSettingsModal({
                             key={item.exchange}
                             className="p-2.5 rounded-md flex flex-col gap-1"
                             style={{
-                              backgroundColor: 'var(--tv-bg)',
+                              backgroundColor: 'var(--tv-glass-subtle)',
                               border: '1px solid var(--tv-border)',
                             }}
                           >
@@ -1875,7 +1857,7 @@ export function ChartSettingsModal({
                           <div
                             className="p-2.5 rounded-md flex flex-col gap-0.5"
                             style={{
-                              backgroundColor: 'var(--tv-bg)',
+                              backgroundColor: 'var(--tv-glass-subtle)',
                               border: '1px solid var(--tv-border)',
                             }}
                           >
@@ -1889,7 +1871,7 @@ export function ChartSettingsModal({
                           <div
                             className="p-2.5 rounded-md flex flex-col gap-0.5"
                             style={{
-                              backgroundColor: 'var(--tv-bg)',
+                              backgroundColor: 'var(--tv-glass-subtle)',
                               border: '1px solid var(--tv-border)',
                             }}
                           >
@@ -1903,7 +1885,7 @@ export function ChartSettingsModal({
                           <div
                             className="p-2.5 rounded-md flex flex-col gap-0.5"
                             style={{
-                              backgroundColor: 'var(--tv-bg)',
+                              backgroundColor: 'var(--tv-glass-subtle)',
                               border: '1px solid var(--tv-border)',
                             }}
                           >
@@ -1919,6 +1901,190 @@ export function ChartSettingsModal({
                     )}
                   </>
                 )}
+              </>
+            )}
+            {/* TAB 9: DEVELOPER SETTINGS */}
+            {tab === 'developer' && (
+              <>
+                <div
+                  className="px-3.5 py-2.5 rounded-lg text-[12.5px] leading-relaxed"
+                  style={{
+                    backgroundColor: 'var(--tv-glass-subtle)',
+                    border: '1px solid var(--tv-glass-border)',
+                    color: 'var(--tv-text-sec)',
+                  }}
+                >
+                  {t(locale, 'settings.devNotice')}
+                </div>
+
+                {/* Dev Market Datafeed Mock */}
+                <div className="flex flex-col gap-2.5">
+                  <SectionTitle title={t(locale, 'settings.devMarketMock')} />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onDataSourceChange(dataSource === 'mock' ? 'binance' : 'mock')
+                    }
+                    className={`tv-option-card p-3.5 flex items-center justify-between text-left ${
+                      dataSource === 'mock' ? 'is-selected' : ''
+                    }`}
+                  >
+                    <div className="flex flex-col gap-0.5 pr-3">
+                      <span className="text-[13.5px] font-semibold">
+                        {t(locale, 'topbar.sourceLabel.mock')}
+                      </span>
+                      <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                        {isZh
+                          ? '确定性本地合成行情生成器（支持 50k 离线实时模拟）'
+                          : 'Deterministic local synthetic market generator (50k offline bars)'}
+                      </span>
+                    </div>
+                    <span
+                      className="text-[11.5px] font-semibold px-2 py-0.5 rounded shrink-0"
+                      style={{
+                        color:
+                          dataSource === 'mock'
+                            ? 'var(--tv-accent)'
+                            : 'var(--tv-text-sec)',
+                      }}
+                    >
+                      {dataSource === 'mock'
+                        ? isZh
+                          ? '当前启用'
+                          : 'Active'
+                        : isZh
+                          ? '未启用'
+                          : 'Off'}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Dev Orderflow Mock */}
+                <div
+                  className="flex flex-col gap-2.5 pt-4"
+                  style={{ borderTop: '1px solid var(--tv-border)' }}
+                >
+                  <SectionTitle title={t(locale, 'settings.devOrderflowMock')} />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOrderflowConnectionChange({
+                        mode: orderflowConnection.mode === 'mock' ? 'off' : 'mock',
+                      });
+                      setTestError(null);
+                      setTestLatencyMs(null);
+                    }}
+                    className={`tv-option-card p-3.5 flex items-center justify-between text-left ${
+                      orderflowConnection.mode === 'mock' ? 'is-selected' : ''
+                    }`}
+                  >
+                    <div className="flex flex-col gap-0.5 pr-3">
+                      <span className="text-[13.5px] font-semibold">
+                        {t(locale, 'orderflow.modeMock')}
+                      </span>
+                      <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                        {t(locale, 'orderflow.modeMockDesc')}
+                      </span>
+                    </div>
+                    <span
+                      className="text-[11.5px] font-semibold px-2 py-0.5 rounded shrink-0"
+                      style={{
+                        color:
+                          orderflowConnection.mode === 'mock'
+                            ? 'var(--tv-accent)'
+                            : 'var(--tv-text-sec)',
+                      }}
+                    >
+                      {orderflowConnection.mode === 'mock'
+                        ? isZh
+                          ? '当前启用'
+                          : 'Active'
+                        : isZh
+                          ? '未启用'
+                          : 'Off'}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Dev Telemetry & 50k Benchmark */}
+                <div
+                  className="flex flex-col gap-3 pt-4"
+                  style={{ borderTop: '1px solid var(--tv-border)' }}
+                >
+                  <SectionTitle title={t(locale, 'settings.devBenchmark')} />
+                  <div
+                    className="p-3.5 rounded-md flex flex-col gap-3"
+                    style={{
+                      backgroundColor: 'var(--tv-glass-subtle)',
+                      border: '1px solid var(--tv-border)',
+                    }}
+                  >
+                    <div className="flex items-center justify-between">
+                      <SectionTitle title={t(locale, 'settings.telemetry')} />
+                      <span
+                        className="text-[11.5px] px-2 py-0.5 rounded uppercase tabular-nums"
+                        style={{
+                          backgroundColor: 'var(--tv-accent-soft)',
+                          color: 'var(--tv-accent)',
+                        }}
+                      >
+                        {metrics?.backend ?? appearance.rendererBackend}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3 text-[13px]">
+                      <div className="flex items-center justify-between">
+                        <span style={{ color: 'var(--tv-text-sec)' }}>
+                          {t(locale, 'settings.lastFrame')}
+                        </span>
+                        <span className="tabular-nums font-semibold">
+                          {metrics ? `${metrics.lastFrameMs.toFixed(2)} ms` : '--'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span style={{ color: 'var(--tv-text-sec)' }}>
+                          {t(locale, 'settings.avgFrame')}
+                        </span>
+                        <span className="tabular-nums font-semibold">
+                          {metrics ? `${metrics.avgFrameMs.toFixed(2)} ms` : '--'}
+                          {estimatedFps !== null ? ` (${estimatedFps} fps)` : ''}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span style={{ color: 'var(--tv-text-sec)' }}>
+                          {t(locale, 'settings.totalBars')}
+                        </span>
+                        <span className="tabular-nums font-semibold">
+                          {metrics ? metrics.barCount.toLocaleString() : '--'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span style={{ color: 'var(--tv-text-sec)' }}>
+                          {t(locale, 'settings.visibleBars')}
+                        </span>
+                        <span className="tabular-nums font-semibold">
+                          {metrics ? metrics.visibleBars.toLocaleString() : '--'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={onRun50kBenchmark}
+                      className="tv-btn h-10 px-4 text-[13.5px] font-semibold text-white justify-center"
+                      style={{ backgroundColor: 'var(--tv-accent)' }}
+                    >
+                      {t(locale, 'settings.run50k')}
+                    </button>
+                    <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                      {isZh
+                        ? '向列式 TypedArray 存储注入 50,000 根 OHLCV K线，压力测试平移、缩放与单帧渲染耗时。'
+                        : 'Generates 50,000 OHLCV bars into the columnar TypedArray store to stress-test pan, zoom, and frame latency.'}
+                    </span>
+                  </div>
+                </div>
               </>
             )}
             </div>
@@ -1948,7 +2114,9 @@ export function ChartSettingsModal({
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={handleCancel}
+              onClick={() => {
+                if (open) handleCancel();
+              }}
               className="tv-btn px-4 text-[13px]"
               style={{ border: '1px solid var(--tv-border)' }}
             >

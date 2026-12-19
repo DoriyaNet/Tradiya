@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { DrawingType } from '@tradiya/shared';
 import { chartInstanceRegistry, useWorkspaceStore } from '../stores/workspaceStore';
 import { t } from '../i18n/translations';
+import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence';
 import {
   DRAWING_TOOL_GROUPS,
   type DrawingToolGroupId,
@@ -45,6 +46,8 @@ export function LeftDrawingBar() {
   const setDrawingsForSymbol = useWorkspaceStore((s) => s.setDrawingsForSymbol);
 
   const [openGroup, setOpenGroup] = useState<DrawingToolGroupId | null>(null);
+  const groupPresence = useAnimatedPresence(openGroup !== null, 130);
+  const displayedGroup = useRetainedValue(openGroup, groupPresence.mounted);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({
     top: 90,
     left: 58,
@@ -111,8 +114,8 @@ export function LeftDrawingBar() {
         ? t(locale, 'tool.magnetWeak')
         : t(locale, 'tool.magnetOff');
 
-  const activeGroupDef = openGroup
-    ? DRAWING_TOOL_GROUPS.find((g) => g.id === openGroup) ?? null
+  const activeGroupDef = displayedGroup && groupPresence.mounted
+    ? DRAWING_TOOL_GROUPS.find((g) => g.id === displayedGroup) ?? null
     : null;
 
   return (
@@ -312,7 +315,9 @@ export function LeftDrawingBar() {
       {activeGroupDef && (
         <div
           ref={popoverRef}
-          className="tv-popover tv-animate-popover fixed p-1.5 w-60 max-h-[72vh] overflow-y-auto z-50 flex flex-col gap-0.5"
+          className={`tv-popover fixed p-1.5 w-60 max-h-[72vh] overflow-y-auto z-50 flex flex-col gap-0.5 ${
+            groupPresence.exiting ? 'tv-animate-popover-out' : 'tv-animate-popover'
+          }`}
           style={{ top: menuPos.top, left: menuPos.left }}
           onMouseLeave={() => setOpenGroup(null)}
         >

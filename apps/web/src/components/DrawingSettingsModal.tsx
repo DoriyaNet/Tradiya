@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { DrawingObject, DrawingType, Locale } from '@tradiya/shared';
 import { t } from '../i18n/translations';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence';
 import { useWorkspaceStore } from '../stores/workspaceStore';
+import { CustomSelect } from './CustomSelect';
 import { IconClose, IconTrash } from './Icons';
 
 export interface DrawingSettingsModalProps {
@@ -73,18 +75,22 @@ export function DrawingSettingsModal({
   const isZh = locale === 'zh-CN';
 
   const [draft, setDraft] = useState<DrawingObject | null>(null);
+  const { mounted, exiting } = useAnimatedPresence(drawing !== null, 170);
 
   useEffect(() => {
-    if (!drawing) {
-      setDraft(null);
-      return;
-    }
+    if (!drawing) return;
     setDraft({
       ...drawing,
       style: { ...drawing.style },
       points: drawing.points.map((p) => ({ ...p })),
     });
   }, [drawing]);
+
+  useEffect(() => {
+    if (!mounted) {
+      setDraft(null);
+    }
+  }, [mounted]);
 
   useEffect(() => {
     if (!drawing) return;
@@ -95,7 +101,7 @@ export function DrawingSettingsModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [drawing, onClose]);
 
-  if (!drawing || !draft) return null;
+  if (!mounted || !draft) return null;
 
   const supportsFill = FILL_SUPPORTED_TYPES.has(draft.type);
   const supportsExtend = EXTEND_SUPPORTED_TYPES.has(draft.type);
@@ -134,20 +140,26 @@ export function DrawingSettingsModal({
 
   return (
     <div
-      className="tv-animate-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
-      onMouseDown={onClose}
+      className={`tv-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 ${
+        exiting ? 'tv-animate-backdrop-out' : 'tv-animate-backdrop'
+      }`}
+      onMouseDown={() => {
+        if (!exiting) onClose();
+      }}
     >
       <form
         onSubmit={handleSubmit}
         onMouseDown={(e) => e.stopPropagation()}
-        className="tv-popover tv-animate-modal w-[520px] max-w-[94vw] max-h-[84vh] overflow-hidden flex flex-col"
+        className={`tv-modal-glass w-[520px] max-w-[94vw] max-h-[84vh] overflow-hidden flex flex-col ${
+          exiting ? 'tv-animate-modal-out' : 'tv-animate-modal'
+        }`}
       >
         {/* Header */}
         <div
-          className="h-12 px-5 flex items-center justify-between shrink-0"
-          style={{ borderBottom: '1px solid var(--tv-border)' }}
+          className="h-14 px-6 flex items-center justify-between shrink-0"
+          style={{ borderBottom: '1px solid var(--tv-glass-border)' }}
         >
-          <span className="font-semibold text-[15px]">
+          <span className="font-semibold text-[18px] tracking-tight">
             {drawingName} · {t(locale, 'drawingSettings.title')}
           </span>
           <button
@@ -162,7 +174,7 @@ export function DrawingSettingsModal({
         </div>
 
         {/* Body */}
-        <div className="p-5 flex flex-col gap-4 flex-1 min-h-0 overflow-y-auto">
+        <div className="px-7 py-5 flex flex-col gap-4 flex-1 min-h-0 overflow-y-auto">
           {/* Stroke Color */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
@@ -369,19 +381,16 @@ export function DrawingSettingsModal({
                 <span className="text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
                   {t(locale, 'drawingSettings.fontSize')}
                 </span>
-                <select
+                <CustomSelect<number>
                   value={draft.style.fontSize ?? 15}
-                  onChange={(e) =>
-                    patchStyle({ fontSize: parseInt(e.target.value, 10) })
-                  }
-                  className="tv-input w-28 tabular-nums"
-                >
-                  {[12, 14, 15, 16, 18, 20, 24, 28].map((sz) => (
-                    <option key={sz} value={sz}>
-                      {sz}px
-                    </option>
-                  ))}
-                </select>
+                  onChange={(sz) => patchStyle({ fontSize: sz })}
+                  className="w-28 tabular-nums"
+                  ariaLabel={t(locale, 'drawingSettings.fontSize')}
+                  options={[12, 14, 15, 16, 18, 20, 24, 28].map((sz) => ({
+                    value: sz,
+                    label: `${sz}px`,
+                  }))}
+                />
               </div>
             )}
           </div>
@@ -422,8 +431,8 @@ export function DrawingSettingsModal({
 
         {/* Footer */}
         <div
-          className="px-5 py-3 flex items-center justify-between"
-          style={{ borderTop: '1px solid var(--tv-border)' }}
+          className="px-6 py-3.5 flex items-center justify-between shrink-0"
+          style={{ borderTop: '1px solid var(--tv-glass-border)' }}
         >
           <button
             type="button"

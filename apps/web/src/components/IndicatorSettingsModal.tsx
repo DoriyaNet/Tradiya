@@ -6,7 +6,9 @@ import type {
   ScriptInputDef,
 } from '@tradiya/shared';
 import { t } from '../i18n/translations';
+import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence';
 import { useWorkspaceStore } from '../stores/workspaceStore';
+import { CustomSelect } from './CustomSelect';
 import { IconClose } from './Icons';
 
 export interface IndicatorSettingsModalProps {
@@ -241,6 +243,8 @@ export function IndicatorSettingsModal({
   const [tab, setTab] = useState<ModalTab>('inputs');
   const [paramsDraft, setParamsDraft] = useState<Record<string, number | string | boolean>>({});
   const [colorsDraft, setColorsDraft] = useState<Record<string, string>>({});
+  const { mounted, exiting } = useAnimatedPresence(indicator !== null, 170);
+  const displayIndicator = useRetainedValue(indicator, mounted);
 
   useEffect(() => {
     if (!indicator) return;
@@ -259,9 +263,9 @@ export function IndicatorSettingsModal({
   }, [indicator, onClose]);
 
   const colorFields = useMemo<ColorSchemaItem[]>(() => {
-    if (!indicator) return [];
-    if (indicator.type === 'PINE_SCRIPT') {
-      const fromPlots = (indicator.scriptResult?.plots ?? []).map((p) => ({
+    if (!displayIndicator) return [];
+    if (displayIndicator.type === 'PINE_SCRIPT') {
+      const fromPlots = (displayIndicator.scriptResult?.plots ?? []).map((p) => ({
         key: p.id,
         label: p.title || p.id,
         labelZh: p.title || p.id,
@@ -275,20 +279,20 @@ export function IndicatorSettingsModal({
         defaultColor: val,
       }));
     }
-    return BUILTIN_COLOR_SCHEMA[indicator.type] ?? [];
-  }, [indicator, colorsDraft]);
+    return BUILTIN_COLOR_SCHEMA[displayIndicator.type] ?? [];
+  }, [displayIndicator, colorsDraft]);
 
-  if (!indicator) return null;
+  if (!mounted || !displayIndicator) return null;
 
-  const isPine = indicator.type === 'PINE_SCRIPT';
-  const pineInputs: ScriptInputDef[] = indicator.scriptResult?.inputs ?? [];
+  const isPine = displayIndicator.type === 'PINE_SCRIPT';
+  const pineInputs: ScriptInputDef[] = displayIndicator.scriptResult?.inputs ?? [];
   const builtinFields: ParamSchemaItem[] =
-    indicator.type === 'PINE_SCRIPT'
+    displayIndicator.type === 'PINE_SCRIPT'
       ? []
-      : BUILTIN_PARAM_SCHEMA[indicator.type] ?? [];
+      : BUILTIN_PARAM_SCHEMA[displayIndicator.type] ?? [];
 
   const handleResetDefaults = () => {
-    if (indicator.type === 'PINE_SCRIPT') {
+    if (displayIndicator.type === 'PINE_SCRIPT') {
       const defaults: Record<string, number | string | boolean> = {};
       for (const inp of pineInputs) {
         defaults[inp.id] = inp.defaultValue;
@@ -306,7 +310,7 @@ export function IndicatorSettingsModal({
       }
       setParamsDraft(defaults);
       const defaultColors: Record<string, string> = {};
-      for (const item of BUILTIN_COLOR_SCHEMA[indicator.type] ?? []) {
+      for (const item of BUILTIN_COLOR_SCHEMA[displayIndicator.type] ?? []) {
         defaultColors[item.key] = item.defaultColor;
       }
       setColorsDraft(defaultColors);
@@ -315,6 +319,7 @@ export function IndicatorSettingsModal({
 
   const handleApply = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!indicator || exiting) return;
     if (isPine) {
       onUpdatePineInputs?.(indicator.id, paramsDraft);
       onUpdateParams(indicator.id, paramsDraft);
@@ -336,31 +341,37 @@ export function IndicatorSettingsModal({
 
   return (
     <div
-      className="tv-animate-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
-      onMouseDown={onClose}
+      className={`tv-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 ${
+        exiting ? 'tv-animate-backdrop-out' : 'tv-animate-backdrop'
+      }`}
+      onMouseDown={() => {
+        if (!exiting) onClose();
+      }}
     >
       <form
         onSubmit={handleApply}
         onMouseDown={(e) => e.stopPropagation()}
-        className="tv-popover tv-animate-modal w-[540px] max-w-[94vw] max-h-[84vh] overflow-hidden flex flex-col"
+        className={`tv-modal-glass w-[540px] max-w-[94vw] max-h-[84vh] overflow-hidden flex flex-col ${
+          exiting ? 'tv-animate-modal-out' : 'tv-animate-modal'
+        }`}
       >
         {/* Header */}
         <div
-          className="h-12 px-5 flex items-center justify-between shrink-0"
-          style={{ borderBottom: '1px solid var(--tv-border)' }}
+          className="h-14 px-6 flex items-center justify-between shrink-0"
+          style={{ borderBottom: '1px solid var(--tv-glass-border)' }}
         >
           <div className="flex items-center gap-2 min-w-0">
-            <span className="font-semibold text-[15px] truncate">
-              {indicator.name}
+            <span className="font-semibold text-[18px] tracking-tight truncate">
+              {displayIndicator.name}
             </span>
             <span
               className="text-[11px] px-2 py-0.5 rounded uppercase"
               style={{
                 color: 'var(--tv-text-sec)',
-                border: '1px solid var(--tv-border)',
+                border: '1px solid var(--tv-glass-border)',
               }}
             >
-              {isPine ? 'Pine' : indicator.type}
+              {isPine ? 'Pine' : displayIndicator.type}
             </span>
           </div>
           <button
@@ -376,8 +387,8 @@ export function IndicatorSettingsModal({
 
         {/* Tabs */}
         <div
-          className="px-5 flex items-center gap-5"
-          style={{ borderBottom: '1px solid var(--tv-border)' }}
+          className="px-6 flex items-center gap-5 shrink-0"
+          style={{ borderBottom: '1px solid var(--tv-glass-border)' }}
         >
           {(
             [
@@ -409,14 +420,14 @@ export function IndicatorSettingsModal({
         </div>
 
         {/* Body */}
-        <div className="p-5 flex flex-col gap-4 flex-1 min-h-0 overflow-y-auto">
+        <div className="px-7 py-5 flex flex-col gap-4 flex-1 min-h-0 overflow-y-auto">
           {tab === 'inputs' && !isPine && (
             <>
               {builtinFields.length === 0 ? (
                 <div className="text-[13px] py-3" style={{ color: 'var(--tv-text-sec)' }}>
                   {isZh
-                    ? `${indicator.type} 暂无可配置输入参数，可在「${t(locale, 'indSettings.style')}」中调整线条颜色。`
-                    : `${indicator.type} has no configurable input parameters. Adjust line colors in the Style tab.`}
+                    ? `${displayIndicator.type} 暂无可配置输入参数，可在「${t(locale, 'indSettings.style')}」中调整线条颜色。`
+                    : `${displayIndicator.type} has no configurable input parameters. Adjust line colors in the Style tab.`}
                 </div>
               ) : (
                 builtinFields.map((field) => {
@@ -440,25 +451,24 @@ export function IndicatorSettingsModal({
                   }
                   if (field.kind === 'source') {
                     return (
-                      <label
+                      <div
                         key={field.key}
                         className="flex items-center justify-between gap-3"
                       >
                         <span className="text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
                           {labelText}
                         </span>
-                        <select
+                        <CustomSelect<string>
                           value={String(val)}
-                          onChange={(e) => setParamValue(field.key, e.target.value)}
-                          className="tv-input w-44"
-                        >
-                          {PRICE_SOURCES.map((src) => (
-                            <option key={src} value={src}>
-                              {isZh ? SOURCE_LABELS_ZH[src] : src}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                          onChange={(next) => setParamValue(field.key, next)}
+                          className="w-44"
+                          ariaLabel={labelText}
+                          options={PRICE_SOURCES.map((src) => ({
+                            value: src,
+                            label: isZh ? SOURCE_LABELS_ZH[src] : src,
+                          }))}
+                        />
+                      </div>
                     );
                   }
                   return (
@@ -646,8 +656,8 @@ export function IndicatorSettingsModal({
 
         {/* Footer */}
         <div
-          className="px-5 py-3 flex items-center justify-between"
-          style={{ borderTop: '1px solid var(--tv-border)' }}
+          className="px-6 py-3.5 flex items-center justify-between shrink-0"
+          style={{ borderTop: '1px solid var(--tv-glass-border)' }}
         >
           <button
             type="button"

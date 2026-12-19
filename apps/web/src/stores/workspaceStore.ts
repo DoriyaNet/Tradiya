@@ -2,9 +2,11 @@ import { create } from 'zustand';
 import {
   DEFAULT_ORDERFLOW_CONNECTION,
   DEFAULT_ORDERFLOW_OVERLAY,
+  resolveAnimationScale,
   resolveFontStack,
   type AlertRule,
   type AlertTriggerEvent,
+  type AnimationSpeed,
   type Bar,
   type ChartAppearanceSettings,
   type ChartPaneWorkspaceState,
@@ -39,6 +41,15 @@ function applyDocumentFont(preset: FontFamilyPreset = 'system'): void {
   document.documentElement.style.setProperty('--tv-font-ui', stack.ui);
   document.documentElement.style.setProperty('--tv-font-mono', stack.mono);
 }
+
+function applyDocumentAnimationSpeed(speed: AnimationSpeed = 'normal'): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.style.setProperty(
+    '--tv-anim-scale',
+    String(resolveAnimationScale(speed)),
+  );
+  document.documentElement.dataset.animSpeed = speed;
+}
 import {
   HybridDatafeed,
   ReplayDatafeedProxy,
@@ -57,9 +68,13 @@ export function getActiveProxyFetch(): typeof fetch {
   return (input, init) => activeProxyFetch(input, init);
 }
 
+function normalizeThemeMode(mode?: string): ThemeMode {
+  return mode === 'light' ? 'light' : 'pure-black';
+}
+
 export const storage = createStorage();
 export const hybridDatafeed = new HybridDatafeed({
-  initialSource: 'mock',
+  initialSource: 'binance',
   fallbackToMock: true,
   binanceOptions: { fetchFn: (input, init) => activeProxyFetch(input, init) },
   okxOptions: { fetchFn: (input, init) => activeProxyFetch(input, init) },
@@ -179,6 +194,7 @@ const DEFAULT_APPEARANCE: ChartAppearanceSettings = {
 
   // Canvas & Crosshair
   fontFamily: 'system',
+  animationSpeed: 'normal',
   gridMode: 'both',
   gridStyle: 'solid',
   gridColor: '',
@@ -285,14 +301,16 @@ function createDefaultCharts(): ChartPaneWorkspaceState[] {
 }
 
 function normalizeChartOrderflow(chart: ChartPaneWorkspaceState): ChartPaneWorkspaceState {
+  const prev: Partial<OrderflowOverlaySettings> = chart.orderflowOverlay ?? {};
   return {
     ...chart,
     orderflowOverlay: {
       ...DEFAULT_ORDERFLOW_OVERLAY,
-      ...(chart.orderflowOverlay ?? {}),
-      exchanges: Array.isArray(chart.orderflowOverlay?.exchanges)
-        ? chart.orderflowOverlay.exchanges
-        : [],
+      ...prev,
+      orderbookRenderMode: 'heatmap',
+      orderbookPalette: prev.orderbookPalette ?? 'aurora',
+      orderbookHeatmapStyle: prev.orderbookHeatmapStyle ?? 'smooth',
+      exchanges: Array.isArray(prev.exchanges) ? prev.exchanges : [],
     },
   };
 }
@@ -347,6 +365,7 @@ export interface WorkspaceStoreState {
 
   symbolModalOpen: boolean;
   indicatorModalOpen: boolean;
+  orderflowModalOpen: boolean;
   alertModalOpen: boolean;
   alertPrefillPrice: number | null;
   settingsModalOpen: boolean;
@@ -442,6 +461,7 @@ export interface WorkspaceStoreState {
 
   setSymbolModalOpen: (open: boolean) => void;
   setIndicatorModalOpen: (open: boolean) => void;
+  setOrderflowModalOpen: (open: boolean) => void;
   setAlertModalOpen: (open: boolean, prefillPrice?: number | null) => void;
   setSettingsModalOpen: (open: boolean) => void;
   openSettingsAtTab: (tab: string) => void;
@@ -486,8 +506,8 @@ const DEFAULT_SCRIPTS: SavedScript[] = SCRIPT_TEMPLATES.map((tpl) => ({
 
 export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   hydrated: false,
-  theme: 'dark',
-  dataSource: 'mock',
+  theme: 'pure-black',
+  dataSource: 'binance',
   layout: '1',
   activeChartId: 'chart-1',
   charts: createDefaultCharts(),
@@ -522,6 +542,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
 
   symbolModalOpen: false,
   indicatorModalOpen: false,
+  orderflowModalOpen: false,
   alertModalOpen: false,
   alertPrefillPrice: null,
   settingsModalOpen: false,
@@ -571,9 +592,12 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         if (mergedAppearance.proxyUrl) {
           activeProxyFetch = createTauriProxyFetch(mergedAppearance.proxyUrl);
         }
-        hybridDatafeed.setSource(saved.dataSource ?? 'mock');
-        document.documentElement.setAttribute('data-theme', saved.theme ?? 'dark');
+        const nextTheme = normalizeThemeMode(saved.theme);
+        const nextSource = saved.dataSource ?? 'binance';
+        hybridDatafeed.setSource(nextSource);
+        document.documentElement.setAttribute('data-theme', nextTheme);
         applyDocumentFont(mergedAppearance.fontFamily);
+        applyDocumentAnimationSpeed(mergedAppearance.animationSpeed);
         const loadedFolders: WatchlistFolder[] =
           saved.watchlistFolders && saved.watchlistFolders.length > 0
             ? saved.watchlistFolders.map((f) => ({
@@ -592,8 +616,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
               : DEFAULT_WATCHLIST_FOLDERS;
         set({
           hydrated: true,
-          theme: saved.theme ?? 'dark',
-          dataSource: saved.dataSource ?? 'mock',
+          theme: nextTheme,
+          dataSource: nextSource,
           layout: saved.layout ?? '1',
           activeChartId: saved.activeChartId ?? 'chart-1',
           charts: ensureSixCharts(saved.charts),
@@ -612,8 +636,9 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
           scripts: savedScripts?.length ? savedScripts : DEFAULT_SCRIPTS,
         });
       } else {
-        document.documentElement.setAttribute('data-theme', 'dark');
+        document.documentElement.setAttribute('data-theme', 'pure-black');
         applyDocumentFont(DEFAULT_APPEARANCE.fontFamily);
+        applyDocumentAnimationSpeed(DEFAULT_APPEARANCE.animationSpeed);
         set({
           hydrated: true,
           alerts: alertEngine.getRules(),
@@ -622,8 +647,9 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         });
       }
     } catch {
-      document.documentElement.setAttribute('data-theme', 'dark');
+      document.documentElement.setAttribute('data-theme', 'pure-black');
       applyDocumentFont(DEFAULT_APPEARANCE.fontFamily);
+      applyDocumentAnimationSpeed(DEFAULT_APPEARANCE.animationSpeed);
       set({ hydrated: true });
     }
   },
@@ -650,16 +676,15 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   },
 
   setTheme: (theme) => {
-    document.documentElement.setAttribute('data-theme', theme);
-    set({ theme });
+    const normalized = normalizeThemeMode(theme);
+    document.documentElement.setAttribute('data-theme', normalized);
+    set({ theme: normalized });
     void get().persistSnapshot();
   },
 
   cycleTheme: () => {
-    const order: ThemeMode[] = ['dark', 'pure-black', 'light'];
-    const curr = get().theme;
-    const next = order[(order.indexOf(curr) + 1) % order.length];
-    get().setTheme(next);
+    const curr = normalizeThemeMode(get().theme);
+    get().setTheme(curr === 'pure-black' ? 'light' : 'pure-black');
   },
 
   setDataSource: (dataSource) => {
@@ -690,6 +715,9 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     if (patch.fontFamily !== undefined) {
       applyDocumentFont(next.fontFamily);
     }
+    if (patch.animationSpeed !== undefined) {
+      applyDocumentAnimationSpeed(next.animationSpeed);
+    }
     set({ appearance: next });
     void get().persistSnapshot();
   },
@@ -705,6 +733,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       includeAvatarInSnapshot: prev.includeAvatarInSnapshot ?? true,
     };
     applyDocumentFont(next.fontFamily);
+    applyDocumentAnimationSpeed(next.animationSpeed);
     set({ appearance: next });
     void get().persistSnapshot();
   },
@@ -1033,6 +1062,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
 
   setSymbolModalOpen: (symbolModalOpen) => set({ symbolModalOpen }),
   setIndicatorModalOpen: (indicatorModalOpen) => set({ indicatorModalOpen }),
+  setOrderflowModalOpen: (orderflowModalOpen) => set({ orderflowModalOpen }),
   setAlertModalOpen: (alertModalOpen, prefillPrice = null) =>
     set({ alertModalOpen, alertPrefillPrice: prefillPrice }),
   setSettingsModalOpen: (settingsModalOpen) =>
@@ -1231,8 +1261,10 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     try {
       const parsed = JSON.parse(json) as WorkspaceSnapshot;
       if (!parsed || !Array.isArray(parsed.charts)) return false;
-      document.documentElement.setAttribute('data-theme', parsed.theme ?? 'dark');
-      hybridDatafeed.setSource(parsed.dataSource ?? 'mock');
+      const importedTheme = normalizeThemeMode(parsed.theme);
+      const importedSource = parsed.dataSource ?? 'binance';
+      document.documentElement.setAttribute('data-theme', importedTheme);
+      hybridDatafeed.setSource(importedSource);
       const importedFolders: WatchlistFolder[] =
         parsed.watchlistFolders && parsed.watchlistFolders.length > 0
           ? parsed.watchlistFolders
@@ -1244,14 +1276,19 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
                 collapsed: false,
               },
             ];
+      const importedAppearance: ChartAppearanceSettings = {
+        ...DEFAULT_APPEARANCE,
+        ...(parsed.appearance ?? {}),
+      };
+      applyDocumentAnimationSpeed(importedAppearance.animationSpeed);
       set({
-        theme: parsed.theme ?? 'dark',
-        dataSource: parsed.dataSource ?? 'mock',
+        theme: importedTheme,
+        dataSource: importedSource,
         layout: parsed.layout ?? '1',
         activeChartId: parsed.activeChartId ?? parsed.charts[0]?.id ?? 'chart-1',
         charts: ensureSixCharts(parsed.charts),
         sync: parsed.sync ?? get().sync,
-        appearance: { ...DEFAULT_APPEARANCE, ...(parsed.appearance ?? {}) },
+        appearance: importedAppearance,
         favoriteTools: parsed.favoriteTools ?? get().favoriteTools,
         orderflowConnection: {
           ...DEFAULT_ORDERFLOW_CONNECTION,

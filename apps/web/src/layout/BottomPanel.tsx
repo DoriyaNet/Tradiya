@@ -14,6 +14,7 @@ import {
   useWorkspaceStore,
 } from '../stores/workspaceStore';
 import { TIME_RANGE_PRESETS, t } from '../i18n/translations';
+import { CustomSelect } from '../components/CustomSelect';
 import {
   IconClose,
   IconCode,
@@ -330,17 +331,17 @@ export function BottomPanel() {
                 style={{ borderBottom: '1px solid var(--tv-border)' }}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <select
+                  <CustomSelect<string>
+                    size="sm"
                     value={activeScript.id}
-                    onChange={(e) => setActiveScriptId(e.target.value)}
-                    className="tv-input h-8 text-[12.5px]"
-                  >
-                    {scripts.map((sc) => (
-                      <option key={sc.id} value={sc.id}>
-                        {sc.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(id) => setActiveScriptId(id)}
+                    className="min-w-[140px] max-w-[240px]"
+                    ariaLabel="Active script"
+                    options={scripts.map((sc) => ({
+                      value: sc.id,
+                      label: sc.name,
+                    }))}
+                  />
                   <button
                     type="button"
                     onClick={() => createNewScript()}

@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { BuiltinIndicatorType, IndicatorConfig } from '@tradiya/shared';
 import { t } from '../i18n/translations';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import { IconClose, IconSearch } from './Icons';
 
@@ -137,8 +138,18 @@ export function IndicatorModal() {
   const locale = useWorkspaceStore((s) => s.appearance.locale);
 
   const [query, setQuery] = useState('');
+  const { mounted, exiting } = useAnimatedPresence(open, 170);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, setOpen]);
+
+  if (!mounted) return null;
 
   const isZh = locale === 'zh-CN';
 
@@ -179,18 +190,24 @@ export function IndicatorModal() {
 
   return (
     <div
-      className="tv-animate-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
-      onMouseDown={() => setOpen(false)}
+      className={`tv-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 ${
+        exiting ? 'tv-animate-backdrop-out' : 'tv-animate-backdrop'
+      }`}
+      onMouseDown={() => {
+        if (open) setOpen(false);
+      }}
     >
       <div
-        className="tv-popover tv-animate-modal w-[680px] max-w-[94vw] max-h-[82vh] overflow-hidden flex flex-col"
+        className={`tv-modal-glass w-[680px] max-w-[94vw] max-h-[82vh] overflow-hidden flex flex-col ${
+          exiting ? 'tv-animate-modal-out' : 'tv-animate-modal'
+        }`}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div
-          className="h-12 px-4 flex items-center justify-between shrink-0"
-          style={{ borderBottom: '1px solid var(--tv-border)' }}
+          className="h-14 px-6 flex items-center justify-between shrink-0"
+          style={{ borderBottom: '1px solid var(--tv-glass-border)' }}
         >
-          <span className="font-semibold text-[15px]">
+          <span className="font-semibold text-[18px] tracking-tight">
             {t(locale, 'indModal.title')}
           </span>
           <button
@@ -205,8 +222,8 @@ export function IndicatorModal() {
         </div>
 
         <div
-          className="h-11 px-4 flex items-center gap-2.5 shrink-0"
-          style={{ borderBottom: '1px solid var(--tv-border)' }}
+          className="h-12 px-7 flex items-center gap-3 shrink-0"
+          style={{ borderBottom: '1px solid var(--tv-glass-border)' }}
         >
           <IconSearch size={17} />
           <input
@@ -222,7 +239,7 @@ export function IndicatorModal() {
         <div className="flex-1 min-h-0 overflow-y-auto">
           {filtered.length === 0 ? (
             <div
-              className="px-4 py-8 text-center text-[13px]"
+              className="px-7 py-10 text-center text-[13px]"
               style={{ color: 'var(--tv-text-sec)' }}
             >
               {isZh ? '未找到匹配的技术指标' : 'No matching indicators found'}
@@ -233,9 +250,9 @@ export function IndicatorModal() {
                 key={item.type}
                 type="button"
                 onClick={() => handleAdd(item)}
-                className="w-full px-4 py-3 flex items-center justify-between border-0 bg-transparent cursor-pointer text-left hover:bg-[var(--tv-hover)]"
+                className="w-full px-7 py-3.5 flex items-center justify-between gap-4 border-0 bg-transparent cursor-pointer text-left hover:bg-[var(--tv-hover)] transition-colors"
                 style={{
-                  borderBottom: '1px solid var(--tv-border)',
+                  borderBottom: '1px solid var(--tv-glass-border)',
                   color: 'var(--tv-text)',
                 }}
               >

@@ -63,16 +63,40 @@ export function intervalToSeconds(interval: Interval): number {
   }
 }
 
+export type AssetCategory =
+  | 'crypto'
+  | 'stock'
+  | 'metal'
+  | 'commodity'
+  | 'index'
+  | 'forex';
+
+export type MarketSegment = 'spot' | 'perp';
+
 export interface SymbolInfo {
   symbol: string;
   ticker: string;
   name: string;
   exchange: string;
-  type: 'crypto' | 'spot' | 'futures' | 'mock';
+  type:
+    | 'crypto'
+    | 'spot'
+    | 'futures'
+    | 'mock'
+    | 'stock'
+    | 'metal'
+    | 'commodity'
+    | 'index'
+    | 'forex';
   pricescale: number;
   minMove: number;
   baseAsset?: string;
   quoteAsset?: string;
+  category?: AssetCategory;
+  market?: MarketSegment;
+  instId?: string;
+  tradfi?: boolean;
+  keywords?: string[];
 }
 
 export interface Ticker24h {
@@ -181,13 +205,12 @@ export const LIGHT_THEME: ChartTheme = {
 
 export function getThemeTokens(mode: ThemeMode): ChartTheme {
   switch (mode) {
-    case 'pure-black':
-      return PURE_BLACK_THEME;
     case 'light':
       return LIGHT_THEME;
+    case 'pure-black':
     case 'dark':
     default:
-      return DARK_THEME;
+      return PURE_BLACK_THEME;
   }
 }
 
@@ -589,6 +612,22 @@ export type FontFamilyPreset =
   | 'yahei'
   | 'serif';
 
+export type AnimationSpeed = 'off' | 'fast' | 'normal' | 'slow';
+
+export function resolveAnimationScale(speed: AnimationSpeed = 'normal'): number {
+  switch (speed) {
+    case 'off':
+      return 0;
+    case 'fast':
+      return 1;
+    case 'slow':
+      return 2.1;
+    case 'normal':
+    default:
+      return 1.45;
+  }
+}
+
 export function resolveFontStack(preset: FontFamilyPreset = 'system'): {
   ui: string;
   mono: string;
@@ -679,6 +718,7 @@ export interface ChartAppearanceSettings {
 
   // Canvas & Crosshair
   fontFamily?: FontFamilyPreset;
+  animationSpeed?: AnimationSpeed;
   gridMode?: GridMode;
   gridStyle?: LineDashStyle;
   gridColor?: string;

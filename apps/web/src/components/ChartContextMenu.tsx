@@ -20,6 +20,7 @@ export interface ChartContextMenuProps {
   onDeleteDrawing: (id: string) => void;
   onOpenSettings: () => void;
   onClose: () => void;
+  exiting?: boolean;
 }
 
 function formatPrice(price: number): string {
@@ -46,6 +47,7 @@ export function ChartContextMenu({
   onDeleteDrawing,
   onOpenSettings,
   onClose,
+  exiting = false,
 }: ChartContextMenuProps) {
   const storeLocale = useWorkspaceStore((s) => s.appearance.locale);
   const locale = localeProp ?? storeLocale ?? 'zh-CN';
@@ -71,6 +73,7 @@ export function ChartContextMenu({
   }, [x, y, price, drawing]);
 
   useEffect(() => {
+    if (exiting) return;
     const handleMouseDown = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         onClose();
@@ -87,7 +90,7 @@ export function ChartContextMenu({
       window.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [onClose]);
+  }, [onClose, exiting]);
 
   const hasValidPrice = price !== null && Number.isFinite(price);
   const priceLabel = hasValidPrice ? formatPrice(price) : '';
@@ -100,7 +103,9 @@ export function ChartContextMenu({
       ref={menuRef}
       role="menu"
       onContextMenu={(e) => e.preventDefault()}
-      className="tv-popover tv-animate-popover fixed z-[60] w-[280px] py-1.5 px-1.5 flex flex-col gap-0.5 select-none"
+      className={`tv-popover fixed z-[60] w-[280px] py-1.5 px-1.5 flex flex-col gap-0.5 select-none ${
+        exiting ? 'tv-animate-popover-out' : 'tv-animate-popover'
+      }`}
       style={{ left: pos.left, top: pos.top }}
     >
       {hasValidPrice && (

@@ -34,6 +34,7 @@ import {
   useWorkspaceStore,
 } from '../stores/workspaceStore';
 import { formatIntervalLabel, t } from '../i18n/translations';
+import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence';
 import {
   IconChevronDown,
   IconChevronUp,
@@ -182,6 +183,8 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
     price: number | null;
     drawing: DrawingObject | null;
   } | null>(null);
+  const ctxPresence = useAnimatedPresence(contextMenu !== null, 130);
+  const displayedContextMenu = useRetainedValue(contextMenu, ctxPresence.mounted);
   const [selectedDrawingBounds, setSelectedDrawingBounds] =
     useState<DrawingScreenBounds | null>(null);
   const drawingToolbarRef = useRef<HTMLDivElement | null>(null);
@@ -780,7 +783,8 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
       const priceMax = bounds?.priceMax;
       const exchanges = overlay.exchanges.length > 0 ? overlay.exchanges : undefined;
 
-      const needDepth = overlay.showOrderbookWalls || panelNeedsData;
+      const needDepth =
+        overlay.showOrderbookHeatmap || overlay.showOrderbookWalls || panelNeedsData;
       const needLiqEvents = overlay.showLiquidationEvents || panelNeedsData;
 
       try {
@@ -800,6 +804,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                   marketType: overlay.marketType,
                   exchanges,
                   minUsd: overlay.minUsdThreshold,
+                  maxPriceBins: 600,
                 },
                 controller.signal,
               )
@@ -865,6 +870,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                 marketType: overlay.marketType,
                 exchanges,
                 minUsd: overlay.minUsdThreshold,
+                levels: 80,
               })
               .then((depth) => {
                 if (controller.signal.aborted || engineRef.current !== engine) return;
@@ -1369,7 +1375,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
             return (
               <div
                 key={ind.id}
-                className="pointer-events-auto inline-flex items-center gap-2 w-fit px-1.5 py-0.5 rounded text-[12.5px] leading-none"
+                className="tv-animate-legend-in pointer-events-auto inline-flex items-center gap-2 w-fit px-1.5 py-0.5 rounded text-[12.5px] leading-none"
               >
                 {showIndicatorTitles && (
                   <span
@@ -1454,7 +1460,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
                 return (
                   <div
                     key={ind.id}
-                    className="pointer-events-auto inline-flex items-center gap-2 w-fit px-1.5 py-0.5 rounded text-[12.5px] leading-none"
+                    className="tv-animate-legend-in pointer-events-auto inline-flex items-center gap-2 w-fit px-1.5 py-0.5 rounded text-[12.5px] leading-none"
                   >
                     {showIndicatorTitles && (
                       <span className="font-medium" style={{ color: 'var(--tv-text)' }}>
@@ -1850,14 +1856,15 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
       )}
 
       {/* Right-Click Context Menu */}
-      {contextMenu && (
+      {displayedContextMenu && ctxPresence.mounted && (
         <ChartContextMenu
-          x={contextMenu.x}
-          y={contextMenu.y}
-          price={contextMenu.price}
+          x={displayedContextMenu.x}
+          y={displayedContextMenu.y}
+          price={displayedContextMenu.price}
           symbol={chart.symbol}
-          drawing={contextMenu.drawing}
+          drawing={displayedContextMenu.drawing}
           locale={locale}
+          exiting={ctxPresence.exiting}
           onAddAlertAtPrice={(px) => setAlertModalOpen(true, px)}
           onPlaceLimitOrder={(side, px) => {
             const mark =

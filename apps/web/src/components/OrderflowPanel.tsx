@@ -1,8 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { formatCompactUsd } from '@tradiya/chart-engine';
 import {
   DEFAULT_ORDERFLOW_OVERLAY,
-  hasAnyOrderflowOverlayEnabled,
   type OrderflowMarketType,
 } from '@tradiya/shared';
 import { t } from '../i18n/translations';
@@ -53,16 +52,16 @@ export function OrderflowPanel() {
   );
   const orderflowStatus = useWorkspaceStore((s) => s.orderflowStatus);
   const orderflowError = useWorkspaceStore((s) => s.orderflowError);
-  const setOrderflowConnection = useWorkspaceStore(
-    (s) => s.setOrderflowConnection,
-  );
-  const updateActiveOrderflowOverlay = useWorkspaceStore(
-    (s) => s.updateActiveOrderflowOverlay,
-  );
   const openSettingsAtTab = useWorkspaceStore((s) => s.openSettingsAtTab);
   const addHorizontalLineAtPrice = useWorkspaceStore(
     (s) => s.addHorizontalLineAtPrice,
   );
+  const watchlist = useWorkspaceStore((s) => s.watchlist);
+  const tickers = useWorkspaceStore((s) => s.tickers);
+  const lastPrices = useWorkspaceStore((s) => s.lastPrices);
+  const setActiveSymbol = useWorkspaceStore((s) => s.setActiveSymbol);
+
+  const [miniTab, setMiniTab] = useState<'radar' | 'symbols'>('radar');
 
   const activeChart = charts.find((c) => c.id === activeChartId) ?? charts[0];
   const overlay = activeChart?.orderflowOverlay ?? DEFAULT_ORDERFLOW_OVERLAY;
@@ -97,16 +96,6 @@ export function OrderflowPanel() {
     : [];
 
   if (orderflowConnection.mode === 'off') {
-    const handleEnableMock = () => {
-      setOrderflowConnection({ mode: 'mock' });
-      if (!hasAnyOrderflowOverlayEnabled(overlay)) {
-        updateActiveOrderflowOverlay({
-          showOrderbookHeatmap: true,
-          showOrderbookWalls: true,
-        });
-      }
-    };
-
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-5 text-center gap-4 select-none">
         <div
@@ -127,23 +116,11 @@ export function OrderflowPanel() {
         <div className="flex flex-col w-full max-w-[220px] gap-2">
           <button
             type="button"
-            onClick={handleEnableMock}
-            className="h-9 px-3 rounded font-medium text-[13px] cursor-pointer transition-opacity hover:opacity-90"
+            onClick={() => openSettingsAtTab('orderflow')}
+            className="h-9 px-3 rounded font-medium text-[13px] flex items-center justify-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90"
             style={{
               backgroundColor: 'var(--tv-accent)',
               color: '#ffffff',
-            }}
-          >
-            {t(locale, 'orderflow.enableMock')}
-          </button>
-          <button
-            type="button"
-            onClick={() => openSettingsAtTab('orderflow')}
-            className="h-9 px-3 rounded font-medium text-[13px] flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[var(--tv-hover)] transition-colors"
-            style={{
-              backgroundColor: 'var(--tv-bg)',
-              border: '1px solid var(--tv-border)',
-              color: 'var(--tv-text)',
             }}
           >
             <IconServer size={14} />
@@ -218,6 +195,31 @@ export function OrderflowPanel() {
         </div>
       </div>
 
+      {/* Top Mini-Tabs: Radar | Symbols */}
+      <div
+        className="px-3.5 py-1.5 flex items-center gap-1 shrink-0"
+        style={{ borderBottom: '1px solid var(--tv-border)' }}
+      >
+        <button
+          type="button"
+          onClick={() => setMiniTab('radar')}
+          className={`tv-btn h-7 flex-1 justify-center text-[12px] font-medium ${
+            miniTab === 'radar' ? 'is-active font-semibold' : ''
+          }`}
+        >
+          {t(locale, 'orderflow.tabRadar')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setMiniTab('symbols')}
+          className={`tv-btn h-7 flex-1 justify-center text-[12px] font-medium ${
+            miniTab === 'symbols' ? 'is-active font-semibold' : ''
+          }`}
+        >
+          {t(locale, 'orderflow.tabSymbols')}
+        </button>
+      </div>
+
       {/* Error Banner */}
       {orderflowStatus === 'error' && orderflowError && (
         <div
@@ -232,6 +234,52 @@ export function OrderflowPanel() {
         </div>
       )}
 
+      {miniTab === 'symbols' ? (
+        <div className="p-2 flex flex-col gap-1">
+          {watchlist.map((sym) => {
+            const ticker = tickers[sym];
+            const livePx = ticker?.lastPrice ?? lastPrices[sym];
+            const pct = ticker?.priceChangePercent ?? 0;
+            const isUp = pct >= 0;
+            const isSelected = activeChart.symbol === sym;
+            return (
+              <button
+                key={sym}
+                type="button"
+                onClick={() => setActiveSymbol(sym)}
+                className="w-full px-2.5 py-2 rounded flex items-center justify-between gap-2 text-[12.5px] tabular-nums cursor-pointer hover:bg-[var(--tv-hover)] transition-colors"
+                style={{
+                  backgroundColor: isSelected ? 'var(--tv-accent-soft)' : 'var(--tv-bg)',
+                  border: isSelected
+                    ? '1px solid var(--tv-accent)'
+                    : '1px solid var(--tv-border)',
+                  color: 'var(--tv-text)',
+                }}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <CoinAvatar symbol={sym} size={20} />
+                  <span className="font-semibold truncate">{sym}</span>
+                </div>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <span className="font-medium">{formatSymbolPrice(livePx)}</span>
+                  <span
+                    className="font-semibold w-[52px] text-right"
+                    style={{
+                      color: ticker
+                        ? isUp
+                          ? 'var(--tv-up)'
+                          : 'var(--tv-down)'
+                        : 'var(--tv-text-sec)',
+                    }}
+                  >
+                    {ticker ? `${isUp ? '+' : ''}${pct.toFixed(2)}%` : '—'}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
       <div className="p-3.5 flex flex-col gap-4">
         {/* Aggregated Depth Bands */}
         <section className="flex flex-col gap-2">
@@ -246,7 +294,7 @@ export function OrderflowPanel() {
               —
             </div>
           ) : (
-            <div className="flex flex-col gap-2">
+            <div className="tv-animate-symbol flex flex-col gap-2">
               {safeBands.map((band) => {
                 const total = band.bidUsd + band.askUsd;
                 const bidPct = total > 0 ? (band.bidUsd / total) * 100 : 50;
@@ -325,12 +373,19 @@ export function OrderflowPanel() {
             {t(locale, 'orderflow.exchangeShare')}
           </div>
           {sortedExchanges.length === 0 ? (
-            <div className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
-              —
+            <div
+              className="rounded p-2.5 text-[11.5px] leading-relaxed"
+              style={{
+                backgroundColor: 'var(--tv-bg)',
+                border: '1px solid var(--tv-border)',
+                color: 'var(--tv-text-sec)',
+              }}
+            >
+              {t(locale, 'orderflow.byExchangePublicHint')}
             </div>
           ) : (
             <div
-              className="rounded p-2.5 flex flex-col gap-2"
+              className="tv-animate-symbol rounded p-2.5 flex flex-col gap-2"
               style={{
                 backgroundColor: 'var(--tv-bg)',
                 border: '1px solid var(--tv-border)',
@@ -395,7 +450,7 @@ export function OrderflowPanel() {
               {t(locale, 'orderflow.noWalls')}
             </div>
           ) : (
-            <div className="flex flex-col gap-1.5">
+            <div className="tv-animate-symbol flex flex-col gap-1.5">
               {sortedWalls.map((wall) => {
                 const isBid = wall.side === 'bid';
                 const sideColor = isBid ? 'var(--tv-up)' : 'var(--tv-down)';
@@ -481,7 +536,7 @@ export function OrderflowPanel() {
             </div>
           ) : (
             <div
-              className="rounded max-h-[240px] overflow-y-auto divide-y"
+              className="tv-animate-symbol rounded max-h-[240px] overflow-y-auto divide-y"
               style={{
                 backgroundColor: 'var(--tv-bg)',
                 border: '1px solid var(--tv-border)',
@@ -533,6 +588,7 @@ export function OrderflowPanel() {
           )}
         </section>
       </div>
+      )}
     </div>
   );
 }

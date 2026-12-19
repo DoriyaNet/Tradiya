@@ -19,6 +19,9 @@ import {
   LiquidationHeatmapOverlay,
   LiquidationProfileOverlay,
   ORDERBOOK_ASK_PALETTE,
+  ORDERBOOK_AURORA_PALETTE,
+  ORDERBOOK_BAR_ASK_PALETTE,
+  ORDERBOOK_BAR_BID_PALETTE,
   ORDERBOOK_BID_PALETTE,
   OrderbookHeatmapOverlay,
   OrderbookWallsOverlay,
@@ -238,8 +241,11 @@ function createRecordingBackend(width = 900, height = 500): {
 describe('Orderflow palettes & coordinate helpers', () => {
   it('provides 256-entry rgba palettes parseable without hsl()', () => {
     for (const pal of [
+      ORDERBOOK_AURORA_PALETTE,
       ORDERBOOK_BID_PALETTE,
       ORDERBOOK_ASK_PALETTE,
+      ORDERBOOK_BAR_BID_PALETTE,
+      ORDERBOOK_BAR_ASK_PALETTE,
       LIQUIDATION_HEATMAP_PALETTE,
     ]) {
       expect(pal).toHaveLength(256);
@@ -677,10 +683,22 @@ describe('Orderflow 5 Overlays & ChartEngine Integration', () => {
     const wallsOverlay = new OrderbookWallsOverlay();
     const eventsOverlay = new LiquidationEventsOverlay();
 
-    obOverlay.render(rec.backend, obMatrix, store, timeScale, priceScale, '15m', settings);
+    obOverlay.render(rec.backend, obMatrix, store, timeScale, priceScale, '15m', {
+      ...settings,
+      orderbookPalette: 'split',
+    });
     expect(rec.batches).toHaveLength(2); // bids batch + asks batch
     expect(rec.batches[0].count).toBe(1); // 1 bid passed minUsdThreshold
     expect(rec.batches[1].count).toBe(1); // 1 ask passed
+
+    const auroraRec = createRecordingBackend(900, 500);
+    obOverlay.render(auroraRec.backend, obMatrix, store, timeScale, priceScale, '15m', {
+      ...settings,
+      orderbookPalette: 'aurora',
+    });
+    expect(auroraRec.batches).toHaveLength(1);
+    expect(auroraRec.batches[0].palette).toBe(ORDERBOOK_AURORA_PALETTE);
+    expect(auroraRec.batches[0].count).toBe(2);
 
     expect(obOverlay.lookupAt(startTime + 5 * 900 + 100, 59710, obMatrix)).toEqual({
       bidUsd: 450_000,
@@ -709,9 +727,11 @@ describe('Orderflow 5 Overlays & ChartEngine Integration', () => {
     expect(rec.texts.some((t) => t.includes('24h'))).toBe(true);
 
     wallsOverlay.render(rec.backend, priceScale, DARK_THEME, depthSnapshot, settings.minUsdThreshold);
-    expect(rec.lines).toBe(1); // only w1 passes threshold
-    expect(rec.texts.some((t) => t.includes('$6.8M (Binance)'))).toBe(true);
-    expect(rec.texts.some((t) => t.includes('±1%'))).toBe(true);
+    expect(rec.lines).toBe(1); // right-edge depth profile guide divider
+    expect(rec.rects).toBeGreaterThan(0); // depth profile bars + badge box
+    expect(rec.texts.some((t) => t.includes('$6.8M'))).toBe(true);
+    expect(rec.texts.some((t) => t.includes('$25K'))).toBe(false);
+    expect(rec.texts.some((t) => t.includes('当前盘口') || t.includes('Depth'))).toBe(true);
 
     eventsOverlay.render(
       rec.backend,
@@ -899,8 +919,114 @@ describe('Orderflow 5 Overlays & ChartEngine Integration', () => {
     const elapsedMs = performance.now() - t0;
     const avgFrameMs = elapsedMs / frames;
 
-    expect(rec.batches[0].count + rec.batches[1].count).toBeGreaterThan(20_000);
+    const totalEmitted = rec.batches.reduce((sum, b) => sum + b.count, 0);
+    expect(totalEmitted).toBeGreaterThan(20_000);
     expect(avgFrameMs).toBeLessThan(16);
+  });
+
+  it('OrderbookWallsOverlay renders live bids/asks depth profile and avoids colliding badges', () => {
+    const priceScale = new PriceScale();
+    priceScale.setManualRange(59000, 61000);
+    const wallsOverlay = new OrderbookWallsOverlay();
+    const rec = createRecordingBackend(900, 500);
+
+    const snapshot: OrderbookDepthSnapshot = {
+      symbol: 'BTCUSDT',
+      marketType: 'perp',
+      exchanges: ['binance'],
+      midPrice: 60000,
+      priceStep: 50,
+      timestamp: 1700000000,
+      bands: [],
+      byExchange: [],
+      bids: [
+        [59900, 2_000_000],
+        [59800, 5_000_000],
+      ],
+      asks: [
+        [60100, 3_000_000],
+        [60200, 6_000_000],
+      ],
+      walls: [
+        // Two walls very close in price (< 22px apart) -> only the larger one should emit a badge
+        {
+          id: 'w-a1',
+          price: 60200,
+          side: 'ask',
+          usd: 12_000_000,
+          exchange: 'binance',
+          persistenceSec: 600,
+          distancePct: 0.33,
+          updatedAt: 1700000000,
+        },
+        {
+          id: 'w-a2',
+          price: 60210,
+          side: 'ask',
+          usd: 9_000_000,
+          exchange: 'okx',
+          persistenceSec: 600,
+          distancePct: 0.35,
+          updatedAt: 1700000000,
+        },
+        // Farther bid wall -> should emit cleanly
+        {
+          id: 'w-b1',
+          price: 59500,
+          side: 'bid',
+          usd: 15_000_000,
+          exchange: 'binance',
+          persistenceSec: 600,
+          distancePct: -0.83,
+          updatedAt: 1700000000,
+        },
+      ],
+    };
+
+    const store = new ColumnarBarStore();
+    store.setBars(makeBars(20, 1700000000, 900));
+    const timeScale = new TimeScale(18, 4);
+    timeScale.setBaseIndex(19);
+
+    wallsOverlay.render(rec.backend, priceScale, DARK_THEME, snapshot, 50_000, undefined, {
+      store,
+      timeScale,
+      chartInterval: '15m',
+      renderMode: 'heatmap',
+      showBids: true,
+      showAsks: true,
+      palette: 'aurora',
+      locale: 'en-US',
+    });
+
+    expect(rec.lines).toBe(1);
+    expect(rec.texts).toContain('Depth');
+    expect(rec.texts).toContain('Ask $12M');
+    expect(rec.texts).not.toContain('Ask $9M');
+    expect(rec.texts).toContain('Bid $15M');
+  });
+
+  it('ChartEngine exposes zoomPrice, zoomTime, and isMainAutoScale helpers', async () => {
+    const container = createMockContainer(900, 540);
+    const engine = new ChartEngine(container, {
+      interval: '15m',
+      theme: DARK_THEME,
+      rendererBackend: 'canvas2d',
+    });
+    engine.setBars(makeBars(60, 1700000000, 900));
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(engine.isMainAutoScale()).toBe(true);
+    const beforeSpacing = engine.timeScale.barSpacing;
+    engine.zoomTime(1.25);
+    expect(engine.timeScale.barSpacing).toBeGreaterThan(beforeSpacing);
+
+    engine.zoomPrice(1.25);
+    expect(engine.isMainAutoScale()).toBe(false);
+
+    engine.resetChartView();
+    expect(engine.isMainAutoScale()).toBe(true);
+    engine.destroy();
   });
 
   it('ChartEngine isolates malformed orderflow payloads without breaking candlestick or indicator rendering', async () => {

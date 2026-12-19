@@ -392,15 +392,47 @@ export class MockOrderflowProvider implements IOrderflowProvider {
 
     walls.sort((a, b) => b.usd - a.usd);
 
+    // Synthesize live depth profile levels around midPrice for right-edge depth rendering
+    const levelCount = Math.max(
+      10,
+      Math.min(160, Math.round(params.levels ?? 40)),
+    );
+    const spanHalf = midPrice * 0.05;
+    const priceStep = (spanHalf * 2) / (levelCount * 2);
+    const bids: [number, number][] = [];
+    const asks: [number, number][] = [];
+    const wallMap = new Map<number, number>();
+    for (const w of walls) {
+      const bucket = Math.round((w.price - midPrice) / priceStep);
+      wallMap.set(bucket, (wallMap.get(bucket) ?? 0) + w.usd);
+    }
+
+    for (let i = 1; i <= levelCount; i++) {
+      const decay = Math.exp(-i * 0.045);
+      const bidPrice = roundPriceToScale(midPrice - i * priceStep, pricescale);
+      const askPrice = roundPriceToScale(midPrice + i * priceStep, pricescale);
+      const bidUsd = roundUsd(
+        baseDepthScale * 0.09 * decay * (0.65 + rng() * 0.85) + (wallMap.get(-i) ?? 0),
+      );
+      const askUsd = roundUsd(
+        baseDepthScale * 0.09 * decay * (0.65 + rng() * 0.85) + (wallMap.get(i) ?? 0),
+      );
+      if (bidPrice > 0 && bidUsd > 0) bids.push([bidPrice, bidUsd]);
+      if (askPrice > 0 && askUsd > 0) asks.push([askPrice, askUsd]);
+    }
+
     return {
       symbol,
       marketType,
       exchanges,
       midPrice,
       timestamp,
+      priceStep,
       bands,
       byExchange,
       walls,
+      bids,
+      asks,
     };
   }
 
@@ -416,7 +448,10 @@ export class MockOrderflowProvider implements IOrderflowProvider {
     const minUsd = params.minUsd ?? 0;
     const bars = this.contextBars.get(symbol) ?? [];
     const { times, stepSec } = buildColumnTimes(params.from, params.to, params.interval);
-    const binCount = DEFAULT_BIN_COUNT;
+    const binCount =
+      params.maxPriceBins !== undefined && Number.isFinite(params.maxPriceBins)
+        ? Math.max(60, Math.min(600, Math.round(params.maxPriceBins)))
+        : DEFAULT_BIN_COUNT;
 
     const { priceMin, priceMax } = this.resolvePriceRange(
       symbol,
@@ -614,7 +649,10 @@ export class MockOrderflowProvider implements IOrderflowProvider {
     const minUsd = params.minUsd ?? 0;
     const bars = this.contextBars.get(symbol) ?? [];
     const { times, stepSec } = buildColumnTimes(params.from, params.to, params.interval);
-    const binCount = DEFAULT_BIN_COUNT;
+    const binCount =
+      params.maxPriceBins !== undefined && Number.isFinite(params.maxPriceBins)
+        ? Math.max(60, Math.min(600, Math.round(params.maxPriceBins)))
+        : DEFAULT_BIN_COUNT;
 
     const { priceMin, priceMax } = this.resolvePriceRange(
       symbol,

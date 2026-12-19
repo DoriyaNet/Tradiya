@@ -77,8 +77,11 @@ export { DrawingRenderer, type DrawingFontOptions } from './drawings/DrawingRend
 
 export { TradingOverlay, type TradingHitRegion } from './overlays/TradingOverlay';
 export {
+  ORDERBOOK_AURORA_PALETTE,
   ORDERBOOK_BID_PALETTE,
   ORDERBOOK_ASK_PALETTE,
+  ORDERBOOK_BAR_BID_PALETTE,
+  ORDERBOOK_BAR_ASK_PALETTE,
   LIQUIDATION_HEATMAP_PALETTE,
   LIQUIDATION_VIRIDIS_PALETTE,
   LIQUIDATION_MAGMA_PALETTE,
@@ -89,7 +92,10 @@ export {
 export { OrderbookHeatmapOverlay } from './overlays/OrderbookHeatmapOverlay';
 export { LiquidationHeatmapOverlay } from './overlays/LiquidationHeatmapOverlay';
 export { LiquidationProfileOverlay } from './overlays/LiquidationProfileOverlay';
-export { OrderbookWallsOverlay } from './overlays/OrderbookWallsOverlay';
+export {
+  OrderbookWallsOverlay,
+  type OrderbookWallBarContext,
+} from './overlays/OrderbookWallsOverlay';
 export { LiquidationEventsOverlay } from './overlays/LiquidationEventsOverlay';
 export {
   InteractionController,

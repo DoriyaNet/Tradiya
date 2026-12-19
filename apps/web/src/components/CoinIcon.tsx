@@ -25,7 +25,55 @@ const COIN_COLOR_MAP: Record<string, { bg: string; fg: string }> = {
   ATOM: { bg: '#2E3148', fg: '#FFFFFF' },
   USDT: { bg: '#26A17B', fg: '#FFFFFF' },
   USDC: { bg: '#2775CA', fg: '#FFFFFF' },
+  // TradFi: Precious Metals
+  XAU: { bg: '#C9961A', fg: '#FFFFFF' },
+  PAXG: { bg: '#D4A017', fg: '#FFFFFF' },
+  XAUT: { bg: '#B8860B', fg: '#FFFFFF' },
+  XAG: { bg: '#64748B', fg: '#FFFFFF' },
+  XPT: { bg: '#475569', fg: '#FFFFFF' },
+  XPD: { bg: '#52525B', fg: '#FFFFFF' },
+  // TradFi: Commodities
+  CL: { bg: '#1F2937', fg: '#F59E0B' },
+  BZ: { bg: '#1E293B', fg: '#38BDF8' },
+  NG: { bg: '#0369A1', fg: '#FFFFFF' },
+  XCU: { bg: '#B45309', fg: '#FFFFFF' },
+  // TradFi: Stocks
+  TSLA: { bg: '#CC0000', fg: '#FFFFFF' },
+  NVDA: { bg: '#76B900', fg: '#FFFFFF' },
+  AAPL: { bg: '#18181B', fg: '#FFFFFF' },
+  MSFT: { bg: '#00A4EF', fg: '#FFFFFF' },
+  AMZN: { bg: '#FF9900', fg: '#111827' },
+  GOOGL: { bg: '#4285F4', fg: '#FFFFFF' },
+  META: { bg: '#0668E1', fg: '#FFFFFF' },
+  MSTR: { bg: '#D9232E', fg: '#FFFFFF' },
+  COIN: { bg: '#0052FF', fg: '#FFFFFF' },
+  AMD: { bg: '#18181B', fg: '#ED1C24' },
+  INTC: { bg: '#0071C5', fg: '#FFFFFF' },
+  PLTR: { bg: '#111318', fg: '#FFFFFF' },
+  HOOD: { bg: '#00C805', fg: '#0B0D11' },
+  NFLX: { bg: '#E50914', fg: '#FFFFFF' },
+  BABA: { bg: '#FF6A00', fg: '#FFFFFF' },
+  // TradFi: Indices / ETFs
+  SPY: { bg: '#0F766E', fg: '#FFFFFF' },
+  QQQ: { bg: '#1D4ED8', fg: '#FFFFFF' },
+  DIA: { bg: '#4338CA', fg: '#FFFFFF' },
+  IWM: { bg: '#6D28D9', fg: '#FFFFFF' },
+  // TradFi: Forex
+  EUR: { bg: '#003399', fg: '#FFCC00' },
+  GBP: { bg: '#012169', fg: '#FFFFFF' },
+  JPY: { bg: '#BC002D', fg: '#FFFFFF' },
+  AUD: { bg: '#00008B', fg: '#FFFFFF' },
 };
+
+const NON_CRYPTO_ASSETS = new Set([
+  'XAU', 'XAG', 'XPT', 'XPD', 'PAXG', 'XAUT',
+  'CL', 'BZ', 'NG', 'XCU',
+  'TSLA', 'NVDA', 'AAPL', 'MSFT', 'AMZN', 'GOOGL', 'GOOG', 'META', 'MSTR', 'COIN',
+  'AMD', 'INTC', 'PLTR', 'HOOD', 'NFLX', 'BABA', 'TSM', 'AVGO', 'ORCL', 'CRM',
+  'PYPL', 'DIS', 'JPM', 'BAC', 'WMT', 'KO', 'NKE', 'GME', 'AMC', 'JD', 'PDD', 'NIO', 'BIDU',
+  'SPY', 'QQQ', 'DIA', 'IWM', 'SOXL', 'TQQQ', 'VOO', 'SPX', 'NDX', 'DJI',
+  'EUR', 'GBP', 'JPY', 'AUD', 'CAD', 'CHF', 'NZD', 'CNH', 'HKD', 'SGD',
+]);
 
 const FALLBACK_PALETTE = [
   '#2962FF',
@@ -565,6 +613,100 @@ function renderBuiltinCoinSvg(
         </svg>
       );
 
+    case 'XAU':
+    case 'PAXG':
+    case 'XAUT':
+      return (
+        <svg {...svgProps}>
+          <circle cx="16" cy="16" r="16" fill="#B8860B" />
+          <path d="M9.5 21h13l-2.2-7.5h-8.6L9.5 21z" fill="#FDE68A" />
+          <path d="M11.7 13.5h8.6l-1.5-3.5h-5.6l-1.5 3.5z" fill="#FFFBEB" />
+          <path d="M9.5 21l2.2-7.5m8.6 0l2.2 7.5" stroke="#92400E" strokeWidth="1" />
+        </svg>
+      );
+
+    case 'XAG':
+      return (
+        <svg {...svgProps}>
+          <circle cx="16" cy="16" r="16" fill="#64748B" />
+          <path d="M9.5 21h13l-2.2-7.5h-8.6L9.5 21z" fill="#E2E8F0" />
+          <path d="M11.7 13.5h8.6l-1.5-3.5h-5.6l-1.5 3.5z" fill="#F8FAFC" />
+        </svg>
+      );
+
+    case 'CL':
+    case 'BZ':
+      return (
+        <svg {...svgProps}>
+          <circle cx="16" cy="16" r="16" fill="#1E293B" />
+          <path
+            d="M16 7.5s6 6.8 6 11a6 6 0 11-12 0c0-4.2 6-11 6-11z"
+            fill="#F59E0B"
+          />
+          <path
+            d="M13.3 18.8a2.8 2.8 0 002.6 2.5"
+            stroke="#FEF3C7"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+
+    case 'NG':
+      return (
+        <svg {...svgProps}>
+          <circle cx="16" cy="16" r="16" fill="#0369A1" />
+          <path
+            d="M16.5 7.5c.8 3 4.5 5 4.5 9.2a5.2 5.2 0 11-10.4 0c0-2.1 1-3.8 2.1-5-.1 1.6.7 2.4 1.6 2.4-.5-2.6.6-5.2 2.2-6.6z"
+            fill="#BAE6FD"
+          />
+        </svg>
+      );
+
+    case 'SPY':
+    case 'QQQ':
+    case 'DIA':
+    case 'IWM':
+      return (
+        <svg {...svgProps}>
+          <circle cx="16" cy="16" r="16" fill={COIN_COLOR_MAP[coin]?.bg ?? '#1D4ED8'} />
+          <path
+            d="M8.5 20.5l4.2-4.8 3.2 2.8 5.2-6.5 2.4 2.2"
+            stroke="#FFFFFF"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path d="M8.5 23h15" stroke="rgba(255,255,255,0.45)" strokeWidth="1.4" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'EUR':
+      return (
+        <svg {...svgProps}>
+          <circle cx="16" cy="16" r="16" fill="#003399" />
+          <path
+            d="M20.2 11.4a5.5 5.5 0 100 9.2M10 14.5h7.8M10 17.5h7.2"
+            stroke="#FFCC00"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+
+    case 'GBP':
+      return (
+        <svg {...svgProps}>
+          <circle cx="16" cy="16" r="16" fill="#012169" />
+          <path
+            d="M19.8 11.5a3.3 3.3 0 00-6.2 1.5V21m-2.5-5h6.8m-7 5h9.2"
+            stroke="#FFFFFF"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+
     default:
       return null;
   }
@@ -584,6 +726,10 @@ export function CoinIcon({
   const builtin = renderBuiltinCoinSvg(normalizedCoin, size, gradId);
   if (builtin) {
     return builtin;
+  }
+
+  if (NON_CRYPTO_ASSETS.has(normalizedCoin)) {
+    return <MonogramFallback base={base} symbol={symbol} size={size} />;
   }
 
   return (

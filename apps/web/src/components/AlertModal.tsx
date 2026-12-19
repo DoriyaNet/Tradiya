@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { AlertCondition, AlertFrequency } from '@tradiya/shared';
 import { formatIntervalLabel, t } from '../i18n/translations';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence';
 import { useWorkspaceStore } from '../stores/workspaceStore';
+import { CustomSelect } from './CustomSelect';
 import { IconClose } from './Icons';
 
 export function AlertModal() {
@@ -22,6 +24,7 @@ export function AlertModal() {
   const [target, setTarget] = useState('');
   const [frequency, setFrequency] = useState<AlertFrequency>('once');
   const [note, setNote] = useState('');
+  const { mounted, exiting } = useAnimatedPresence(open, 170);
 
   useEffect(() => {
     if (open) {
@@ -32,7 +35,16 @@ export function AlertModal() {
     }
   }, [open, currentPrice, prefillPrice]);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, setOpen]);
+
+  if (!mounted) return null;
 
   const isZh = locale === 'zh-CN';
 
@@ -60,16 +72,22 @@ export function AlertModal() {
 
   return (
     <div
-      className="tv-animate-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
-      onMouseDown={() => setOpen(false)}
+      className={`tv-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 ${
+        exiting ? 'tv-animate-backdrop-out' : 'tv-animate-backdrop'
+      }`}
+      onMouseDown={() => {
+        if (open) setOpen(false);
+      }}
     >
       <form
         onSubmit={handleSubmit}
-        className="tv-popover tv-animate-modal w-[480px] max-w-[94vw] max-h-[86vh] overflow-y-auto p-5 flex flex-col gap-4"
+        className={`tv-modal-glass w-[480px] max-w-[94vw] max-h-[86vh] overflow-y-auto p-6 flex flex-col gap-4 ${
+          exiting ? 'tv-animate-modal-out' : 'tv-animate-modal'
+        }`}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
-          <span className="font-semibold text-[15px]">
+          <span className="font-semibold text-[17px] tracking-tight">
             {isZh
               ? `${t(locale, 'alerts.modalTitle')} · ${activeChart.symbol} (${formatIntervalLabel(activeChart.interval, locale)})`
               : `${t(locale, 'alerts.modalTitle')} on ${activeChart.symbol} (${activeChart.interval})`}
@@ -85,22 +103,24 @@ export function AlertModal() {
           </button>
         </div>
 
-        <label className="flex flex-col gap-1.5 text-[13px]">
+        <div className="flex flex-col gap-1.5 text-[13px]">
           <span style={{ color: 'var(--tv-text-sec)' }}>
             {t(locale, 'alerts.condition')}
           </span>
-          <select
+          <CustomSelect<AlertCondition>
             value={condition}
-            onChange={(e) => setCondition(e.target.value as AlertCondition)}
-            className="tv-input"
-          >
-            <option value="crossing_up">{t(locale, 'alerts.cond.crossing_up')}</option>
-            <option value="crossing_down">{t(locale, 'alerts.cond.crossing_down')}</option>
-            <option value="price_above">{t(locale, 'alerts.cond.price_above')}</option>
-            <option value="price_below">{t(locale, 'alerts.cond.price_below')}</option>
-            <option value="percent_change">{t(locale, 'alerts.cond.percent_change')}</option>
-          </select>
-        </label>
+            onChange={setCondition}
+            className="w-full"
+            ariaLabel={t(locale, 'alerts.condition')}
+            options={[
+              { value: 'crossing_up', label: t(locale, 'alerts.cond.crossing_up') },
+              { value: 'crossing_down', label: t(locale, 'alerts.cond.crossing_down') },
+              { value: 'price_above', label: t(locale, 'alerts.cond.price_above') },
+              { value: 'price_below', label: t(locale, 'alerts.cond.price_below') },
+              { value: 'percent_change', label: t(locale, 'alerts.cond.percent_change') },
+            ]}
+          />
+        </div>
 
         <label className="flex flex-col gap-1.5 text-[13px]">
           <span style={{ color: 'var(--tv-text-sec)' }}>
@@ -113,20 +133,22 @@ export function AlertModal() {
           />
         </label>
 
-        <label className="flex flex-col gap-1.5 text-[13px]">
+        <div className="flex flex-col gap-1.5 text-[13px]">
           <span style={{ color: 'var(--tv-text-sec)' }}>
             {t(locale, 'alerts.frequency')}
           </span>
-          <select
+          <CustomSelect<AlertFrequency>
             value={frequency}
-            onChange={(e) => setFrequency(e.target.value as AlertFrequency)}
-            className="tv-input"
-          >
-            <option value="once">{t(locale, 'alerts.freq.once')}</option>
-            <option value="once_per_bar">{t(locale, 'alerts.freq.once_per_bar')}</option>
-            <option value="every_time">{t(locale, 'alerts.freq.every_time')}</option>
-          </select>
-        </label>
+            onChange={setFrequency}
+            className="w-full"
+            ariaLabel={t(locale, 'alerts.frequency')}
+            options={[
+              { value: 'once', label: t(locale, 'alerts.freq.once') },
+              { value: 'once_per_bar', label: t(locale, 'alerts.freq.once_per_bar') },
+              { value: 'every_time', label: t(locale, 'alerts.freq.every_time') },
+            ]}
+          />
+        </div>
 
         <label className="flex flex-col gap-1.5 text-[13px]">
           <span style={{ color: 'var(--tv-text-sec)' }}>

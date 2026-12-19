@@ -4,6 +4,7 @@ import {
   getThemeTokens,
   intervalToSeconds,
   mapIntervalToHeatmapInterval,
+  resolveAnimationScale,
   resolveFontStack,
   type AlertRule,
   type Bar,
@@ -289,6 +290,15 @@ export class ChartEngine implements InteractionHost {
   private orderbookDepth: OrderbookDepthSnapshot | null = null;
   private liquidationEvents: LiquidationEvent[] = [];
   private lastViewportBounds: ViewportBounds | null = null;
+
+  private animationScale = resolveAnimationScale('normal');
+  private hasReceivedIndicators = false;
+  private indicatorAnimStarts = new Map<string, number>();
+  private orderflowAnimStarts = new Map<
+    'obHeatmap' | 'liqHeatmap' | 'liqMap' | 'obWalls' | 'liqEvents',
+    number
+  >();
+  private hasActiveCanvasAnim = false;
 
   private activeTool: DrawingType | null = null;
   private magnetMode: MagnetMode = 'off';
@@ -604,6 +614,14 @@ export class ChartEngine implements InteractionHost {
     this.showDayOfWeek = Boolean(appearance.showDayOfWeek);
     this.dateFormat = appearance.dateFormat ?? 'locale';
 
+    if (appearance.animationSpeed !== undefined) {
+      this.animationScale = resolveAnimationScale(appearance.animationSpeed);
+      if (this.animationScale <= 0) {
+        this.indicatorAnimStarts.clear();
+        this.orderflowAnimStarts.clear();
+      }
+    }
+
     const nextFontStack = resolveFontStack(appearance.fontFamily ?? 'system');
     const fontChanged =
       nextFontStack.ui !== this.uiFontFamily ||
@@ -826,6 +844,35 @@ export class ChartEngine implements InteractionHost {
     this.notifyVisibleRangeChange();
   }
 
+  zoomPrice(factor: number): void {
+    if (this.destroyed || this.panes.length === 0 || !(factor > 0) || !Number.isFinite(factor)) {
+      return;
+    }
+    const main = this.getMainPane();
+    if (main.height <= 0) return;
+    main.priceScale.zoomAtY(factor, main.height * 0.5, main.height);
+    this.notifyLayoutChange();
+    this.requestRender('full');
+  }
+
+  zoomTime(factor: number): void {
+    if (this.destroyed || this.panes.length === 0 || !(factor > 0) || !Number.isFinite(factor)) {
+      return;
+    }
+    const main = this.getMainPane();
+    const width = main.plotWidth || this.containerWidth - this.getAxisWidth();
+    if (width <= 0) return;
+    this.timeScale.zoom(factor, width * 0.5, width);
+    this.timeScale.clampOffset(width, this.store.length);
+    this.notifyVisibleRangeChange();
+    this.requestRender('full');
+  }
+
+  isMainAutoScale(): boolean {
+    if (this.destroyed || this.panes.length === 0) return true;
+    return this.getMainPane().priceScale.autoScale;
+  }
+
   scrollToRealTime(): void {
     if (this.destroyed || this.panes.length === 0) return;
     this.timeScale.scrollToRealTime();
@@ -835,6 +882,29 @@ export class ChartEngine implements InteractionHost {
 
   setIndicators(configs: IndicatorConfig[]): void {
     if (this.destroyed || this.panes.length === 0) return;
+    const prevVisibleMap = new Map(
+      this.indicatorConfigs.map((c) => [c.id, c.visible]),
+    );
+    const activeIds = new Set<string>();
+    const animate = this.hasReceivedIndicators && this.canAnimate();
+    const now = animate ? this.nowMs() : 0;
+
+    for (let i = 0; i < configs.length; i++) {
+      const cfg = configs[i];
+      if (cfg.visible) {
+        activeIds.add(cfg.id);
+        if (animate && prevVisibleMap.get(cfg.id) !== true) {
+          this.indicatorAnimStarts.set(cfg.id, now);
+        }
+      }
+    }
+    for (const id of this.indicatorAnimStarts.keys()) {
+      if (!activeIds.has(id)) {
+        this.indicatorAnimStarts.delete(id);
+      }
+    }
+    this.hasReceivedIndicators = true;
+
     this.indicatorConfigs = configs.map((c) => ({ ...c, params: { ...c.params } }));
     this.syncPanesWithIndicators();
     this.recomputeIndicators();
@@ -1053,6 +1123,22 @@ export class ChartEngine implements InteractionHost {
 
   setOrderflowOverlaySettings(settings: OrderflowOverlaySettings): void {
     if (this.destroyed) return;
+    const prev = this.orderflowSettings;
+    if (!prev.showOrderbookHeatmap && settings.showOrderbookHeatmap) {
+      this.startOrderflowAnim('obHeatmap');
+    }
+    if (!prev.showLiquidationHeatmap && settings.showLiquidationHeatmap) {
+      this.startOrderflowAnim('liqHeatmap');
+    }
+    if (!prev.showLiquidationMap && settings.showLiquidationMap) {
+      this.startOrderflowAnim('liqMap');
+    }
+    if (!prev.showOrderbookWalls && settings.showOrderbookWalls) {
+      this.startOrderflowAnim('obWalls');
+    }
+    if (!prev.showLiquidationEvents && settings.showLiquidationEvents) {
+      this.startOrderflowAnim('liqEvents');
+    }
     this.orderflowSettings = {
       ...settings,
       exchanges: Array.isArray(settings.exchanges) ? settings.exchanges.slice() : [],
@@ -1072,6 +1158,17 @@ export class ChartEngine implements InteractionHost {
 
   setOrderbookHeatmap(matrix: OrderbookHeatmapMatrix | null): void {
     if (this.destroyed) return;
+    const hadData = Boolean(
+      this.orderbookHeatmap &&
+        Array.isArray(this.orderbookHeatmap.columns) &&
+        this.orderbookHeatmap.columns.length > 0,
+    );
+    const hasNext = Boolean(
+      matrix && Array.isArray(matrix.columns) && matrix.columns.length > 0,
+    );
+    if (!hadData && hasNext) {
+      this.startOrderflowAnim('obHeatmap');
+    }
     this.orderbookHeatmap = matrix;
     this.requestRender('full');
   }
@@ -1114,6 +1211,17 @@ export class ChartEngine implements InteractionHost {
 
   setLiquidationHeatmap(matrix: LiquidationHeatmapMatrix | null): void {
     if (this.destroyed) return;
+    const hadData = Boolean(
+      this.liquidationHeatmap &&
+        Array.isArray(this.liquidationHeatmap.columns) &&
+        this.liquidationHeatmap.columns.length > 0,
+    );
+    const hasNext = Boolean(
+      matrix && Array.isArray(matrix.columns) && matrix.columns.length > 0,
+    );
+    if (!hadData && hasNext) {
+      this.startOrderflowAnim('liqHeatmap');
+    }
     this.liquidationHeatmap = matrix;
     this.requestRender('full');
   }
@@ -1156,19 +1264,29 @@ export class ChartEngine implements InteractionHost {
 
   setLiquidationMap(snapshot: LiquidationMapSnapshot | null): void {
     if (this.destroyed) return;
+    if (!this.liquidationMap && snapshot) {
+      this.startOrderflowAnim('liqMap');
+    }
     this.liquidationMap = snapshot;
     this.requestRender('full');
   }
 
   setOrderbookDepth(snapshot: OrderbookDepthSnapshot | null): void {
     if (this.destroyed) return;
+    if (!this.orderbookDepth && snapshot) {
+      this.startOrderflowAnim('obWalls');
+    }
     this.orderbookDepth = snapshot;
     this.requestRender('full');
   }
 
   setLiquidationEvents(events: LiquidationEvent[]): void {
     if (this.destroyed) return;
-    this.liquidationEvents = Array.isArray(events) ? events.slice() : [];
+    const next = Array.isArray(events) ? events.slice() : [];
+    if (this.liquidationEvents.length === 0 && next.length > 0) {
+      this.startOrderflowAnim('liqEvents');
+    }
+    this.liquidationEvents = next;
     this.requestRender('full');
   }
 
@@ -1193,7 +1311,45 @@ export class ChartEngine implements InteractionHost {
     this.liquidationMap = null;
     this.orderbookDepth = null;
     this.liquidationEvents = [];
+    this.orderflowAnimStarts.clear();
     this.requestRender('full');
+  }
+
+  private canAnimate(): boolean {
+    return (
+      this.animationScale > 0 &&
+      typeof window !== 'undefined' &&
+      typeof requestAnimationFrame === 'function' &&
+      !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    );
+  }
+
+  private nowMs(): number {
+    return typeof performance !== 'undefined' ? performance.now() : Date.now();
+  }
+
+  private startOrderflowAnim(
+    key: 'obHeatmap' | 'liqHeatmap' | 'liqMap' | 'obWalls' | 'liqEvents',
+  ): void {
+    if (this.canAnimate()) {
+      this.orderflowAnimStarts.set(key, this.nowMs());
+    }
+  }
+
+  private sampleOrderflowProgress(
+    key: 'obHeatmap' | 'liqHeatmap' | 'liqMap' | 'obWalls' | 'liqEvents',
+    now: number,
+  ): number {
+    const start = this.orderflowAnimStarts.get(key);
+    if (start === undefined) return 1;
+    const duration = Math.max(1, 300 * this.animationScale);
+    const t = Math.min(1, Math.max(0, (now - start) / duration));
+    if (t >= 1) {
+      this.orderflowAnimStarts.delete(key);
+      return 1;
+    }
+    this.hasActiveCanvasAnim = true;
+    return 1 - Math.pow(1 - t, 3);
   }
 
   getViewportBounds(): ViewportBounds | null {
@@ -2243,10 +2399,43 @@ export class ChartEngine implements InteractionHost {
       this.emitSelectedDrawingBoundsIfChanged();
       this.emitViewportBoundsIfChanged();
     }
+
+    if (this.hasActiveCanvasAnim && !this.destroyed) {
+      this.scheduler.invalidate('full');
+    }
   }
 
   private renderMainCanvases(timeTicks: TimeTickMark[]): void {
     const len = this.store.length;
+    this.hasActiveCanvasAnim = false;
+    const now =
+      this.indicatorAnimStarts.size > 0 || this.orderflowAnimStarts.size > 0
+        ? this.nowMs()
+        : 0;
+
+    let indicatorProgress: Map<string, number> | undefined;
+    if (this.indicatorAnimStarts.size > 0) {
+      const indDuration = Math.max(1, 260 * this.animationScale);
+      indicatorProgress = new Map<string, number>();
+      for (const [id, start] of this.indicatorAnimStarts.entries()) {
+        const t = Math.min(1, Math.max(0, (now - start) / indDuration));
+        if (t >= 1) {
+          this.indicatorAnimStarts.delete(id);
+        } else {
+          this.hasActiveCanvasAnim = true;
+          indicatorProgress.set(id, 1 - Math.pow(1 - t, 3));
+        }
+      }
+      if (indicatorProgress.size === 0) {
+        indicatorProgress = undefined;
+      }
+    }
+
+    const obHeatmapAlpha = this.sampleOrderflowProgress('obHeatmap', now);
+    const liqHeatmapAlpha = this.sampleOrderflowProgress('liqHeatmap', now);
+    const liqMapAlpha = this.sampleOrderflowProgress('liqMap', now);
+    const obWallsAlpha = this.sampleOrderflowProgress('obWalls', now);
+    const liqEventsAlpha = this.sampleOrderflowProgress('liqEvents', now);
 
     for (let i = 0; i < this.panes.length; i++) {
       const pane = this.panes[i];
@@ -2337,6 +2526,7 @@ export class ChartEngine implements InteractionHost {
               priceScale,
               this.interval,
               this.orderflowSettings,
+              obHeatmapAlpha,
             );
           } catch {
             // Isolate orderflow overlay failures from main candlestick rendering
@@ -2352,6 +2542,7 @@ export class ChartEngine implements InteractionHost {
               priceScale,
               this.interval,
               this.orderflowSettings,
+              liqHeatmapAlpha,
             );
           } catch {
             // Isolate orderflow overlay failures from main candlestick rendering
@@ -2377,11 +2568,16 @@ export class ChartEngine implements InteractionHost {
         this.store,
         this.timeScale,
         priceScale,
+        indicatorProgress,
       );
 
       if (pane.isMain) {
         if (this.orderflowSettings.showLiquidationMap && this.liquidationMap) {
           try {
+            if (liqMapAlpha < 1) {
+              pane.mainBackend.save();
+              pane.mainBackend.setGlobalAlpha(liqMapAlpha);
+            }
             this.liquidationProfileOverlay.render(
               pane.mainBackend,
               priceScale,
@@ -2391,21 +2587,28 @@ export class ChartEngine implements InteractionHost {
             );
           } catch {
             // Isolate orderflow overlay failures
+          } finally {
+            if (liqMapAlpha < 1) {
+              pane.mainBackend.restore();
+            }
           }
         }
         if (this.orderflowSettings.showOrderbookWalls && this.orderbookDepth) {
           try {
-            const wallContext =
-              this.orderflowSettings.orderbookRenderMode === 'bars'
-                ? {
-                    store: this.store,
-                    timeScale: this.timeScale,
-                    chartInterval: this.interval,
-                    renderMode: 'bars' as const,
-                    showBids: this.orderflowSettings.showOrderbookBids,
-                    showAsks: this.orderflowSettings.showOrderbookAsks,
-                  }
-                : undefined;
+            if (obWallsAlpha < 1) {
+              pane.mainBackend.save();
+              pane.mainBackend.setGlobalAlpha(obWallsAlpha);
+            }
+            const wallContext = {
+              store: this.store,
+              timeScale: this.timeScale,
+              chartInterval: this.interval,
+              renderMode: this.orderflowSettings.orderbookRenderMode ?? 'heatmap',
+              showBids: this.orderflowSettings.showOrderbookBids,
+              showAsks: this.orderflowSettings.showOrderbookAsks,
+              palette: this.orderflowSettings.orderbookPalette ?? 'aurora',
+              locale: this.locale,
+            };
             this.orderbookWallsOverlay.render(
               pane.mainBackend,
               priceScale,
@@ -2417,6 +2620,10 @@ export class ChartEngine implements InteractionHost {
             );
           } catch {
             // Isolate orderflow overlay failures
+          } finally {
+            if (obWallsAlpha < 1) {
+              pane.mainBackend.restore();
+            }
           }
         }
         if (
@@ -2425,6 +2632,10 @@ export class ChartEngine implements InteractionHost {
           this.liquidationEvents.length > 0
         ) {
           try {
+            if (liqEventsAlpha < 1) {
+              pane.mainBackend.save();
+              pane.mainBackend.setGlobalAlpha(liqEventsAlpha);
+            }
             this.liquidationEventsOverlay.render(
               pane.mainBackend,
               this.store,
@@ -2438,6 +2649,10 @@ export class ChartEngine implements InteractionHost {
             );
           } catch {
             // Isolate orderflow overlay failures
+          } finally {
+            if (liqEventsAlpha < 1) {
+              pane.mainBackend.restore();
+            }
           }
         }
 

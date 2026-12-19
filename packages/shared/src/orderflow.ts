@@ -100,9 +100,12 @@ export interface OrderbookDepthSnapshot {
   exchanges: OrderflowExchange[];
   midPrice: number;
   timestamp: number;
+  priceStep?: number;
   bands: OrderbookDepthBand[];
   byExchange: OrderbookExchangeShare[];
   walls: OrderbookWall[];
+  bids?: [price: number, usd: number][];
+  asks?: [price: number, usd: number][];
 }
 
 /** Sparse cell tuple: [binIdx, usd] */
@@ -215,6 +218,8 @@ export interface OrderflowConnectionConfig {
 
 export type LiquidationHeatmapPalette = 'viridis' | 'magma' | 'classic';
 export type OrderbookRenderMode = 'bars' | 'heatmap';
+export type OrderbookHeatmapPalette = 'aurora' | 'split';
+export type OrderbookHeatmapStyle = 'classic' | 'smooth';
 
 export interface OrderflowOverlaySettings {
   showOrderbookHeatmap: boolean;
@@ -237,6 +242,10 @@ export interface OrderflowOverlaySettings {
   heatmapIntensityMaxPct?: number;
   /** Orderbook display mode: crisp Coinglass horizontal wall bars or continuous 2D heatmap */
   orderbookRenderMode?: OrderbookRenderMode;
+  /** Orderbook heatmap palette: CoinGlass Legend Aurora or bid/ask split coloring */
+  orderbookPalette?: OrderbookHeatmapPalette;
+  /** Orderbook heatmap style: crisp grid cells or smoothed continuous glow */
+  orderbookHeatmapStyle?: OrderbookHeatmapStyle;
   /** Toggle bid (buy) side visibility for orderbook overlays (default true) */
   showOrderbookBids?: boolean;
   /** Toggle ask (sell) side visibility for orderbook overlays (default true) */
@@ -264,6 +273,8 @@ export const DEFAULT_ORDERFLOW_OVERLAY: OrderflowOverlaySettings = {
   heatmapIntensityMinPct: 0,
   heatmapIntensityMaxPct: 100,
   orderbookRenderMode: 'heatmap',
+  orderbookPalette: 'aurora',
+  orderbookHeatmapStyle: 'smooth',
   showOrderbookBids: true,
   showOrderbookAsks: true,
 };
@@ -273,6 +284,7 @@ export interface OrderbookDepthQuery {
   marketType: OrderflowMarketType;
   exchanges?: OrderflowExchange[];
   minUsd?: number;
+  levels?: number;
 }
 
 export interface HeatmapQuery {
@@ -286,6 +298,7 @@ export interface HeatmapQuery {
   window?: LiquidationWindow;
   exchanges?: OrderflowExchange[];
   minUsd?: number;
+  maxPriceBins?: number;
 }
 
 export interface LiquidationMapQuery {

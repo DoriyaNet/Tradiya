@@ -2,7 +2,8 @@ import type {
   ChartTheme,
   Interval,
   OrderbookDepthSnapshot,
-  OrderflowExchange,
+  OrderbookHeatmapPalette,
+  OrderbookWall,
 } from '@tradiya/shared';
 import type { IRendererBackend } from '../renderer/IRendererBackend';
 import type { ColumnarBarStore } from '../model/ColumnarBarStore';
@@ -17,22 +18,19 @@ export interface OrderbookWallBarContext {
   renderMode?: 'bars' | 'heatmap';
   showBids?: boolean;
   showAsks?: boolean;
+  palette?: OrderbookHeatmapPalette;
+  locale?: string;
 }
 
 const DEFAULT_MONO_FONT = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
-
-const EXCHANGE_LABELS: Record<OrderflowExchange, string> = {
-  binance: 'Binance',
-  okx: 'OKX',
-  bybit: 'Bybit',
-  bitget: 'Bitget',
-  gate: 'Gate',
-  hyperliquid: 'Hyperliquid',
-};
+const MIN_BADGE_VERTICAL_GAP = 22;
+const MAX_BADGES_PER_SIDE = 4;
 
 /**
- * Foreground renderer for resting orderbook walls (band + dashed line + pill badge)
- * and a compact ±1% bid/ask imbalance vertical meter along the right edge.
+ * Foreground renderer for:
+ * 1. CoinGlass-style right-edge live orderbook depth profile (`当前盘口`).
+ * 2. Crisp horizontal active resting-wall lines (in `bars` mode).
+ * 3. Collision-free top wall callout badges aligned left of the depth profile.
  */
 export class OrderbookWallsOverlay {
   render(
@@ -47,46 +45,145 @@ export class OrderbookWallsOverlay {
     const { width, height } = backend;
     if (!snapshot || width <= 0 || height <= 0) return;
 
-    const font = `600 11.5px ${monoFontFamily || DEFAULT_MONO_FONT}`;
-    const minUsd = Math.max(0, minUsdThreshold);
     const walls = Array.isArray(snapshot.walls) ? snapshot.walls : [];
-    const bands = Array.isArray(snapshot.bands) ? snapshot.bands : [];
-    if (walls.length === 0 && bands.length === 0) return;
+    const rawBids = Array.isArray(snapshot.bids) ? snapshot.bids : [];
+    const rawAsks = Array.isArray(snapshot.asks) ? snapshot.asks : [];
+    if (walls.length === 0 && rawBids.length === 0 && rawAsks.length === 0) return;
 
-    const isBarsMode = barContext?.renderMode === 'bars';
+    const renderMode = barContext?.renderMode ?? 'heatmap';
+    const isBarsMode = renderMode === 'bars';
     const showBids = barContext?.showBids !== false;
     const showAsks = barContext?.showAsks !== false;
+    const isZh = (barContext?.locale ?? 'zh-CN').toLowerCase().startsWith('zh');
+    const minUsd = Math.max(0, minUsdThreshold);
+
+    const mono = monoFontFamily || DEFAULT_MONO_FONT;
+    const badgeFont = `600 10.5px ${mono}`;
+    const tagFont = `600 9.5px ${mono}`;
+
+    const profileMaxW = Math.min(72, Math.max(38, Math.round(width * 0.08)));
+    const profileRightEdge = width;
+    const profileLeftEdge = width - profileMaxW - 2;
+    const askAccent = isBarsMode ? '#ef4444' : '#f97316';
+    const bidAccent = '#10b981';
+
     const updatedAtSec = snapshot.timestamp
       ? snapshot.timestamp > 1e12
         ? Math.floor(snapshot.timestamp / 1000)
         : Math.floor(snapshot.timestamp)
       : Math.floor(Date.now() / 1000);
-    let maxWallUsd = 0;
-    if (isBarsMode) {
-      for (let i = 0; i < walls.length; i++) {
-        if (walls[i] && walls[i].usd > maxWallUsd) {
-          maxWallUsd = walls[i].usd;
-        }
-      }
-    }
 
     backend.save();
     try {
       backend.clipRect(0, 0, width, height);
 
+      // 1. Right-edge live orderbook depth profile (`当前盘口`).
+      const bidLevels: [number, number][] = [];
+      const askLevels: [number, number][] = [];
+      if (showBids) {
+        if (rawBids.length > 0) {
+          for (let i = 0; i < rawBids.length; i++) {
+            const lv = rawBids[i];
+            if (lv && lv[0] > 0 && lv[1] > 0) bidLevels.push(lv);
+          }
+        } else {
+          for (let i = 0; i < walls.length; i++) {
+            const w = walls[i];
+            if (w && w.side === 'bid' && w.price > 0 && w.usd > 0) bidLevels.push([w.price, w.usd]);
+          }
+        }
+      }
+      if (showAsks) {
+        if (rawAsks.length > 0) {
+          for (let i = 0; i < rawAsks.length; i++) {
+            const lv = rawAsks[i];
+            if (lv && lv[0] > 0 && lv[1] > 0) askLevels.push(lv);
+          }
+        } else {
+          for (let i = 0; i < walls.length; i++) {
+            const w = walls[i];
+            if (w && w.side === 'ask' && w.price > 0 && w.usd > 0) askLevels.push([w.price, w.usd]);
+          }
+        }
+      }
+
+      let maxVisDepthUsd = 0;
+      for (let i = 0; i < bidLevels.length; i++) {
+        const y = priceScale.priceToY(bidLevels[i][0], height);
+        if (y >= -10 && y <= height + 10 && bidLevels[i][1] > maxVisDepthUsd) {
+          maxVisDepthUsd = bidLevels[i][1];
+        }
+      }
+      for (let i = 0; i < askLevels.length; i++) {
+        const y = priceScale.priceToY(askLevels[i][0], height);
+        if (y >= -10 && y <= height + 10 && askLevels[i][1] > maxVisDepthUsd) {
+          maxVisDepthUsd = askLevels[i][1];
+        }
+      }
+
+      const hasProfile = maxVisDepthUsd > 0 && (bidLevels.length > 0 || askLevels.length > 0);
+      if (hasProfile) {
+        // Subtle guide divider separating historical plot from live profile strip
+        backend.drawLine(profileLeftEdge, 0, profileLeftEdge, height, 'rgba(148, 163, 184, 0.16)', 1);
+
+        let barH = 2.5;
+        if (snapshot.priceStep && snapshot.priceStep > 0 && snapshot.midPrice > 0) {
+          const y0 = priceScale.priceToY(snapshot.midPrice, height);
+          const y1 = priceScale.priceToY(snapshot.midPrice + snapshot.priceStep, height);
+          const binH = Math.abs(y1 - y0);
+          barH = Math.max(1.5, Math.min(8, binH * 0.78));
+        }
+
+        const bidFill = 'rgba(16, 185, 129, 0.78)';
+        const askFill = isBarsMode ? 'rgba(239, 68, 68, 0.76)' : 'rgba(249, 115, 22, 0.80)';
+
+        for (let i = 0; i < bidLevels.length; i++) {
+          const y = priceScale.priceToY(bidLevels[i][0], height);
+          if (y < -barH || y > height + barH) continue;
+          const bw = Math.max(2, Math.pow(bidLevels[i][1] / maxVisDepthUsd, 0.72) * profileMaxW);
+          backend.fillRect(profileRightEdge - bw, y - barH * 0.5, bw, barH, bidFill);
+        }
+        for (let i = 0; i < askLevels.length; i++) {
+          const y = priceScale.priceToY(askLevels[i][0], height);
+          if (y < -barH || y > height + barH) continue;
+          const bw = Math.max(2, Math.pow(askLevels[i][1] / maxVisDepthUsd, 0.72) * profileMaxW);
+          backend.fillRect(profileRightEdge - bw, y - barH * 0.5, bw, barH, askFill);
+        }
+
+        // Tiny top-right label
+        backend.drawText(isZh ? '当前盘口' : 'Depth', width - 4, 6, {
+          color: theme.textSecondary,
+          font: tagFont,
+          align: 'right',
+          baseline: 'top',
+        });
+      }
+
+      // 2. Filter visible active walls.
+      const visibleWalls: { wall: OrderbookWall; y: number }[] = [];
+      let maxWallUsd = 0;
       for (let i = 0; i < walls.length; i++) {
-        const wall = walls[i];
-        if (!wall || wall.usd < minUsd) continue;
+        const w = walls[i];
+        if (!w || w.usd < minUsd) continue;
+        if (w.side === 'bid' && !showBids) continue;
+        if (w.side === 'ask' && !showAsks) continue;
+        const y = priceScale.priceToY(w.price, height);
+        if (y < 14 || y > height - 14) continue;
+        visibleWalls.push({ wall: w, y });
+        if (w.usd > maxWallUsd) maxWallUsd = w.usd;
+      }
 
-        const isBid = wall.side === 'bid';
-        if ((isBid && !showBids) || (!isBid && !showAsks)) continue;
+      if (visibleWalls.length === 0) return;
 
-        const y = priceScale.priceToY(wall.price, height);
-        if (y < -18 || y > height + 18) continue;
+      const lineRightX = hasProfile ? profileLeftEdge - 2 : width;
 
-        const lineColor = isBid ? theme.upColor : theme.downColor;
-        if (isBarsMode && barContext) {
-          const startTimeSec = Math.max(0, updatedAtSec - Math.max(60, wall.persistenceSec || 0));
+      // 3. In bars mode, draw crisp horizontal active wall lines extending to the depth profile edge.
+      if (isBarsMode && barContext) {
+        const minSpanPx = Math.min(48, width * 0.08);
+        for (let i = 0; i < visibleWalls.length; i++) {
+          const { wall, y } = visibleWalls[i];
+          const isBid = wall.side === 'bid';
+          const startTimeSec = Math.max(0, updatedAtSec - Math.max(300, wall.persistenceSec || 0));
           const rawStartX = timeToPlotX(
             startTimeSec,
             barContext.store,
@@ -95,80 +192,69 @@ export class OrderbookWallsOverlay {
             width,
           );
           const startX = Number.isFinite(rawStartX)
-            ? Math.max(0, Math.min(width - 12, rawStartX))
-            : 0;
-          const spanW = Math.max(12, width - startX);
-          const norm = maxWallUsd > 0 ? Math.min(1, Math.max(0.2, wall.usd / maxWallUsd)) : 0.6;
-          const barHalfH = Math.max(2, Math.min(5, Math.round(2 + norm * 3)));
-          const barAlpha = 0.22 + norm * 0.42;
-          const fillColor = isBid
-            ? `rgba(16, 185, 129, ${barAlpha.toFixed(2)})`
-            : `rgba(239, 68, 68, ${barAlpha.toFixed(2)})`;
-          backend.fillRect(startX, y - barHalfH, spanW, barHalfH * 2, fillColor);
-          backend.drawLine(startX, y, width, y, lineColor, 1);
-          continue;
+            ? Math.max(0, Math.min(lineRightX - minSpanPx, rawStartX))
+            : Math.max(0, lineRightX - minSpanPx);
+          const spanW = Math.max(minSpanPx, lineRightX - startX);
+          const norm = maxWallUsd > 0 ? Math.min(1, Math.max(0.15, wall.usd / maxWallUsd)) : 0.6;
+          const lineH = norm >= 0.8 ? 2.4 : norm >= 0.45 ? 1.6 : 1.0;
+          const alpha = (0.38 + norm * 0.52).toFixed(2);
+          const color = isBid
+            ? `rgba(16, 185, 129, ${alpha})`
+            : `rgba(239, 68, 68, ${alpha})`;
+          backend.fillRect(startX, y - lineH * 0.5, spanW, lineH, color);
         }
+      }
 
-        const bandColor = isBid ? 'rgba(8, 153, 129, 0.14)' : 'rgba(242, 54, 69, 0.14)';
-        const bandHalfH = 5;
+      // 4. Non-overlapping top wall callout badges (max 4 asks + 4 bids, >= 22px vertical separation).
+      const topAsks = visibleWalls
+        .filter((item) => item.wall.side === 'ask')
+        .sort((a, b) => b.wall.usd - a.wall.usd);
+      const topBids = visibleWalls
+        .filter((item) => item.wall.side === 'bid')
+        .sort((a, b) => b.wall.usd - a.wall.usd);
 
-        backend.fillRect(0, y - bandHalfH, width, bandHalfH * 2, bandColor);
+      const placedY: number[] = [];
+      const trySelect = (list: { wall: OrderbookWall; y: number }[]) => {
+        const picked: { wall: OrderbookWall; y: number }[] = [];
+        for (let i = 0; i < list.length && picked.length < MAX_BADGES_PER_SIDE; i++) {
+          const item = list[i];
+          let collides = false;
+          for (let j = 0; j < placedY.length; j++) {
+            if (Math.abs(item.y - placedY[j]) < MIN_BADGE_VERTICAL_GAP) {
+              collides = true;
+              break;
+            }
+          }
+          if (!collides) {
+            placedY.push(item.y);
+            picked.push(item);
+          }
+        }
+        return picked;
+      };
 
-        backend.save();
-        backend.setLineDash([5, 4]);
-        backend.drawLine(0, y, width, y, lineColor, 1.2);
-        backend.restore();
+      const selectedBadges = [...trySelect(topAsks), ...trySelect(topBids)];
+      const badgeAnchorRight = hasProfile ? profileLeftEdge - 6 : width - 8;
+      const pillH = 17;
 
-        const exchLabel = EXCHANGE_LABELS[wall.exchange] ?? wall.exchange;
-        const label = `${formatCompactUsd(wall.usd)} (${exchLabel})`;
-        const pillW = backend.measureText(label, font) + 14;
-        const pillH = 20;
-        const pillX = Math.max(4, width - pillW - 14);
-        const pillY = y - pillH * 0.5;
+      for (let i = 0; i < selectedBadges.length; i++) {
+        const { wall, y } = selectedBadges[i];
+        const isBid = wall.side === 'bid';
+        const prefix = isZh ? (isBid ? '买墙' : '卖墙') : isBid ? 'Bid' : 'Ask';
+        const label = `${prefix} ${formatCompactUsd(wall.usd)}`;
+        const pillW = Math.ceil(backend.measureText(label, badgeFont)) + 10;
+        const pillX = Math.max(6, badgeAnchorRight - pillW);
+        const pillY = Math.round(y - pillH * 0.5);
+        const borderColor = isBid ? bidAccent : askAccent;
 
-        backend.fillRect(pillX, pillY, pillW, pillH, theme.surface);
-        backend.drawRect(pillX, pillY, pillW, pillH, lineColor, 1);
-        backend.drawText(label, pillX + pillW * 0.5, y, {
-          color: theme.textPrimary,
-          font,
+        backend.fillRect(pillX, pillY, pillW, pillH, 'rgba(15, 23, 42, 0.88)');
+        backend.drawRect(pillX, pillY, pillW, pillH, borderColor, 1);
+        backend.drawText(label, pillX + pillW * 0.5, pillY + pillH * 0.5, {
+          color: borderColor,
+          font: badgeFont,
           align: 'center',
           baseline: 'middle',
         });
-      }
-
-      // Compact ±1% bid/ask imbalance vertical meter along the right edge
-      const band = bands.find((b) => b.pct === 1) ?? bands[0];
-      if (band) {
-        const total = band.bidUsd + band.askUsd;
-        if (total > 0 && height >= 80) {
-          const meterW = 6;
-          const meterH = Math.min(110, Math.max(44, Math.round(height * 0.2)));
-          const meterX = width - meterW - 4;
-          const meterY = Math.round((height - meterH) * 0.5);
-
-          const bidRatio = Math.max(0, Math.min(1, band.bidUsd / total));
-          const askRatio = 1 - bidRatio;
-          const askH = Math.round(meterH * askRatio);
-          const bidH = meterH - askH;
-
-          backend.fillRect(meterX, meterY, meterW, meterH, theme.surface);
-          if (askH > 0) {
-            backend.fillRect(meterX, meterY, meterW, askH, theme.downColor);
-          }
-          if (bidH > 0) {
-            backend.fillRect(meterX, meterY + askH, meterW, bidH, theme.upColor);
-          }
-          backend.drawRect(meterX, meterY, meterW, meterH, theme.border, 1);
-
-          const tag = `±${band.pct}%`;
-          const tagFont = `600 10px ${monoFontFamily || DEFAULT_MONO_FONT}`;
-          backend.drawText(tag, width - 4, meterY - 5, {
-            color: theme.textSecondary,
-            font: tagFont,
-            align: 'right',
-            baseline: 'bottom',
-          });
-        }
       }
     } finally {
       backend.restore();

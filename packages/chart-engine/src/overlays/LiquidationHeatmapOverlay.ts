@@ -43,6 +43,7 @@ export class LiquidationHeatmapOverlay {
     priceScale: PriceScale,
     chartInterval: Interval,
     settings: OrderflowOverlaySettings,
+    alphaMultiplier = 1,
   ): void {
     const { width, height } = backend;
     if (
@@ -146,7 +147,9 @@ export class LiquidationHeatmapOverlay {
 
     if (this.batch.count === 0) return;
 
-    const alpha = Math.max(0.1, Math.min(0.95, settings.heatmapOpacity));
+    const alpha =
+      Math.max(0.1, Math.min(0.95, settings.heatmapOpacity)) *
+      Math.max(0, Math.min(1, alphaMultiplier));
     backend.save();
     try {
       backend.clipRect(0, 0, width, height);

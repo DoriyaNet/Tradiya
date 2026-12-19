@@ -266,6 +266,14 @@ export function IconClose({ size = 16, className }: IconProps): ReactElement {
   );
 }
 
+export function IconCheck({ size = 14, className }: IconProps): ReactElement {
+  return (
+    <svg {...baseProps(size, className)} strokeWidth={1.9}>
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </svg>
+  );
+}
+
 export function IconPlay({ size = 14, className }: IconProps): ReactElement {
   return (
     <svg {...baseProps(size, className)}>

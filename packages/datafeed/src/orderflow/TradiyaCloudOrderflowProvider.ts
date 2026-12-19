@@ -311,6 +311,23 @@ function normalizeCapabilities(raw: unknown): OrderflowServerCapabilities {
   };
 }
 
+function normalizeDepthLevels(raw: unknown): [number, number][] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const levels: [number, number][] = [];
+  for (const item of raw) {
+    if (Array.isArray(item) && item.length >= 2) {
+      const price = asFiniteNumber(item[0], 0);
+      const usd = asFiniteNumber(item[1], 0);
+      if (price > 0 && usd > 0) levels.push([price, usd]);
+    } else if (isRecord(item)) {
+      const price = asFiniteNumber(item.price, 0);
+      const usd = asFiniteNumber(item.usd ?? item.notionalUsd ?? item.sizeUsd, 0);
+      if (price > 0 && usd > 0) levels.push([price, usd]);
+    }
+  }
+  return levels.length > 0 ? levels : undefined;
+}
+
 function normalizeOrderbookDepth(
   raw: unknown,
   fallback?: { symbol?: string; marketType?: OrderflowMarketType },
@@ -405,15 +422,23 @@ function normalizeOrderbookDepth(
       ? (meta.exchangesIncluded as OrderflowExchange[])
       : byExchange.map((e) => e.exchange);
 
+  const rawPriceStep = asFiniteNumber(data.priceStep, 0);
+  const priceStep = rawPriceStep > 0 ? rawPriceStep : undefined;
+  const bids = normalizeDepthLevels(data.bids);
+  const asks = normalizeDepthLevels(data.asks);
+
   return {
     symbol: String(data.symbol ?? fallback?.symbol ?? ''),
     marketType: (data.marketType ?? fallback?.marketType ?? 'perp') as OrderflowMarketType,
     exchanges,
     midPrice: asFiniteNumber(data.midPrice, 0),
     timestamp,
+    ...(priceStep !== undefined ? { priceStep } : {}),
     bands,
     byExchange,
     walls,
+    ...(bids !== undefined ? { bids } : {}),
+    ...(asks !== undefined ? { asks } : {}),
   };
 }
 
@@ -810,6 +835,7 @@ export class TradiyaCloudOrderflowProvider implements IOrderflowProvider {
       ['market_type', params.marketType],
       ['exchanges', serializeExchanges(params.exchanges)],
       ['min_usd', params.minUsd],
+      ['levels', params.levels],
     ]);
     const raw = await this.fetchJson<unknown>(`/api/v1/orderbook/depth${qs}`);
     return normalizeOrderbookDepth(raw, { symbol, marketType: params.marketType });
@@ -830,8 +856,9 @@ export class TradiyaCloudOrderflowProvider implements IOrderflowProvider {
       ['market_type', params.marketType],
       ['exchanges', serializeExchanges(params.exchanges)],
       ['min_usd', params.minUsd],
+      ['max_price_bins', params.maxPriceBins],
     ]);
-    const cacheKey = `ob_heatmap|${symbol}|${params.interval}|${params.from}|${params.to}|${params.priceMin ?? ''}|${params.priceMax ?? ''}|${params.marketType ?? ''}|${serializeExchangesForCache(params.exchanges)}|${params.minUsd ?? ''}`;
+    const cacheKey = `ob_heatmap|${symbol}|${params.interval}|${params.from}|${params.to}|${params.priceMin ?? ''}|${params.priceMax ?? ''}|${params.marketType ?? ''}|${serializeExchangesForCache(params.exchanges)}|${params.minUsd ?? ''}|${params.maxPriceBins ?? ''}`;
 
     return this.runViewportQuery<OrderbookHeatmapMatrix>(
       'ob_heatmap',

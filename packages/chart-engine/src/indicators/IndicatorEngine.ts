@@ -146,6 +146,7 @@ export class IndicatorEngine {
     store: ColumnarBarStore,
     timeScale: TimeScale,
     priceScale: PriceScale,
+    progressById?: ReadonlyMap<string, number>,
   ): void {
     const len = store.length;
     if (len === 0 || results.length === 0) return;
@@ -156,6 +157,16 @@ export class IndicatorEngine {
 
     for (let r = 0; r < results.length; r++) {
       const res = results[r];
+      const rawProgress = progressById?.get(res.id);
+      const isAnimating = rawProgress !== undefined && rawProgress < 1;
+      const progress = isAnimating ? Math.max(0, Math.min(1, rawProgress)) : 1;
+      const alphaScale = isAnimating ? 0.2 + 0.8 * progress : 1;
+
+      if (isAnimating) {
+        backend.save();
+        backend.clipRect(0, 0, Math.max(1, width * progress), height);
+        backend.setGlobalAlpha(alphaScale);
+      }
 
       // 1. Background colors
       if (res.bgcolors.length > 0) {
@@ -179,7 +190,7 @@ export class IndicatorEngine {
           const p1 = plotById.get(fill.plot1Id);
           const p2 = plotById.get(fill.plot2Id);
           if (p1 && p2) {
-            this.renderPlotFill(backend, p1, p2, from, to, timeScale, priceScale, fill.color, fill.opacity);
+            this.renderPlotFill(backend, p1, p2, from, to, timeScale, priceScale, fill.color, fill.opacity * alphaScale);
           }
         }
       }
@@ -198,12 +209,16 @@ export class IndicatorEngine {
 
       // 4. Plot series
       for (let p = 0; p < res.plots.length; p++) {
-        this.renderPlotSeries(backend, res.plots[p], from, to, timeScale, priceScale);
+        this.renderPlotSeries(backend, res.plots[p], from, to, timeScale, priceScale, alphaScale);
       }
 
       // 5. Plot shapes
       for (let s = 0; s < res.shapes.length; s++) {
         this.renderPlotShape(backend, res.shapes[s], store, from, to, timeScale, priceScale);
+      }
+
+      if (isAnimating) {
+        backend.restore();
       }
     }
   }
@@ -269,6 +284,7 @@ export class IndicatorEngine {
     to: number,
     timeScale: TimeScale,
     priceScale: PriceScale,
+    alphaScale = 1,
   ): void {
     const { width, height, dpr } = backend;
     const end = Math.min(to, plot.values.length - 1);
@@ -313,7 +329,7 @@ export class IndicatorEngine {
       if (segPts.length >= 4) {
         if (plot.style === 'area') {
           backend.save();
-          backend.setGlobalAlpha(0.18);
+          backend.setGlobalAlpha(0.18 * alphaScale);
           backend.fillArea(segPts, height, plot.color);
           backend.restore();
         }

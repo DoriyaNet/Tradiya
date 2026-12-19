@@ -11,6 +11,7 @@ import { RightPanel } from './layout/RightPanel';
 import { BottomPanel } from './layout/BottomPanel';
 import { SymbolSearchModal } from './components/SymbolSearchModal';
 import { IndicatorModal } from './components/IndicatorModal';
+import { OrderflowModal } from './components/OrderflowModal';
 import { AlertModal } from './components/AlertModal';
 import { ChartSettingsModal } from './components/ChartSettingsModal';
 import { IndicatorSettingsModal } from './components/IndicatorSettingsModal';
@@ -166,6 +167,7 @@ export function App() {
 
       <SymbolSearchModal />
       <IndicatorModal />
+      <OrderflowModal />
       <AlertModal />
 
       <ChartSettingsModal
