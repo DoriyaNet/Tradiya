@@ -150,12 +150,3 @@
    - 将 `CrosshairMoveEvent.orderflowHover` 同步显示到 `DataWindowPanel.tsx`。
 6. **`i18n/translations.ts`**：
    - 为所有新增控件补充中英双语（`zh-CN` / `en-US`）词条。
-
----
-
-## 3. 客户端分阶段落地路线
-
-- **Phase C1（契约与 Mock 底座）**：完成 `@tradiya/shared/src/orderflow.ts` 与 `@tradiya/datafeed/src/orderflow/MockOrderflowProvider.ts`，附带单元测试验证稀疏矩阵解码与坐标映射。
-- **Phase C2（ChartEngine 渲染层）**：完成 `fillColoredRectsBatch`、5 个 Overlay 类以及 `ChartEngine.ts` 管线集成；用现有的 `50,000` 根 K 线基准跑渲染帧率测试，确保开启热力图后仍维持 **60 FPS（单帧 < 16ms）**。
-- **Phase C3（Web / Desktop UI 与交互）**：完成 `workspaceStore`、`TopBar`、`RightPanel`、`ChartSettingsModal`（含 Mock 与自定义服务端切换）及双语翻译。
-- **Phase C4（与 `TradiyaBackend` 联调）**：实现 `TradiyaCloudOrderflowProvider.ts` 并在本地/测试网环境联调 `TradiyaBackend` 的 REST 与 WS 接口，验证 Tauri Desktop 下通过 `customFetch` 无跨域障碍加载全量历史热力图与清算地图。
