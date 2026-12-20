@@ -123,3 +123,61 @@ export function createTauriProxyFetch(proxyUrl?: string): typeof fetch {
     return globalThis.fetch(input, init);
   };
 }
+
+interface HttpProxyResponse {
+  status: number;
+  body: string;
+}
+
+export function createExchangeApiFetch(proxyUrl?: string): typeof fetch {
+  return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const headers = extractRequestHeaders(init?.headers);
+    const body = typeof init?.body === 'string' ? init.body : undefined;
+
+    if (isTauriEnvironment()) {
+      const res = await invokeTauri<HttpProxyResponse>('proxy_http_request', {
+        method,
+        url,
+        proxyUrl: proxyUrl?.trim() || null,
+        headers,
+        body: body ?? null,
+      });
+      if (!res) {
+        throw new Error('Tauri proxy_http_request returned null');
+      }
+      return new Response(res.body, {
+        status: res.status,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    if ((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV) {
+      const devRes = await globalThis.fetch('/__tradiya_exchange_proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          method,
+          url,
+          headers: headers ?? undefined,
+          body,
+          proxyUrl: proxyUrl?.trim() || undefined,
+        }),
+        signal: init?.signal,
+      });
+      const payload = (await devRes.json()) as HttpProxyResponse;
+      return new Response(payload.body, {
+        status: payload.status,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    return globalThis.fetch(input, init);
+  };
+}

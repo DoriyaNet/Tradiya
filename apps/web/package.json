@@ -1,6 +1,6 @@
 {
   "name": "@tradiya/web",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,6 +16,7 @@
     "@tradiya/alert-engine": "workspace:*",
     "@tradiya/chart-engine": "workspace:*",
     "@tradiya/datafeed": "workspace:*",
+    "@tradiya/exchange-trading": "workspace:*",
     "@tradiya/paper-trading": "workspace:*",
     "@tradiya/script-engine": "workspace:*",
     "@tradiya/shared": "workspace:*",

@@ -1400,8 +1400,43 @@ export function ChartSettingsModal({
 
             {/* TAB 5: TRADING */}
             {tab === 'trading' && (
-              <div className="flex flex-col gap-2.5">
+              <div className="flex flex-col gap-3">
                 <SectionTitle title={t(locale, 'settings.tabTrading')} />
+                <div
+                  className="p-3.5 rounded-lg flex items-center justify-between gap-3"
+                  style={{
+                    backgroundColor: 'var(--tv-glass-subtle)',
+                    border: '1px solid var(--tv-glass-border)',
+                  }}
+                >
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <span className="text-[13px] font-semibold">
+                      {t(locale, 'exchange.settingsSection')}
+                    </span>
+                    <span className="text-[11.5px]" style={{ color: 'var(--tv-text-sec)' }}>
+                      {t(locale, 'exchange.settingsSectionDesc')}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      useWorkspaceStore.getState().setExchangeModalOpen(true);
+                    }}
+                    className="tv-btn h-8 px-3.5 text-[12.5px] font-medium shrink-0"
+                    style={{
+                      backgroundColor: 'var(--tv-accent-soft)',
+                      border: '1px solid var(--tv-accent)',
+                      color: 'var(--tv-accent)',
+                    }}
+                  >
+                    {t(locale, 'exchange.manageApi')}
+                  </button>
+                </div>
+                <div
+                  className="my-1 border-t"
+                  style={{ borderColor: 'var(--tv-border)' }}
+                />
                 <CheckRow
                   label={t(locale, 'settings.showPositions')}
                   checked={appearance.showPositionsOnChart ?? true}

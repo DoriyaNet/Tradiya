@@ -14,12 +14,19 @@ import {
   type DataSourceKind,
   type DrawingObject,
   type DrawingType,
+  type ExchangeAccountProfile,
+  type ExchangeAccountSnapshot,
+  type ExchangeOrder,
+  type ExchangePlaceOrderRequest,
+  type ExchangePosition,
+  type ExchangeTestResult,
   type FontFamilyPreset,
   type IndicatorConfig,
   type Interval,
   type LayoutMode,
   type LiquidationEvent,
   type MagnetMode,
+  type MarginMode,
   type OrderbookDepthSnapshot,
   type OrderflowConnectionConfig,
   type OrderflowHoverInfo,
@@ -31,9 +38,11 @@ import {
   type SyncOptions,
   type ThemeMode,
   type Ticker24h,
+  type TradingMarketType,
   type WatchlistFolder,
   type WorkspaceSnapshot,
 } from '@tradiya/shared';
+import { createExchangeBroker } from '@tradiya/exchange-trading';
 
 function applyDocumentFont(preset: FontFamilyPreset = 'system'): void {
   if (typeof document === 'undefined') return;
@@ -60,7 +69,12 @@ import { AlertEngine } from '@tradiya/alert-engine';
 import { PaperTradingEngine } from '@tradiya/paper-trading';
 import { runScriptInWorker, SCRIPT_TEMPLATES } from '@tradiya/script-engine';
 import type { ChartEngine } from '@tradiya/chart-engine';
-import { createTauriProxyFetch, sendDesktopOrWebNotification } from '../platform/bridge';
+import {
+  createExchangeApiFetch,
+  createTauriProxyFetch,
+  sendDesktopOrWebNotification,
+} from '../platform/bridge';
+import { loadExchangeAccounts, saveExchangeAccounts } from '../services/exchangeVault';
 
 let activeProxyFetch: typeof fetch = createTauriProxyFetch();
 
@@ -388,6 +402,13 @@ export interface WorkspaceStoreState {
   paperAccount: PaperAccount;
   lastPrices: Record<string, number>;
 
+  exchangeAccounts: ExchangeAccountProfile[];
+  activeTradingAccountId: string;
+  activeTradingMarketType: TradingMarketType;
+  exchangeSnapshots: Record<string, ExchangeAccountSnapshot>;
+  exchangeSyncing: boolean;
+  exchangeModalOpen: boolean;
+
   scripts: SavedScript[];
   activeScriptId: string;
   toasts: ToastItem[];
@@ -487,6 +508,36 @@ export interface WorkspaceStoreState {
   pushAlertEvents: (events: AlertTriggerEvent[]) => void;
 
   syncPaperAccount: () => void;
+  setExchangeModalOpen: (open: boolean) => void;
+  setActiveTradingAccountId: (accountId: string) => void;
+  setActiveTradingMarketType: (marketType: TradingMarketType) => void;
+  addExchangeAccount: (profile: ExchangeAccountProfile) => Promise<void>;
+  updateExchangeAccount: (
+    id: string,
+    patch: Partial<ExchangeAccountProfile>,
+  ) => Promise<void>;
+  removeExchangeAccount: (id: string) => Promise<void>;
+  testExchangeAccount: (profile: ExchangeAccountProfile) => Promise<ExchangeTestResult>;
+  refreshActiveExchangeSnapshot: (accountId?: string) => Promise<void>;
+  placeExchangeOrder: (req: ExchangePlaceOrderRequest) => Promise<ExchangeOrder>;
+  cancelExchangeOrder: (params: {
+    symbol: string;
+    orderId: string;
+    marketType: TradingMarketType;
+  }) => Promise<void>;
+  cancelAllExchangeOrders: (params: {
+    symbol?: string;
+    marketType: TradingMarketType;
+  }) => Promise<void>;
+  closeExchangePosition: (
+    position: ExchangePosition,
+    quantity?: number,
+  ) => Promise<ExchangeOrder>;
+  setExchangeLeverage: (params: {
+    symbol: string;
+    leverage: number;
+    marginMode?: MarginMode;
+  }) => Promise<void>;
   setActiveScriptId: (id: string) => void;
   updateScriptSource: (id: string, source: string) => void;
   createNewScript: (name?: string) => void;
@@ -565,6 +616,13 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   paperAccount: paperEngine.getAccount(),
   lastPrices: {},
 
+  exchangeAccounts: [],
+  activeTradingAccountId: 'paper',
+  activeTradingMarketType: 'futures',
+  exchangeSnapshots: {},
+  exchangeSyncing: false,
+  exchangeModalOpen: false,
+
   scripts: DEFAULT_SCRIPTS,
   activeScriptId: DEFAULT_SCRIPTS[0].id,
   toasts: [],
@@ -576,6 +634,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       const savedAlerts = await storage.get<AlertRule[]>('alerts', 'rules');
       const savedPaper = await storage.get<PaperAccount>('paper_account', 'account');
       const savedScripts = await storage.get<SavedScript[]>('scripts', 'user_scripts');
+      const savedExchangeAccounts = await loadExchangeAccounts();
 
       if (savedAlerts) {
         alertEngine.setRules(savedAlerts);
@@ -633,6 +692,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
           drawingsBySymbol: saved.drawingsBySymbol ?? {},
           alerts: alertEngine.getRules(),
           paperAccount: paperEngine.getAccount(),
+          exchangeAccounts: savedExchangeAccounts,
           scripts: savedScripts?.length ? savedScripts : DEFAULT_SCRIPTS,
         });
       } else {
@@ -643,6 +703,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
           hydrated: true,
           alerts: alertEngine.getRules(),
           paperAccount: paperEngine.getAccount(),
+          exchangeAccounts: savedExchangeAccounts,
           scripts: savedScripts?.length ? savedScripts : DEFAULT_SCRIPTS,
         });
       }
@@ -1191,6 +1252,180 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     const account = paperEngine.getAccount();
     set({ paperAccount: account });
     void storage.set('paper_account', 'account', account);
+  },
+
+  setExchangeModalOpen: (exchangeModalOpen) => set({ exchangeModalOpen }),
+
+  setActiveTradingAccountId: (activeTradingAccountId) => {
+    if (activeTradingAccountId === 'paper') {
+      set({ activeTradingAccountId: 'paper' });
+      return;
+    }
+    const profile = get().exchangeAccounts.find((a) => a.id === activeTradingAccountId);
+    if (!profile) {
+      set({ activeTradingAccountId: 'paper' });
+      return;
+    }
+    set({
+      activeTradingAccountId,
+      activeTradingMarketType: profile.marketType,
+    });
+    void get().refreshActiveExchangeSnapshot(activeTradingAccountId);
+  },
+
+  setActiveTradingMarketType: (activeTradingMarketType) => {
+    set({ activeTradingMarketType });
+    if (get().activeTradingAccountId !== 'paper') {
+      void get().refreshActiveExchangeSnapshot();
+    }
+  },
+
+  addExchangeAccount: async (profile) => {
+    const next = [...get().exchangeAccounts, profile];
+    set({
+      exchangeAccounts: next,
+      activeTradingAccountId: profile.id,
+      activeTradingMarketType: profile.marketType,
+    });
+    await saveExchangeAccounts(next);
+    void get().refreshActiveExchangeSnapshot(profile.id);
+  },
+
+  updateExchangeAccount: async (id, patch) => {
+    const next = get().exchangeAccounts.map((a) =>
+      a.id === id ? { ...a, ...patch } : a,
+    );
+    set({ exchangeAccounts: next });
+    if (patch.marketType && get().activeTradingAccountId === id) {
+      set({ activeTradingMarketType: patch.marketType });
+    }
+    await saveExchangeAccounts(next);
+    if (get().activeTradingAccountId === id) {
+      void get().refreshActiveExchangeSnapshot(id);
+    }
+  },
+
+  removeExchangeAccount: async (id) => {
+    const next = get().exchangeAccounts.filter((a) => a.id !== id);
+    const nextSnapshots = { ...get().exchangeSnapshots };
+    delete nextSnapshots[id];
+    set({
+      exchangeAccounts: next,
+      exchangeSnapshots: nextSnapshots,
+      activeTradingAccountId:
+        get().activeTradingAccountId === id ? 'paper' : get().activeTradingAccountId,
+    });
+    await saveExchangeAccounts(next);
+  },
+
+  testExchangeAccount: async (profile) => {
+    const fetchFn = createExchangeApiFetch(get().appearance.proxyUrl);
+    const broker = createExchangeBroker(profile, { fetchFn });
+    return broker.testConnection();
+  },
+
+  refreshActiveExchangeSnapshot: async (targetAccountId) => {
+    const s = get();
+    const accountId = targetAccountId ?? s.activeTradingAccountId;
+    if (!accountId || accountId === 'paper') return;
+    const profile = s.exchangeAccounts.find((a) => a.id === accountId);
+    if (!profile) return;
+
+    const marketType = s.activeTradingMarketType ?? profile.marketType;
+    set({ exchangeSyncing: true });
+    try {
+      const fetchFn = createExchangeApiFetch(get().appearance.proxyUrl);
+      const broker = createExchangeBroker(profile, { fetchFn });
+      const snapshot = await broker.fetchSnapshot(marketType);
+      set((prev) => ({
+        exchangeSnapshots: {
+          ...prev.exchangeSnapshots,
+          [accountId]: snapshot,
+        },
+        exchangeAccounts: prev.exchangeAccounts.map((a) =>
+          a.id === accountId ? { ...a, lastConnectedAt: snapshot.fetchedAt } : a,
+        ),
+        exchangeSyncing: false,
+      }));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      set((prev) => ({
+        exchangeSyncing: false,
+        exchangeSnapshots: {
+          ...prev.exchangeSnapshots,
+          [accountId]: {
+            ...(prev.exchangeSnapshots[accountId] ?? {
+              accountId,
+              exchange: profile.exchange,
+              marketType,
+              testnet: profile.testnet,
+              quoteAsset: 'USDT',
+              totalEquity: 0,
+              availableBalance: 0,
+              unrealizedPnl: 0,
+              balances: [],
+              positions: [],
+              openOrders: [],
+              recentTrades: [],
+              fetchedAt: Date.now(),
+            }),
+            error: msg,
+          },
+        },
+      }));
+    }
+  },
+
+  placeExchangeOrder: async (req) => {
+    const s = get();
+    const profile = s.exchangeAccounts.find((a) => a.id === s.activeTradingAccountId);
+    if (!profile) throw new Error('No active exchange account selected.');
+    const fetchFn = createExchangeApiFetch(s.appearance.proxyUrl);
+    const broker = createExchangeBroker(profile, { fetchFn });
+    const order = await broker.placeOrder(req);
+    void get().refreshActiveExchangeSnapshot(profile.id);
+    return order;
+  },
+
+  cancelExchangeOrder: async (params) => {
+    const s = get();
+    const profile = s.exchangeAccounts.find((a) => a.id === s.activeTradingAccountId);
+    if (!profile) throw new Error('No active exchange account selected.');
+    const fetchFn = createExchangeApiFetch(s.appearance.proxyUrl);
+    const broker = createExchangeBroker(profile, { fetchFn });
+    await broker.cancelOrder(params);
+    void get().refreshActiveExchangeSnapshot(profile.id);
+  },
+
+  cancelAllExchangeOrders: async (params) => {
+    const s = get();
+    const profile = s.exchangeAccounts.find((a) => a.id === s.activeTradingAccountId);
+    if (!profile) throw new Error('No active exchange account selected.');
+    const fetchFn = createExchangeApiFetch(s.appearance.proxyUrl);
+    const broker = createExchangeBroker(profile, { fetchFn });
+    await broker.cancelAllOrders(params);
+    void get().refreshActiveExchangeSnapshot(profile.id);
+  },
+
+  closeExchangePosition: async (position, quantity) => {
+    const s = get();
+    const profile = s.exchangeAccounts.find((a) => a.id === s.activeTradingAccountId);
+    if (!profile) throw new Error('No active exchange account selected.');
+    const fetchFn = createExchangeApiFetch(s.appearance.proxyUrl);
+    const broker = createExchangeBroker(profile, { fetchFn });
+    const order = await broker.closePosition({ position, quantity });
+    void get().refreshActiveExchangeSnapshot(profile.id);
+    return order;
+  },
+
+  setExchangeLeverage: async (params) => {
+    const s = get();
+    const profile = s.exchangeAccounts.find((a) => a.id === s.activeTradingAccountId);
+    if (!profile) throw new Error('No active exchange account selected.');
+    const fetchFn = createExchangeApiFetch(s.appearance.proxyUrl);
+    const broker = createExchangeBroker(profile, { fetchFn });
+    await broker.setLeverage(params);
+    void get().refreshActiveExchangeSnapshot(profile.id);
   },
 
   setActiveScriptId: (activeScriptId) => set({ activeScriptId }),

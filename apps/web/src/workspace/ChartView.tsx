@@ -126,6 +126,8 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   const selectedDrawingId = useWorkspaceStore((s) => s.selectedDrawingId);
   const alerts = useWorkspaceStore((s) => s.alerts);
   const paperAccount = useWorkspaceStore((s) => s.paperAccount);
+  const activeTradingAccountId = useWorkspaceStore((s) => s.activeTradingAccountId);
+  const exchangeSnapshots = useWorkspaceStore((s) => s.exchangeSnapshots);
   const replayState = useWorkspaceStore((s) => s.replayState);
   const benchmarkNonce = useWorkspaceStore((s) => s.benchmarkNonce);
   const fullscreenChartId = useWorkspaceStore((s) => s.fullscreenChartId);
@@ -352,6 +354,16 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
         }
       },
       onOrderDrag: (orderId, newPrice, field) => {
+        if (useWorkspaceStore.getState().activeTradingAccountId !== 'paper') {
+          pushToast(
+            t(useWorkspaceStore.getState().appearance.locale, 'bottom.tradingPanel'),
+            useWorkspaceStore.getState().appearance.locale === 'zh-CN'
+              ? '实盘订单请通过下方交易面板撤单重下'
+              : 'Modify live orders via cancel & replace in the Trading panel',
+            'info',
+          );
+          return;
+        }
         if (field === 'takeProfit' || field === 'stopLoss') {
           paperEngine.modifyPositionTpSl(
             orderId,
@@ -364,18 +376,68 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
         syncPaperAccount();
       },
       onClosePositionClick: (sym) => {
-        const px = useWorkspaceStore.getState().lastPrices[sym];
+        const st = useWorkspaceStore.getState();
+        if (st.activeTradingAccountId !== 'paper') {
+          const snap = st.exchangeSnapshots[st.activeTradingAccountId];
+          const pos = snap?.positions.find((p) => p.symbol === sym);
+          if (!pos) return;
+          void st
+            .closeExchangePosition(pos)
+            .then(() => {
+              pushToast(
+                t(st.appearance.locale, 'exchange.closeSubmitted'),
+                `${pos.symbol} (${pos.quantity})`,
+                'trade',
+              );
+            })
+            .catch((err) => {
+              pushToast(
+                t(st.appearance.locale, 'exchange.orderFailed'),
+                err instanceof Error ? err.message : String(err),
+                'alert',
+              );
+            });
+          return;
+        }
+        const px = st.lastPrices[sym];
         if (px) {
           paperEngine.closePosition(sym, px);
           syncPaperAccount();
           pushToast(
-            t(useWorkspaceStore.getState().appearance.locale, 'paper.closePos'),
+            t(st.appearance.locale, 'paper.closePos'),
             `${sym} @ ${px.toFixed(2)}`,
             'trade',
           );
         }
       },
       onCancelOrderClick: (orderId) => {
+        const st = useWorkspaceStore.getState();
+        if (st.activeTradingAccountId !== 'paper') {
+          const snap = st.exchangeSnapshots[st.activeTradingAccountId];
+          const ord = snap?.openOrders.find((o) => o.id === orderId);
+          if (!ord) return;
+          void st
+            .cancelExchangeOrder({
+              symbol: ord.exchangeSymbol || ord.symbol,
+              orderId: ord.id,
+              marketType: ord.marketType,
+            })
+            .then(() => {
+              pushToast(
+                t(st.appearance.locale, 'exchange.cancelSubmitted'),
+                ord.symbol,
+                'info',
+              );
+            })
+            .catch((err) => {
+              pushToast(
+                t(st.appearance.locale, 'exchange.orderFailed'),
+                err instanceof Error ? err.message : String(err),
+                'alert',
+              );
+            });
+          return;
+        }
         paperEngine.cancelOrder(orderId);
         syncPaperAccount();
       },
@@ -657,15 +719,49 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   }, [lockAllDrawings]);
 
   useEffect(() => {
+    const alertList = alerts.filter((a) => a.symbol === chart.symbol);
+    if (activeTradingAccountId !== 'paper') {
+      const snap = exchangeSnapshots[activeTradingAccountId];
+      const posList = (snap?.positions ?? [])
+        .filter((p) => p.symbol === chart.symbol)
+        .map((p) => ({
+          symbol: p.symbol,
+          side: p.side,
+          quantity: p.quantity,
+          entryPrice: p.entryPrice,
+          markPrice: p.markPrice,
+          unrealizedPnl: p.unrealizedPnl,
+          unrealizedPnlPercent: p.unrealizedPnlPercent,
+          takeProfit: p.takeProfit,
+          stopLoss: p.stopLoss,
+          updatedAt: p.updatedAt,
+        }));
+      const orderList = (snap?.openOrders ?? [])
+        .filter((o) => o.symbol === chart.symbol && (o.status === 'open' || o.status === 'partially_filled'))
+        .map((o) => ({
+          id: o.id,
+          symbol: o.symbol,
+          side: o.side,
+          type: o.type,
+          quantity: o.quantity,
+          price: o.price,
+          stopPrice: o.stopPrice,
+          status: 'open' as const,
+          createdAt: o.createdAt,
+          updatedAt: o.updatedAt,
+        }));
+      engineRef.current?.setTradingOverlays(posList, orderList, alertList);
+      return;
+    }
+
     const posList = Object.values(paperAccount.positions).filter(
       (p) => p.symbol === chart.symbol,
     );
     const orderList = paperAccount.orders.filter(
       (o) => o.symbol === chart.symbol && o.status === 'open',
     );
-    const alertList = alerts.filter((a) => a.symbol === chart.symbol);
     engineRef.current?.setTradingOverlays(posList, orderList, alertList);
-  }, [paperAccount, alerts, chart.symbol]);
+  }, [paperAccount, activeTradingAccountId, exchangeSnapshots, alerts, chart.symbol]);
 
   const overlay = useMemo<OrderflowOverlaySettings>(
     () => ({
@@ -1195,9 +1291,19 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   };
 
   const handleQuickMarketOrder = (side: 'buy' | 'sell') => {
+    const st = useWorkspaceStore.getState();
+    if (st.activeTradingAccountId !== 'paper') {
+      st.setBottomTab('trading');
+      pushToast(
+        t(locale, 'bottom.tradingPanel'),
+        t(locale, 'exchange.quickOrderHint'),
+        'info',
+      );
+      return;
+    }
     const px =
       legendBar?.close ??
-      useWorkspaceStore.getState().lastPrices[chart.symbol] ??
+      st.lastPrices[chart.symbol] ??
       0;
     if (!Number.isFinite(px) || px <= 0) return;
     paperEngine.placeOrder(

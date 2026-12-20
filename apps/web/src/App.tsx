@@ -16,6 +16,7 @@ import { AlertModal } from './components/AlertModal';
 import { ChartSettingsModal } from './components/ChartSettingsModal';
 import { IndicatorSettingsModal } from './components/IndicatorSettingsModal';
 import { DrawingSettingsModal } from './components/DrawingSettingsModal';
+import { ExchangeApiModal } from './components/ExchangeApiModal';
 import { FavoriteDrawingsBar } from './components/FavoriteDrawingsBar';
 
 export function App() {
@@ -224,6 +225,8 @@ export function App() {
         }}
         onClose={() => setEditingDrawing(null)}
       />
+
+      <ExchangeApiModal />
 
       {/* Toast Stack */}
       {toasts.length > 0 && (

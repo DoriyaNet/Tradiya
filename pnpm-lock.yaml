@@ -41,6 +41,9 @@ importers:
       '@tradiya/datafeed':
         specifier: workspace:*
         version: link:../../packages/datafeed
+      '@tradiya/exchange-trading':
+        specifier: workspace:*
+        version: link:../../packages/exchange-trading
       '@tradiya/paper-trading':
         specifier: workspace:*
         version: link:../../packages/paper-trading
@@ -98,6 +101,12 @@ importers:
         version: link:../shared
 
   packages/datafeed:
+    dependencies:
+      '@tradiya/shared':
+        specifier: workspace:*
+        version: link:../shared
+
+  packages/exchange-trading:
     dependencies:
       '@tradiya/shared':
         specifier: workspace:*

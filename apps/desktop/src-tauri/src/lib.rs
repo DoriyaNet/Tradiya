@@ -1,5 +1,48 @@
 use tauri_plugin_notification::NotificationExt;
 
+#[derive(serde::Serialize)]
+struct HttpProxyResponse {
+    status: u16,
+    body: String,
+}
+
+#[tauri::command]
+async fn proxy_http_request(
+    method: String,
+    url: String,
+    proxy_url: Option<String>,
+    headers: Option<std::collections::HashMap<String, String>>,
+    body: Option<String>,
+) -> Result<HttpProxyResponse, String> {
+    let parsed_method =
+        reqwest::Method::from_bytes(method.trim().to_uppercase().as_bytes())
+            .map_err(|e| format!("Invalid HTTP method: {e}"))?;
+
+    let mut builder = reqwest::Client::builder();
+    if let Some(proxy) = proxy_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let reqwest_proxy = reqwest::Proxy::all(proxy).map_err(|e| e.to_string())?;
+        builder = builder.proxy(reqwest_proxy);
+    }
+
+    let client = builder.build().map_err(|e| e.to_string())?;
+    let mut request = client.request(parsed_method, &url);
+    if let Some(hdrs) = headers {
+        for (k, v) in hdrs {
+            if !k.trim().is_empty() {
+                request = request.header(&k, &v);
+            }
+        }
+    }
+    if let Some(b) = body {
+        request = request.body(b);
+    }
+
+    let response = request.send().await.map_err(|e| e.to_string())?;
+    let status = response.status().as_u16();
+    let text = response.text().await.map_err(|e| e.to_string())?;
+    Ok(HttpProxyResponse { status, body: text })
+}
+
 #[tauri::command]
 async fn proxy_http_get(
     url: String,
@@ -73,6 +116,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             proxy_http_get,
+            proxy_http_request,
             send_native_notification,
             window_minimize,
             window_toggle_maximize,
