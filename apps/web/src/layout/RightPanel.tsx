@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { t } from '../i18n/translations';
+import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence';
 import {
   chartInstanceRegistry,
   hybridDatafeed,
@@ -17,11 +18,13 @@ import {
   IconEyeOff,
   IconLayers,
   IconOrderflow,
+  IconTrading,
   IconTrash,
   IconWatchlist,
 } from '../components/Icons';
 import { DataWindowPanel } from '../components/DataWindowPanel';
 import { OrderflowPanel } from '../components/OrderflowPanel';
+import { RightTradingPanel } from '../components/RightTradingPanel';
 import {
   CoinAvatar,
   SymbolDetailsCard,
@@ -38,6 +41,11 @@ const RAIL_TABS: Array<{
     id: 'watchlist',
     titleKey: 'right.watchlist',
     renderIcon: () => <IconWatchlist size={22} />,
+  },
+  {
+    id: 'trading',
+    titleKey: 'right.trading',
+    renderIcon: () => <IconTrading size={22} />,
   },
   {
     id: 'alerts',
@@ -103,6 +111,23 @@ export function RightPanel() {
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
+  const [isResizingWidth, setIsResizingWidth] = useState(false);
+  const [drawerExpanded, setDrawerExpanded] = useState(false);
+
+  const { mounted: drawerMounted, exiting: drawerExiting } = useAnimatedPresence(
+    rightTab !== null,
+    190,
+  );
+  const renderedRightTab = useRetainedValue(rightTab, drawerMounted);
+
+  useEffect(() => {
+    if (rightTab === null) {
+      setDrawerExpanded(false);
+      return;
+    }
+    const raf = window.requestAnimationFrame(() => setDrawerExpanded(true));
+    return () => window.cancelAnimationFrame(raf);
+  }, [rightTab]);
 
   const activeChart = charts.find((c) => c.id === activeChartId) ?? charts[0];
   const drawings = drawingsBySymbol[activeChart.symbol] ?? [];
@@ -137,10 +162,12 @@ export function RightPanel() {
     e.preventDefault();
     const startX = e.clientX;
     const startW = rightWidth;
+    setIsResizingWidth(true);
     const onMove = (ev: MouseEvent) => {
       setRightWidth(startW + (startX - ev.clientX));
     };
     const onUp = () => {
+      setIsResizingWidth(false);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -201,28 +228,32 @@ export function RightPanel() {
   };
 
   const drawerTitle =
-    rightTab === 'watchlist'
+    renderedRightTab === 'watchlist'
       ? t(locale, 'right.watchlist')
-      : rightTab === 'alerts'
+      : renderedRightTab === 'alerts'
         ? t(locale, 'right.alerts')
-        : rightTab === 'dataWindow'
+        : renderedRightTab === 'dataWindow'
           ? t(locale, 'right.dataWindow')
-          : rightTab === 'objects'
+          : renderedRightTab === 'objects'
             ? t(locale, 'right.objects')
-            : rightTab === 'orderflow'
+            : renderedRightTab === 'orderflow'
               ? t(locale, 'right.orderflow')
               : '';
 
+  const renderedDrawerWidth = drawerExpanded && !drawerExiting ? rightWidth : 0;
+
   return (
     <div className="flex shrink-0 h-full select-none">
-      {/* Resizable Drawer */}
-      {rightTab !== null && (
+      {/* Resizable Drawer with smooth slide-in / slide-out */}
+      {drawerMounted && renderedRightTab !== null && (
         <div
-          className="tv-animate-drawer-right relative h-full flex flex-col shrink-0"
+          className={`relative h-full flex flex-col shrink-0 overflow-hidden ${
+            isResizingWidth ? '' : 'tv-drawer-width-transition'
+          }`}
           style={{
-            width: `${rightWidth}px`,
+            width: `${renderedDrawerWidth}px`,
             backgroundColor: 'var(--tv-surface)',
-            borderLeft: '1px solid var(--tv-border)',
+            borderLeft: renderedDrawerWidth > 0 ? '1px solid var(--tv-border)' : '0',
           }}
         >
           {/* Left width resize handle */}
@@ -231,28 +262,39 @@ export function RightPanel() {
             className="absolute top-0 left-0 w-1 h-full cursor-col-resize hover:bg-[var(--tv-accent)] z-10 transition-colors"
           />
 
-          {/* Drawer Header (shown for Alerts / Data Window / Object Tree; hidden for Watchlist) */}
-          {rightTab !== 'watchlist' && (
-            <div
-              className="h-11 px-3.5 flex items-center justify-between shrink-0"
-              style={{ borderBottom: '1px solid var(--tv-border)' }}
-            >
-              <span className="font-semibold text-[14px] tracking-tight">
-                {drawerTitle}
-              </span>
-              <button
-                type="button"
-                onClick={() => setRightTab(rightTab)}
-                title={t(locale, 'common.close')}
-                className="tv-modal-close !w-8 !h-8"
+          <div
+            className={`flex-1 flex flex-col min-h-0 h-full ${
+              drawerExiting ? 'tv-animate-drawer-right-out' : 'tv-animate-drawer-right'
+            }`}
+            style={{ width: `${rightWidth}px`, minWidth: `${rightWidth}px` }}
+          >
+            {/* Drawer Header (hidden for Watchlist & Trading which render their own headers) */}
+            {renderedRightTab !== 'watchlist' && renderedRightTab !== 'trading' && (
+              <div
+                className="h-11 px-3.5 flex items-center justify-between shrink-0"
+                style={{ borderBottom: '1px solid var(--tv-border)' }}
               >
-                <IconClose size={16} />
-              </button>
-            </div>
-          )}
+                <span className="font-semibold text-[14px] tracking-tight">
+                  {drawerTitle}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRightTab(renderedRightTab)}
+                  title={t(locale, 'common.close')}
+                  className="tv-modal-close !w-8 !h-8"
+                >
+                  <IconClose size={16} />
+                </button>
+              </div>
+            )}
 
-          {/* Watchlist + Symbol Details Card */}
-          {rightTab === 'watchlist' && (
+            {/* Right Sidebar Trading Panel */}
+            {renderedRightTab === 'trading' && (
+              <RightTradingPanel key="trading" onClose={() => setRightTab('trading')} />
+            )}
+
+            {/* Watchlist + Symbol Details Card */}
+            {renderedRightTab === 'watchlist' && (
             <div key="watchlist" className="tv-animate-symbol flex-1 flex flex-col min-h-0">
               {/* Top Watchlist Action Bar (+ Symbol, New Folder) */}
               <div
@@ -600,7 +642,7 @@ export function RightPanel() {
           )}
 
           {/* Alerts Content */}
-          {rightTab === 'alerts' && (
+          {renderedRightTab === 'alerts' && (
             <div key="alerts" className="tv-animate-symbol flex-1 flex flex-col min-h-0 overflow-y-auto p-3 gap-2.5">
               <button
                 type="button"
@@ -710,21 +752,21 @@ export function RightPanel() {
           )}
 
           {/* Data Window Content */}
-          {rightTab === 'dataWindow' && (
+          {renderedRightTab === 'dataWindow' && (
             <div key="dataWindow" className="tv-animate-symbol flex-1 flex flex-col min-h-0">
               <DataWindowPanel />
             </div>
           )}
 
           {/* Orderflow / Liquidation Content */}
-          {rightTab === 'orderflow' && (
+          {renderedRightTab === 'orderflow' && (
             <div key="orderflow" className="tv-animate-symbol flex-1 flex flex-col min-h-0">
               <OrderflowPanel />
             </div>
           )}
 
           {/* Object Tree Content */}
-          {rightTab === 'objects' && (
+          {renderedRightTab === 'objects' && (
             <div key="objects" className="tv-animate-symbol flex-1 flex flex-col min-h-0 overflow-y-auto p-3 gap-2">
               <div
                 className="text-[12px] font-semibold"
@@ -817,6 +859,7 @@ export function RightPanel() {
               )}
             </div>
           )}
+          </div>
         </div>
       )}
 

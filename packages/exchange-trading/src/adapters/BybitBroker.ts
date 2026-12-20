@@ -148,6 +148,8 @@ export class BybitBroker implements IExchangeBroker {
           totalEquity?: string;
           totalAvailableBalance?: string;
           totalPerpUPL?: string;
+          accountIMRate?: string;
+          accountMMRate?: string;
           coin?: Array<{
             coin: string;
             walletBalance: string;
@@ -191,7 +193,11 @@ export class BybitBroker implements IExchangeBroker {
               leverage?: string;
               tradeMode?: number;
               unrealisedPnl: string;
+              positionValue?: string;
               positionIM?: string;
+              positionMM?: string;
+              curRealisedPnl?: string;
+              cumRealisedPnl?: string;
               takeProfit?: string;
               stopLoss?: string;
               updatedTime?: string;
@@ -236,8 +242,12 @@ export class BybitBroker implements IExchangeBroker {
       .filter((p) => toNumber(p.size) > 0)
       .map((p) => {
         const qty = toNumber(p.size);
+        const entry = toNumber(p.avgPrice);
+        const mark = toNumber(p.markPrice);
         const upnl = toNumber(p.unrealisedPnl);
         const im = toNumber(p.positionIM);
+        const mm = toNumber(p.positionMM);
+        const posVal = toNumber(p.positionValue) || qty * (mark || entry);
         const side: 'long' | 'short' = p.side === 'Sell' ? 'short' : 'long';
         return {
           id: `${p.symbol}_${side}`,
@@ -246,13 +256,22 @@ export class BybitBroker implements IExchangeBroker {
           marketType: 'futures',
           side,
           quantity: qty,
-          entryPrice: toNumber(p.avgPrice),
-          markPrice: toNumber(p.markPrice),
+          entryPrice: entry,
+          markPrice: mark,
           liquidationPrice: toNumber(p.liqPrice) || undefined,
           leverage: toNumber(p.leverage, 1),
           marginMode: p.tradeMode === 1 ? 'isolated' : 'cross',
           unrealizedPnl: upnl,
           unrealizedPnlPercent: im > 0 ? (upnl / im) * 100 : 0,
+          positionValue: posVal || undefined,
+          initialMargin: im || undefined,
+          maintenanceMargin: mm || undefined,
+          realizedPnl:
+            p.curRealisedPnl !== undefined
+              ? toNumber(p.curRealisedPnl)
+              : p.cumRealisedPnl !== undefined
+                ? toNumber(p.cumRealisedPnl)
+                : undefined,
           takeProfit: toNumber(p.takeProfit) || undefined,
           stopLoss: toNumber(p.stopLoss) || undefined,
           updatedAt: toNumber(p.updatedTime, fetchedAt),
@@ -312,6 +331,10 @@ export class BybitBroker implements IExchangeBroker {
       totalEquity: toNumber(acct?.totalEquity),
       availableBalance: toNumber(acct?.totalAvailableBalance),
       unrealizedPnl: toNumber(acct?.totalPerpUPL),
+      initialMarginRate:
+        acct?.accountIMRate !== undefined ? toNumber(acct.accountIMRate) * 100 : undefined,
+      maintenanceMarginRate:
+        acct?.accountMMRate !== undefined ? toNumber(acct.accountMMRate) * 100 : undefined,
       balances,
       positions,
       openOrders,
@@ -405,15 +428,39 @@ export class BybitBroker implements IExchangeBroker {
   public async closePosition(params: {
     position: ExchangePosition;
     quantity?: number;
+    price?: number;
+    type?: 'market' | 'limit';
   }): Promise<ExchangeOrder> {
+    const orderType = params.type === 'limit' && params.price ? 'limit' : 'market';
     return this.placeOrder({
       symbol: params.position.exchangeSymbol || params.position.symbol,
       marketType: 'futures',
       side: params.position.side === 'long' ? 'sell' : 'buy',
-      type: 'market',
+      type: orderType,
       quantity: params.quantity ?? params.position.quantity,
+      price: orderType === 'limit' ? params.price : undefined,
       reduceOnly: true,
     });
+  }
+
+  public async setPositionTpSl(params: {
+    position: ExchangePosition;
+    takeProfit?: number;
+    stopLoss?: number;
+  }): Promise<void> {
+    const body: Record<string, unknown> = {
+      category: 'linear',
+      symbol: this.toPair(params.position.exchangeSymbol || params.position.symbol),
+      positionIdx: 0,
+      tpslMode: 'Full',
+    };
+    if (params.takeProfit !== undefined) {
+      body.takeProfit = params.takeProfit > 0 ? formatNumberParam(params.takeProfit) : '0';
+    }
+    if (params.stopLoss !== undefined) {
+      body.stopLoss = params.stopLoss > 0 ? formatNumberParam(params.stopLoss) : '0';
+    }
+    await this.signedRequest('POST', '/v5/position/trading-stop', undefined, body, [34040]);
   }
 
   public async setLeverage(params: {
@@ -421,7 +468,7 @@ export class BybitBroker implements IExchangeBroker {
     leverage: number;
     marginMode?: MarginMode;
   }): Promise<void> {
-    const levStr = String(Math.max(1, Math.min(100, Math.round(params.leverage))));
+    const levStr = String(Math.max(1, Math.round(params.leverage)));
     await this.signedRequest(
       'POST',
       '/v5/position/set-leverage',

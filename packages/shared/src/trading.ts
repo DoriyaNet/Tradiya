@@ -53,6 +53,11 @@ export interface ExchangePosition {
   marginMode?: MarginMode;
   unrealizedPnl: number;
   unrealizedPnlPercent: number;
+  positionValue?: number;
+  initialMargin?: number;
+  maintenanceMargin?: number;
+  realizedPnl?: number;
+  breakEvenPrice?: number;
   takeProfit?: number;
   stopLoss?: number;
   updatedAt: number;
@@ -106,6 +111,8 @@ export interface ExchangeAccountSnapshot {
   totalEquity: number;
   availableBalance: number;
   unrealizedPnl: number;
+  initialMarginRate?: number;
+  maintenanceMarginRate?: number;
   balances: ExchangeAssetBalance[];
   positions: ExchangePosition[];
   openOrders: ExchangeOrder[];

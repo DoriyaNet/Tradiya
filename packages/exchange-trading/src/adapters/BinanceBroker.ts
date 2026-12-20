@@ -216,9 +216,9 @@ export class BinanceBroker implements IExchangeBroker {
           const entry = toNumber(p.entryPrice);
           const mark = toNumber(p.markPrice);
           const upnl = toNumber(p.unRealizedProfit);
-          const notional = Math.abs(amt) * entry;
+          const notional = Math.abs(amt) * (mark || entry);
           const lev = toNumber(p.leverage, 1);
-          const margin = lev > 0 ? notional / lev : notional;
+          const margin = lev > 0 ? (Math.abs(amt) * entry) / lev : Math.abs(amt) * entry;
           return {
             id: `${p.symbol}_${amt > 0 ? 'long' : 'short'}`,
             symbol: normalizeExchangeSymbol(p.symbol),
@@ -234,6 +234,8 @@ export class BinanceBroker implements IExchangeBroker {
               p.marginType?.toLowerCase() === 'isolated' ? 'isolated' : 'cross',
             unrealizedPnl: upnl,
             unrealizedPnlPercent: margin > 0 ? (upnl / margin) * 100 : 0,
+            positionValue: notional || undefined,
+            initialMargin: margin || undefined,
             updatedAt: p.updateTime ?? fetchedAt,
           };
         });
@@ -537,17 +539,48 @@ export class BinanceBroker implements IExchangeBroker {
   public async closePosition(params: {
     position: ExchangePosition;
     quantity?: number;
+    price?: number;
+    type?: 'market' | 'limit';
   }): Promise<ExchangeOrder> {
     const closeSide = params.position.side === 'long' ? 'sell' : 'buy';
     const qty = params.quantity ?? params.position.quantity;
+    const orderType = params.type === 'limit' && params.price ? 'limit' : 'market';
     return this.placeOrder({
       symbol: params.position.exchangeSymbol || params.position.symbol,
       marketType: 'futures',
       side: closeSide,
-      type: 'market',
+      type: orderType,
       quantity: qty,
+      price: orderType === 'limit' ? params.price : undefined,
       reduceOnly: true,
     });
+  }
+
+  public async setPositionTpSl(params: {
+    position: ExchangePosition;
+    takeProfit?: number;
+    stopLoss?: number;
+  }): Promise<void> {
+    const pair = this.toPair(params.position.exchangeSymbol || params.position.symbol);
+    const closeSide = params.position.side === 'long' ? 'SELL' : 'BUY';
+    if (params.takeProfit && params.takeProfit > 0) {
+      await this.signedRequest('futures', 'POST', '/fapi/v1/order', {
+        symbol: pair,
+        side: closeSide,
+        type: 'TAKE_PROFIT_MARKET',
+        stopPrice: formatNumberParam(params.takeProfit),
+        closePosition: 'true',
+      });
+    }
+    if (params.stopLoss && params.stopLoss > 0) {
+      await this.signedRequest('futures', 'POST', '/fapi/v1/order', {
+        symbol: pair,
+        side: closeSide,
+        type: 'STOP_MARKET',
+        stopPrice: formatNumberParam(params.stopLoss),
+        closePosition: 'true',
+      });
+    }
   }
 
   public async setLeverage(params: {
@@ -571,7 +604,7 @@ export class BinanceBroker implements IExchangeBroker {
     }
     await this.signedRequest('futures', 'POST', '/fapi/v1/leverage', {
       symbol: pair,
-      leverage: Math.max(1, Math.min(125, Math.round(params.leverage))),
+      leverage: Math.max(1, Math.round(params.leverage)),
     });
   }
 }

@@ -100,7 +100,14 @@ export const paperEngine = new PaperTradingEngine(100_000);
 // Registry of live ChartEngine instances for cross-chart sync, screenshot export, and benchmarks
 export const chartInstanceRegistry = new Map<string, ChartEngine>();
 
-export type RightTab = 'watchlist' | 'alerts' | 'dataWindow' | 'objects' | 'orderflow' | null;
+export type RightTab =
+  | 'watchlist'
+  | 'trading'
+  | 'alerts'
+  | 'dataWindow'
+  | 'objects'
+  | 'orderflow'
+  | null;
 export type BottomTab = 'pine' | 'trading' | null;
 
 export interface ActiveCrosshairData {
@@ -531,8 +538,14 @@ export interface WorkspaceStoreState {
   }) => Promise<void>;
   closeExchangePosition: (
     position: ExchangePosition,
-    quantity?: number,
+    opts?: { quantity?: number; price?: number; type?: 'market' | 'limit' },
   ) => Promise<ExchangeOrder>;
+  closeAllExchangePositions: () => Promise<void>;
+  reverseExchangePosition: (position: ExchangePosition) => Promise<ExchangeOrder>;
+  setExchangePositionTpSl: (
+    position: ExchangePosition,
+    params: { takeProfit?: number; stopLoss?: number },
+  ) => Promise<void>;
   setExchangeLeverage: (params: {
     symbol: string;
     leverage: number;
@@ -1407,15 +1420,70 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     void get().refreshActiveExchangeSnapshot(profile.id);
   },
 
-  closeExchangePosition: async (position, quantity) => {
+  closeExchangePosition: async (position, opts) => {
     const s = get();
     const profile = s.exchangeAccounts.find((a) => a.id === s.activeTradingAccountId);
     if (!profile) throw new Error('No active exchange account selected.');
     const fetchFn = createExchangeApiFetch(s.appearance.proxyUrl);
     const broker = createExchangeBroker(profile, { fetchFn });
-    const order = await broker.closePosition({ position, quantity });
+    const order = await broker.closePosition({
+      position,
+      quantity: opts?.quantity,
+      price: opts?.price,
+      type: opts?.type,
+    });
     void get().refreshActiveExchangeSnapshot(profile.id);
     return order;
+  },
+
+  closeAllExchangePositions: async () => {
+    const s = get();
+    const profile = s.exchangeAccounts.find((a) => a.id === s.activeTradingAccountId);
+    if (!profile) throw new Error('No active exchange account selected.');
+    const snap = s.exchangeSnapshots[profile.id];
+    const positions = snap?.positions ?? [];
+    if (positions.length === 0) return;
+    const fetchFn = createExchangeApiFetch(s.appearance.proxyUrl);
+    const broker = createExchangeBroker(profile, { fetchFn });
+    await Promise.all(
+      positions.map((pos) =>
+        broker.closePosition({ position: pos, type: 'market' }),
+      ),
+    );
+    void get().refreshActiveExchangeSnapshot(profile.id);
+  },
+
+  reverseExchangePosition: async (position) => {
+    const s = get();
+    const profile = s.exchangeAccounts.find((a) => a.id === s.activeTradingAccountId);
+    if (!profile) throw new Error('No active exchange account selected.');
+    const fetchFn = createExchangeApiFetch(s.appearance.proxyUrl);
+    const broker = createExchangeBroker(profile, { fetchFn });
+    await broker.closePosition({ position, type: 'market' });
+    const order = await broker.placeOrder({
+      symbol: position.exchangeSymbol || position.symbol,
+      marketType: 'futures',
+      side: position.side === 'long' ? 'sell' : 'buy',
+      type: 'market',
+      quantity: position.quantity,
+      marginMode: position.marginMode,
+    });
+    void get().refreshActiveExchangeSnapshot(profile.id);
+    return order;
+  },
+
+  setExchangePositionTpSl: async (position, params) => {
+    const s = get();
+    const profile = s.exchangeAccounts.find((a) => a.id === s.activeTradingAccountId);
+    if (!profile) throw new Error('No active exchange account selected.');
+    const fetchFn = createExchangeApiFetch(s.appearance.proxyUrl);
+    const broker = createExchangeBroker(profile, { fetchFn });
+    await broker.setPositionTpSl({
+      position,
+      takeProfit: params.takeProfit,
+      stopLoss: params.stopLoss,
+    });
+    void get().refreshActiveExchangeSnapshot(profile.id);
   },
 
   setExchangeLeverage: async (params) => {

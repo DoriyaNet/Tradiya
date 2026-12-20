@@ -36,7 +36,14 @@ export interface IExchangeBroker {
   closePosition(params: {
     position: ExchangePosition;
     quantity?: number;
+    price?: number;
+    type?: 'market' | 'limit';
   }): Promise<ExchangeOrder>;
+  setPositionTpSl(params: {
+    position: ExchangePosition;
+    takeProfit?: number;
+    stopLoss?: number;
+  }): Promise<void>;
   setLeverage(params: {
     symbol: string;
     leverage: number;

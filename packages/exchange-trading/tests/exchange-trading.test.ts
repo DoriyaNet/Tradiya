@@ -189,10 +189,12 @@ describe('exchange adapters signing & operations', () => {
     const nowMs = 1700000002000;
     const iso = new Date(nowMs).toISOString();
     let capturedHeaders: Record<string, string> = {};
+    let capturedBody = '';
 
     const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       capturedHeaders = (init?.headers ?? {}) as Record<string, string>;
+      capturedBody = typeof init?.body === 'string' ? init.body : '';
       if (url.includes('/api/v5/account/balance')) {
         return mockJsonResponse({
           code: '0',
@@ -239,10 +241,12 @@ describe('exchange adapters signing & operations', () => {
   it('BybitBroker signs V5 payload and ignores 110043 leverage error', async () => {
     const nowMs = 1700000003000;
     let capturedHeaders: Record<string, string> = {};
+    let capturedBody = '';
 
     const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       capturedHeaders = (init?.headers ?? {}) as Record<string, string>;
+      capturedBody = typeof init?.body === 'string' ? init.body : '';
       if (url.includes('/v5/account/wallet-balance')) {
         return mockJsonResponse({
           retCode: 0,
@@ -256,6 +260,48 @@ describe('exchange adapters signing & operations', () => {
           retMsg: 'leverage not modified',
           result: {},
         });
+      }
+      if (url.includes('/v5/position/trading-stop')) {
+        return mockJsonResponse({
+          retCode: 0,
+          retMsg: 'OK',
+          result: {},
+        });
+      }
+      if (url.includes('/v5/order/create')) {
+        return mockJsonResponse({
+          retCode: 0,
+          retMsg: 'OK',
+          result: { orderId: 'bybit-close-1' },
+        });
+      }
+      if (url.includes('/v5/position/list')) {
+        return mockJsonResponse({
+          retCode: 0,
+          retMsg: 'OK',
+          result: {
+            list: [
+              {
+                symbol: 'BTCUSDT',
+                side: 'Sell',
+                size: '0.1',
+                avgPrice: '46755',
+                markPrice: '46500',
+                liqPrice: '48270',
+                leverage: '150',
+                tradeMode: 0,
+                positionValue: '4650',
+                positionIM: '35.27',
+                positionMM: '18.83',
+                unrealisedPnl: '25.5',
+                curRealisedPnl: '-0.48',
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes('/v5/order/realtime') || url.includes('/v5/execution/list')) {
+        return mockJsonResponse({ retCode: 0, retMsg: 'OK', result: { list: [] } });
       }
       return mockJsonResponse({ retCode: 10001, retMsg: 'bad param', result: {} }, 400);
     }) as unknown as typeof fetch;
@@ -277,15 +323,68 @@ describe('exchange adapters signing & operations', () => {
     await expect(
       broker.setLeverage({ symbol: 'ETHUSDT', leverage: 5 }),
     ).resolves.toBeUndefined();
+
+    await expect(
+      broker.setLeverage({ symbol: 'BTCUSDT', leverage: 150 }),
+    ).resolves.toBeUndefined();
+    expect(JSON.parse(capturedBody)).toMatchObject({
+      category: 'linear',
+      symbol: 'BTCUSDT',
+      buyLeverage: '150',
+      sellLeverage: '150',
+    });
+
+    const snap = await broker.fetchSnapshot('futures');
+    expect(snap.positions).toHaveLength(1);
+    expect(snap.positions[0]).toMatchObject({
+      symbol: 'BTCUSDT',
+      side: 'short',
+      positionValue: 4650,
+      initialMargin: 35.27,
+      maintenanceMargin: 18.83,
+      realizedPnl: -0.48,
+      leverage: 150,
+    });
+
+    await expect(
+      broker.setPositionTpSl({
+        position: snap.positions[0],
+        takeProfit: 44000,
+        stopLoss: 47400,
+      }),
+    ).resolves.toBeUndefined();
+    expect(JSON.parse(capturedBody)).toMatchObject({
+      category: 'linear',
+      symbol: 'BTCUSDT',
+      takeProfit: '44000',
+      stopLoss: '47400',
+    });
+
+    const closeOrd = await broker.closePosition({
+      position: snap.positions[0],
+      type: 'limit',
+      price: 46000,
+      quantity: 0.05,
+    });
+    expect(closeOrd.id).toBe('bybit-close-1');
+    expect(JSON.parse(capturedBody)).toMatchObject({
+      side: 'Buy',
+      orderType: 'Limit',
+      price: '46000',
+      qty: '0.05',
+      reduceOnly: true,
+    });
   });
 
   it('BitgetBroker signs v2 base64 header and parses error responses', async () => {
     const nowMs = 1700000004000;
     let capturedHeaders: Record<string, string> = {};
+    let capturedBody = '';
 
     const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       capturedHeaders = (init?.headers ?? {}) as Record<string, string>;
+      capturedBody = typeof init?.body === 'string' ? init.body : '';
       if (url.includes('/api/v2/mix/account/accounts')) {
         return mockJsonResponse({
           code: '00000',
@@ -317,10 +416,12 @@ describe('exchange adapters signing & operations', () => {
     const nowMs = 1700000005000;
     const tsSec = String(Math.floor(nowMs / 1000));
     let capturedHeaders: Record<string, string> = {};
+    let capturedBody = '';
 
     const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       capturedHeaders = (init?.headers ?? {}) as Record<string, string>;
+      capturedBody = typeof init?.body === 'string' ? init.body : '';
       if (url.includes('/api/v4/futures/usdt/accounts')) {
         return mockJsonResponse({
           total: '1500',

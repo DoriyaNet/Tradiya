@@ -13,6 +13,7 @@ export interface PendingOrderConfirm {
   account: ExchangeAccountProfile;
   request: ExchangePlaceOrderRequest;
   referencePrice: number;
+  existingPositionLeverage?: number;
 }
 
 interface OrderConfirmModalProps {
@@ -47,9 +48,15 @@ export function OrderConfirmModal({
 
   if (!mounted || !current) return null;
 
-  const { account, request, referencePrice } = current;
+  const { account, request, referencePrice, existingPositionLeverage } = current;
   const meta = getExchangeBrokerMeta(account.exchange);
   const isBuy = request.side === 'buy';
+  const willChangePositionLeverage =
+    existingPositionLeverage !== undefined &&
+    request.marketType === 'futures' &&
+    request.leverage !== undefined &&
+    request.leverage !== existingPositionLeverage &&
+    !request.reduceOnly;
   const execPrice =
     request.type === 'market'
       ? referencePrice
@@ -109,6 +116,21 @@ export function OrderConfirmModal({
               ? t(locale, 'exchange.confirmWarnTestnet')
               : t(locale, 'exchange.confirmWarnLive')}
           </div>
+
+          {willChangePositionLeverage && (
+            <div
+              className="px-3 py-2 rounded-lg text-[12px] font-medium"
+              style={{
+                backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                border: '1px solid rgba(245, 158, 11, 0.45)',
+                color: '#F59E0B',
+              }}
+            >
+              {locale === 'zh-CN'
+                ? `注意：交易所合约杠杆按标的共享。提交本订单将同时把现有持仓杠杆从 ${existingPositionLeverage}x 修改为 ${request.leverage}x。`
+                : `Note: Futures leverage is shared per symbol on the exchange. Submitting this order will also change your open position leverage from ${existingPositionLeverage}x to ${request.leverage}x.`}
+            </div>
+          )}
 
           <div
             className="rounded-lg p-3.5 flex flex-col gap-2 tabular-nums"

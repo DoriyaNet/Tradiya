@@ -216,8 +216,12 @@ export class GateBroker implements IExchangeBroker {
       const positions: ExchangePosition[] = (posRows ?? [])
         .filter((p) => p.size !== 0)
         .map((p) => {
+          const qty = Math.abs(p.size);
+          const entry = toNumber(p.entry_price);
+          const mark = toNumber(p.mark_price);
           const pnl = toNumber(p.unrealised_pnl);
           const margin = toNumber(p.margin);
+          const posVal = qty * (mark || entry);
           const side: 'long' | 'short' = p.size > 0 ? 'long' : 'short';
           return {
             id: `${p.contract}_${side}`,
@@ -225,14 +229,16 @@ export class GateBroker implements IExchangeBroker {
             exchangeSymbol: p.contract,
             marketType: 'futures',
             side,
-            quantity: Math.abs(p.size),
-            entryPrice: toNumber(p.entry_price),
-            markPrice: toNumber(p.mark_price),
+            quantity: qty,
+            entryPrice: entry,
+            markPrice: mark,
             liquidationPrice: toNumber(p.liq_price) || undefined,
             leverage: toNumber(p.leverage, 1),
             marginMode: toNumber(p.leverage) === 0 ? 'cross' : 'isolated',
             unrealizedPnl: pnl,
             unrealizedPnlPercent: margin > 0 ? (pnl / margin) * 100 : 0,
+            positionValue: posVal || undefined,
+            initialMargin: margin || undefined,
             updatedAt: p.update_time ? p.update_time * 1000 : fetchedAt,
           };
         });
@@ -480,15 +486,40 @@ export class GateBroker implements IExchangeBroker {
   public async closePosition(params: {
     position: ExchangePosition;
     quantity?: number;
+    price?: number;
+    type?: 'market' | 'limit';
   }): Promise<ExchangeOrder> {
+    const orderType = params.type === 'limit' && params.price ? 'limit' : 'market';
     return this.placeOrder({
       symbol: params.position.exchangeSymbol || params.position.symbol,
       marketType: 'futures',
       side: params.position.side === 'long' ? 'sell' : 'buy',
-      type: 'market',
+      type: orderType,
       quantity: params.quantity ?? params.position.quantity,
+      price: orderType === 'limit' ? params.price : undefined,
       reduceOnly: true,
     });
+  }
+
+  public async setPositionTpSl(params: {
+    position: ExchangePosition;
+    takeProfit?: number;
+    stopLoss?: number;
+  }): Promise<void> {
+    const contract = this.toPair(params.position.exchangeSymbol || params.position.symbol);
+    const isLong = params.position.side === 'long';
+    if (params.takeProfit && params.takeProfit > 0) {
+      await this.signedRequest('futures', 'POST', '/api/v4/futures/usdt/price_orders', undefined, {
+        initial: { contract, size: 0, price: '0', close: true, tif: 'ioc', reduce_only: true },
+        trigger: { strategy_type: 0, price_type: 1, price: formatNumberParam(params.takeProfit), rule: isLong ? 1 : 2 },
+      });
+    }
+    if (params.stopLoss && params.stopLoss > 0) {
+      await this.signedRequest('futures', 'POST', '/api/v4/futures/usdt/price_orders', undefined, {
+        initial: { contract, size: 0, price: '0', close: true, tif: 'ioc', reduce_only: true },
+        trigger: { strategy_type: 0, price_type: 1, price: formatNumberParam(params.stopLoss), rule: isLong ? 2 : 1 },
+      });
+    }
   }
 
   public async setLeverage(params: {
@@ -500,7 +531,7 @@ export class GateBroker implements IExchangeBroker {
     const lev =
       params.marginMode === 'cross'
         ? 0
-        : Math.max(1, Math.min(100, Math.round(params.leverage)));
+        : Math.max(1, Math.round(params.leverage));
     await this.signedRequest(
       'futures',
       'POST',

@@ -215,6 +215,11 @@ export class OkxBroker implements IExchangeBroker {
       .filter((p) => toNumber(p.pos) !== 0)
       .map((p) => {
         const rawPos = toNumber(p.pos);
+        const qty = Math.abs(rawPos);
+        const entry = toNumber(p.avgPx);
+        const mark = toNumber(p.markPx);
+        const lev = toNumber(p.lever, 1);
+        const posVal = qty * (mark || entry);
         const side: 'long' | 'short' =
           p.posSide === 'short' || (p.posSide === 'net' && rawPos < 0)
             ? 'short'
@@ -225,14 +230,16 @@ export class OkxBroker implements IExchangeBroker {
           exchangeSymbol: p.instId,
           marketType: 'futures',
           side,
-          quantity: Math.abs(rawPos),
-          entryPrice: toNumber(p.avgPx),
-          markPrice: toNumber(p.markPx),
+          quantity: qty,
+          entryPrice: entry,
+          markPrice: mark,
           liquidationPrice: toNumber(p.liqPx) || undefined,
-          leverage: toNumber(p.lever, 1),
+          leverage: lev,
           marginMode: p.mgnMode === 'isolated' ? 'isolated' : 'cross',
           unrealizedPnl: toNumber(p.upl),
           unrealizedPnlPercent: toNumber(p.uplRatio) * 100,
+          positionValue: posVal || undefined,
+          initialMargin: lev > 0 ? posVal / lev : undefined,
           updatedAt: toNumber(p.uTime, fetchedAt),
         };
       });
@@ -450,7 +457,21 @@ export class OkxBroker implements IExchangeBroker {
   public async closePosition(params: {
     position: ExchangePosition;
     quantity?: number;
+    price?: number;
+    type?: 'market' | 'limit';
   }): Promise<ExchangeOrder> {
+    if (params.type === 'limit' && params.price) {
+      return this.placeOrder({
+        symbol: params.position.exchangeSymbol || params.position.symbol,
+        marketType: 'futures',
+        side: params.position.side === 'long' ? 'sell' : 'buy',
+        type: 'limit',
+        quantity: params.quantity ?? params.position.quantity,
+        price: params.price,
+        reduceOnly: true,
+        marginMode: params.position.marginMode,
+      });
+    }
     if (params.quantity && params.quantity < params.position.quantity) {
       return this.placeOrder({
         symbol: params.position.exchangeSymbol || params.position.symbol,
@@ -486,6 +507,31 @@ export class OkxBroker implements IExchangeBroker {
     };
   }
 
+  public async setPositionTpSl(params: {
+    position: ExchangePosition;
+    takeProfit?: number;
+    stopLoss?: number;
+  }): Promise<void> {
+    const instId = this.toInstId(params.position.exchangeSymbol || params.position.symbol, 'futures');
+    const body: Record<string, unknown> = {
+      instId,
+      tdMode: params.position.marginMode ?? 'cross',
+      side: params.position.side === 'long' ? 'sell' : 'buy',
+      ordType: 'conditional',
+      closeFraction: '1',
+      reduceOnly: true,
+    };
+    if (params.takeProfit && params.takeProfit > 0) {
+      body.tpTriggerPx = formatNumberParam(params.takeProfit);
+      body.tpOrdPx = '-1';
+    }
+    if (params.stopLoss && params.stopLoss > 0) {
+      body.slTriggerPx = formatNumberParam(params.stopLoss);
+      body.slOrdPx = '-1';
+    }
+    await this.signedRequest('POST', '/api/v5/trade/order-algo', undefined, body);
+  }
+
   public async setLeverage(params: {
     symbol: string;
     leverage: number;
@@ -494,7 +540,7 @@ export class OkxBroker implements IExchangeBroker {
     const instId = this.toInstId(params.symbol, 'futures');
     await this.signedRequest('POST', '/api/v5/account/set-leverage', undefined, {
       instId,
-      lever: String(Math.max(1, Math.min(125, Math.round(params.leverage)))),
+      lever: String(Math.max(1, Math.round(params.leverage))),
       mgnMode: params.marginMode ?? 'cross',
     });
   }

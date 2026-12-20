@@ -224,8 +224,12 @@ export class BitgetBroker implements IExchangeBroker {
       const positions: ExchangePosition[] = (posRows ?? [])
         .filter((p) => toNumber(p.total) > 0)
         .map((p) => {
+          const qty = toNumber(p.total);
+          const entry = toNumber(p.openPriceAvg);
+          const mark = toNumber(p.markPrice);
           const upnl = toNumber(p.unrealizedPL);
           const margin = toNumber(p.marginSize);
+          const posVal = qty * (mark || entry);
           const side: 'long' | 'short' = p.holdSide === 'short' ? 'short' : 'long';
           return {
             id: `${p.symbol}_${side}`,
@@ -233,14 +237,16 @@ export class BitgetBroker implements IExchangeBroker {
             exchangeSymbol: p.symbol,
             marketType: 'futures',
             side,
-            quantity: toNumber(p.total),
-            entryPrice: toNumber(p.openPriceAvg),
-            markPrice: toNumber(p.markPrice),
+            quantity: qty,
+            entryPrice: entry,
+            markPrice: mark,
             liquidationPrice: toNumber(p.liquidationPrice) || undefined,
             leverage: toNumber(p.leverage, 1),
             marginMode: p.marginMode === 'isolated' ? 'isolated' : 'cross',
             unrealizedPnl: upnl,
             unrealizedPnlPercent: margin > 0 ? (upnl / margin) * 100 : 0,
+            positionValue: posVal || undefined,
+            initialMargin: margin || undefined,
             updatedAt: toNumber(p.uTime, fetchedAt),
           };
         });
@@ -513,16 +519,49 @@ export class BitgetBroker implements IExchangeBroker {
   public async closePosition(params: {
     position: ExchangePosition;
     quantity?: number;
+    price?: number;
+    type?: 'market' | 'limit';
   }): Promise<ExchangeOrder> {
+    const orderType = params.type === 'limit' && params.price ? 'limit' : 'market';
     return this.placeOrder({
       symbol: params.position.exchangeSymbol || params.position.symbol,
       marketType: 'futures',
       side: params.position.side === 'long' ? 'sell' : 'buy',
-      type: 'market',
+      type: orderType,
       quantity: params.quantity ?? params.position.quantity,
+      price: orderType === 'limit' ? params.price : undefined,
       reduceOnly: true,
       marginMode: params.position.marginMode,
     });
+  }
+
+  public async setPositionTpSl(params: {
+    position: ExchangePosition;
+    takeProfit?: number;
+    stopLoss?: number;
+  }): Promise<void> {
+    const symbol = this.toPair(params.position.exchangeSymbol || params.position.symbol);
+    const holdSide = params.position.side;
+    if (params.takeProfit && params.takeProfit > 0) {
+      await this.signedRequest('POST', '/api/v2/mix/order/place-tpsl-order', undefined, {
+        symbol,
+        productType: FUTURES_PRODUCT_TYPE,
+        marginCoin: 'USDT',
+        planType: 'pos_profit',
+        holdSide,
+        triggerPrice: formatNumberParam(params.takeProfit),
+      });
+    }
+    if (params.stopLoss && params.stopLoss > 0) {
+      await this.signedRequest('POST', '/api/v2/mix/order/place-tpsl-order', undefined, {
+        symbol,
+        productType: FUTURES_PRODUCT_TYPE,
+        marginCoin: 'USDT',
+        planType: 'pos_loss',
+        holdSide,
+        triggerPrice: formatNumberParam(params.stopLoss),
+      });
+    }
   }
 
   public async setLeverage(params: {
@@ -534,7 +573,7 @@ export class BitgetBroker implements IExchangeBroker {
       symbol: this.toPair(params.symbol),
       productType: FUTURES_PRODUCT_TYPE,
       marginCoin: 'USDT',
-      leverage: String(Math.max(1, Math.min(125, Math.round(params.leverage)))),
+      leverage: String(Math.max(1, Math.round(params.leverage))),
     });
   }
 }
