@@ -526,25 +526,36 @@ export interface WorkspaceStoreState {
   removeExchangeAccount: (id: string) => Promise<void>;
   testExchangeAccount: (profile: ExchangeAccountProfile) => Promise<ExchangeTestResult>;
   refreshActiveExchangeSnapshot: (accountId?: string) => Promise<void>;
+  refreshAllExchangeSnapshots: (force?: boolean) => Promise<void>;
   placeExchangeOrder: (req: ExchangePlaceOrderRequest) => Promise<ExchangeOrder>;
   cancelExchangeOrder: (params: {
     symbol: string;
     orderId: string;
     marketType: TradingMarketType;
+    accountId?: string;
   }) => Promise<void>;
   cancelAllExchangeOrders: (params: {
     symbol?: string;
     marketType: TradingMarketType;
+    accountId?: string;
   }) => Promise<void>;
   closeExchangePosition: (
     position: ExchangePosition,
-    opts?: { quantity?: number; price?: number; type?: 'market' | 'limit' },
+    opts?: {
+      quantity?: number;
+      price?: number;
+      type?: 'market' | 'limit';
+      accountId?: string;
+    },
   ) => Promise<ExchangeOrder>;
-  closeAllExchangePositions: () => Promise<void>;
-  reverseExchangePosition: (position: ExchangePosition) => Promise<ExchangeOrder>;
+  closeAllExchangePositions: (accountId?: string) => Promise<void>;
+  reverseExchangePosition: (
+    position: ExchangePosition,
+    accountId?: string,
+  ) => Promise<ExchangeOrder>;
   setExchangePositionTpSl: (
     position: ExchangePosition,
-    params: { takeProfit?: number; stopLoss?: number },
+    params: { takeProfit?: number; stopLoss?: number; accountId?: string },
   ) => Promise<void>;
   setExchangeLeverage: (params: {
     symbol: string;
@@ -1389,6 +1400,66 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     }
   },
 
+  refreshAllExchangeSnapshots: async (force = false) => {
+    const s = get();
+    const accounts = s.exchangeAccounts;
+    if (accounts.length === 0) return;
+    const now = Date.now();
+    const targets = force
+      ? accounts
+      : accounts.filter((a) => {
+          const snap = s.exchangeSnapshots[a.id];
+          return !snap || now - snap.fetchedAt > 4000;
+        });
+    if (targets.length === 0) return;
+    set({ exchangeSyncing: true });
+    const fetchFn = createExchangeApiFetch(s.appearance.proxyUrl);
+    await Promise.all(
+      targets.map(async (profile) => {
+        const marketType = get().activeTradingMarketType ?? profile.marketType;
+        try {
+          const broker = createExchangeBroker(profile, { fetchFn });
+          const snapshot = await broker.fetchSnapshot(marketType);
+          set((prev) => ({
+            exchangeSnapshots: {
+              ...prev.exchangeSnapshots,
+              [profile.id]: snapshot,
+            },
+            exchangeAccounts: prev.exchangeAccounts.map((a) =>
+              a.id === profile.id ? { ...a, lastConnectedAt: snapshot.fetchedAt } : a,
+            ),
+          }));
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          set((prev) => ({
+            exchangeSnapshots: {
+              ...prev.exchangeSnapshots,
+              [profile.id]: {
+                ...(prev.exchangeSnapshots[profile.id] ?? {
+                  accountId: profile.id,
+                  exchange: profile.exchange,
+                  marketType,
+                  testnet: profile.testnet,
+                  quoteAsset: 'USDT',
+                  totalEquity: 0,
+                  availableBalance: 0,
+                  unrealizedPnl: 0,
+                  balances: [],
+                  positions: [],
+                  openOrders: [],
+                  recentTrades: [],
+                  fetchedAt: Date.now(),
+                }),
+                error: msg,
+              },
+            },
+          }));
+        }
+      }),
+    );
+    set({ exchangeSyncing: false });
+  },
+
   placeExchangeOrder: async (req) => {
     const s = get();
     const profile = s.exchangeAccounts.find((a) => a.id === s.activeTradingAccountId);
@@ -1402,7 +1473,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
 
   cancelExchangeOrder: async (params) => {
     const s = get();
-    const profile = s.exchangeAccounts.find((a) => a.id === s.activeTradingAccountId);
+    const targetId = params.accountId ?? s.activeTradingAccountId;
+    const profile = s.exchangeAccounts.find((a) => a.id === targetId);
     if (!profile) throw new Error('No active exchange account selected.');
     const fetchFn = createExchangeApiFetch(s.appearance.proxyUrl);
     const broker = createExchangeBroker(profile, { fetchFn });
@@ -1412,7 +1484,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
 
   cancelAllExchangeOrders: async (params) => {
     const s = get();
-    const profile = s.exchangeAccounts.find((a) => a.id === s.activeTradingAccountId);
+    const targetId = params.accountId ?? s.activeTradingAccountId;
+    const profile = s.exchangeAccounts.find((a) => a.id === targetId);
     if (!profile) throw new Error('No active exchange account selected.');
     const fetchFn = createExchangeApiFetch(s.appearance.proxyUrl);
     const broker = createExchangeBroker(profile, { fetchFn });
@@ -1422,7 +1495,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
 
   closeExchangePosition: async (position, opts) => {
     const s = get();
-    const profile = s.exchangeAccounts.find((a) => a.id === s.activeTradingAccountId);
+    const targetId = opts?.accountId ?? s.activeTradingAccountId;
+    const profile = s.exchangeAccounts.find((a) => a.id === targetId);
     if (!profile) throw new Error('No active exchange account selected.');
     const fetchFn = createExchangeApiFetch(s.appearance.proxyUrl);
     const broker = createExchangeBroker(profile, { fetchFn });
@@ -1436,26 +1510,39 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     return order;
   },
 
-  closeAllExchangePositions: async () => {
+  closeAllExchangePositions: async (accountId) => {
     const s = get();
-    const profile = s.exchangeAccounts.find((a) => a.id === s.activeTradingAccountId);
-    if (!profile) throw new Error('No active exchange account selected.');
-    const snap = s.exchangeSnapshots[profile.id];
-    const positions = snap?.positions ?? [];
-    if (positions.length === 0) return;
     const fetchFn = createExchangeApiFetch(s.appearance.proxyUrl);
+    if (accountId === 'all') {
+      await Promise.all(
+        s.exchangeAccounts.map(async (profile) => {
+          const positions = s.exchangeSnapshots[profile.id]?.positions ?? [];
+          if (positions.length === 0) return;
+          const broker = createExchangeBroker(profile, { fetchFn });
+          await Promise.all(
+            positions.map((pos) => broker.closePosition({ position: pos, type: 'market' })),
+          );
+        }),
+      );
+      void get().refreshAllExchangeSnapshots(true);
+      return;
+    }
+    const targetId = accountId ?? s.activeTradingAccountId;
+    const profile = s.exchangeAccounts.find((a) => a.id === targetId);
+    if (!profile) throw new Error('No active exchange account selected.');
+    const positions = s.exchangeSnapshots[profile.id]?.positions ?? [];
+    if (positions.length === 0) return;
     const broker = createExchangeBroker(profile, { fetchFn });
     await Promise.all(
-      positions.map((pos) =>
-        broker.closePosition({ position: pos, type: 'market' }),
-      ),
+      positions.map((pos) => broker.closePosition({ position: pos, type: 'market' })),
     );
     void get().refreshActiveExchangeSnapshot(profile.id);
   },
 
-  reverseExchangePosition: async (position) => {
+  reverseExchangePosition: async (position, accountId) => {
     const s = get();
-    const profile = s.exchangeAccounts.find((a) => a.id === s.activeTradingAccountId);
+    const targetId = accountId ?? s.activeTradingAccountId;
+    const profile = s.exchangeAccounts.find((a) => a.id === targetId);
     if (!profile) throw new Error('No active exchange account selected.');
     const fetchFn = createExchangeApiFetch(s.appearance.proxyUrl);
     const broker = createExchangeBroker(profile, { fetchFn });
@@ -1474,7 +1561,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
 
   setExchangePositionTpSl: async (position, params) => {
     const s = get();
-    const profile = s.exchangeAccounts.find((a) => a.id === s.activeTradingAccountId);
+    const targetId = params.accountId ?? s.activeTradingAccountId;
+    const profile = s.exchangeAccounts.find((a) => a.id === targetId);
     if (!profile) throw new Error('No active exchange account selected.');
     const fetchFn = createExchangeApiFetch(s.appearance.proxyUrl);
     const broker = createExchangeBroker(profile, { fetchFn });

@@ -154,7 +154,9 @@ export function OrderConfirmModal({
                   color: account.testnet ? 'var(--tv-accent)' : 'var(--tv-down)',
                 }}
               >
-                {account.testnet ? 'TESTNET' : 'LIVE'}
+                {account.testnet
+                  ? t(locale, 'exchange.testnet')
+                  : t(locale, 'exchange.live')}
               </span>
             </Row>
             <Row label={t(locale, 'paper.colSymbol')}>

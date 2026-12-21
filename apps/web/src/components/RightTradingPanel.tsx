@@ -126,12 +126,17 @@ export function RightTradingPanel({ onClose }: { onClose: () => void }) {
     }
   }, [leverageDirty, activeSymbolPosition]);
 
-  // Gentle auto-poll (skip if fetched < 4s ago by BottomPanel)
+  // Gentle auto-poll (defer initial refresh when cache exists so open anim stays 60fps)
   useEffect(() => {
     if (!activeExchangeAccount) return;
     const snap = useWorkspaceStore.getState().exchangeSnapshots[activeExchangeAccount.id];
-    if (!snap || Date.now() - snap.fetchedAt > 4000) {
+    let deferTimer: number | undefined;
+    if (!snap) {
       void refreshActiveExchangeSnapshot(activeExchangeAccount.id);
+    } else if (Date.now() - snap.fetchedAt > 4000) {
+      deferTimer = window.setTimeout(() => {
+        void refreshActiveExchangeSnapshot(activeExchangeAccount.id);
+      }, 300);
     }
     const timer = window.setInterval(() => {
       const latest = useWorkspaceStore.getState().exchangeSnapshots[activeExchangeAccount.id];
@@ -139,7 +144,10 @@ export function RightTradingPanel({ onClose }: { onClose: () => void }) {
         void refreshActiveExchangeSnapshot(activeExchangeAccount.id);
       }
     }, 8000);
-    return () => window.clearInterval(timer);
+    return () => {
+      if (deferTimer !== undefined) window.clearTimeout(deferTimer);
+      window.clearInterval(timer);
+    };
   }, [activeExchangeAccount, activeTradingMarketType, refreshActiveExchangeSnapshot]);
 
   const available = isExchangeMode
@@ -434,7 +442,9 @@ export function RightTradingPanel({ onClose }: { onClose: () => void }) {
                     : 'var(--tv-down)',
                 }}
               >
-                {activeExchangeAccount.testnet ? 'TESTNET' : 'LIVE'}
+                {activeExchangeAccount.testnet
+                  ? t(locale, 'exchange.testnet')
+                  : t(locale, 'exchange.live')}
               </span>
             </div>
           )}

@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { resolveAnimationScale } from '@tradiya/shared';
 import { t } from '../i18n/translations';
 import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence';
 import {
@@ -111,23 +112,36 @@ export function RightPanel() {
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
-  const [isResizingWidth, setIsResizingWidth] = useState(false);
-  const [drawerExpanded, setDrawerExpanded] = useState(false);
+  const [isOpeningAnim, setIsOpeningAnim] = useState(false);
+  const wasOpenRef = useRef(false);
+  const animationSpeed = useWorkspaceStore((s) => s.appearance.animationSpeed ?? 'normal');
+
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const animScale = reducedMotion ? 0 : resolveAnimationScale(animationSpeed);
+  const openAnimMs = Math.round(210 * animScale);
 
   const { mounted: drawerMounted, exiting: drawerExiting } = useAnimatedPresence(
     rightTab !== null,
-    190,
+    175,
   );
   const renderedRightTab = useRetainedValue(rightTab, drawerMounted);
 
   useEffect(() => {
-    if (rightTab === null) {
-      setDrawerExpanded(false);
+    const isNowOpen = rightTab !== null;
+    if (!isNowOpen) {
+      wasOpenRef.current = false;
+      setIsOpeningAnim(false);
       return;
     }
-    const raf = window.requestAnimationFrame(() => setDrawerExpanded(true));
-    return () => window.cancelAnimationFrame(raf);
-  }, [rightTab]);
+    const openingFromClosed = !wasOpenRef.current;
+    wasOpenRef.current = true;
+    if (!openingFromClosed || openAnimMs <= 0) return;
+    setIsOpeningAnim(true);
+    const id = window.setTimeout(() => setIsOpeningAnim(false), openAnimMs + 16);
+    return () => window.clearTimeout(id);
+  }, [rightTab, openAnimMs]);
 
   const activeChart = charts.find((c) => c.id === activeChartId) ?? charts[0];
   const drawings = drawingsBySymbol[activeChart.symbol] ?? [];
@@ -162,12 +176,10 @@ export function RightPanel() {
     e.preventDefault();
     const startX = e.clientX;
     const startW = rightWidth;
-    setIsResizingWidth(true);
     const onMove = (ev: MouseEvent) => {
       setRightWidth(startW + (startX - ev.clientX));
     };
     const onUp = () => {
-      setIsResizingWidth(false);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -240,21 +252,45 @@ export function RightPanel() {
               ? t(locale, 'right.orderflow')
               : '';
 
-  const renderedDrawerWidth = drawerExpanded && !drawerExiting ? rightWidth : 0;
+  const isOverlayAnim = isOpeningAnim || drawerExiting;
 
   return (
-    <div className="flex shrink-0 h-full select-none">
-      {/* Resizable Drawer with smooth slide-in / slide-out */}
+    <div className="relative flex shrink-0 h-full select-none">
+      {/* Resizable Drawer (GPU transform overlay while animating to avoid 60Hz canvas resize jank) */}
       {drawerMounted && renderedRightTab !== null && (
         <div
-          className={`relative h-full flex flex-col shrink-0 overflow-hidden ${
-            isResizingWidth ? '' : 'tv-drawer-width-transition'
+          className={`h-full flex flex-col shrink-0 overflow-hidden ${
+            drawerExiting
+              ? 'tv-animate-drawer-slide-right-out'
+              : isOpeningAnim
+                ? 'tv-animate-drawer-slide-left-in'
+                : ''
           }`}
-          style={{
-            width: `${renderedDrawerWidth}px`,
-            backgroundColor: 'var(--tv-surface)',
-            borderLeft: renderedDrawerWidth > 0 ? '1px solid var(--tv-border)' : '0',
+          onAnimationEnd={(e) => {
+            if (e.target === e.currentTarget && isOpeningAnim && !drawerExiting) {
+              setIsOpeningAnim(false);
+            }
           }}
+          style={
+            isOverlayAnim
+              ? {
+                  position: 'absolute',
+                  top: 0,
+                  bottom: 0,
+                  right: '52px',
+                  zIndex: 30,
+                  width: `${rightWidth}px`,
+                  backgroundColor: 'var(--tv-surface)',
+                  borderLeft: '1px solid var(--tv-border)',
+                  boxShadow: '-8px 0 24px rgba(0,0,0,0.28)',
+                }
+              : {
+                  position: 'relative',
+                  width: `${rightWidth}px`,
+                  backgroundColor: 'var(--tv-surface)',
+                  borderLeft: '1px solid var(--tv-border)',
+                }
+          }
         >
           {/* Left width resize handle */}
           <div
@@ -263,9 +299,7 @@ export function RightPanel() {
           />
 
           <div
-            className={`flex-1 flex flex-col min-h-0 h-full ${
-              drawerExiting ? 'tv-animate-drawer-right-out' : 'tv-animate-drawer-right'
-            }`}
+            className="flex-1 flex flex-col min-h-0 h-full"
             style={{ width: `${rightWidth}px`, minWidth: `${rightWidth}px` }}
           >
             {/* Drawer Header (hidden for Watchlist & Trading which render their own headers) */}
@@ -865,7 +899,7 @@ export function RightPanel() {
 
       {/* Right 52px Vertical Icon Rail */}
       <aside
-        className="w-[52px] shrink-0 flex flex-col items-center py-2 px-1 gap-1.5"
+        className="relative z-40 w-[52px] shrink-0 flex flex-col items-center py-2 px-1 gap-1.5"
         style={{
           backgroundColor: 'var(--tv-surface)',
           borderLeft: '1px solid var(--tv-border)',

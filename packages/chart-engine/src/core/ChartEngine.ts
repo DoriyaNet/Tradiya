@@ -431,8 +431,17 @@ export class ChartEngine implements InteractionHost {
 
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => {
+        const prevW = this.containerWidth;
+        const prevH = this.containerHeight;
+        const prevDpr = this.dpr;
         this.measureContainer();
-        this.requestRender('layout');
+        if (
+          this.containerWidth !== prevW ||
+          this.containerHeight !== prevH ||
+          this.dpr !== prevDpr
+        ) {
+          this.requestRender('layout');
+        }
       });
       this.resizeObserver.observe(this.container);
     }
@@ -453,6 +462,22 @@ export class ChartEngine implements InteractionHost {
 
   setCallbacks(callbacks: ChartEngineCallbacks): void {
     this.callbacks = { ...this.callbacks, ...callbacks };
+  }
+
+  flushResize(): void {
+    if (this.destroyed) return;
+    const prevW = this.containerWidth;
+    const prevH = this.containerHeight;
+    const prevDpr = this.dpr;
+    this.measureContainer();
+    if (
+      this.containerWidth !== prevW ||
+      this.containerHeight !== prevH ||
+      this.dpr !== prevDpr
+    ) {
+      this.scheduler.invalidate('layout');
+      this.scheduler.flushNow();
+    }
   }
 
   setSymbol(symbolInfo: SymbolInfo): void {
@@ -2234,9 +2259,11 @@ export class ChartEngine implements InteractionHost {
   }
 
   private measureContainer(): void {
-    const rect = this.container.getBoundingClientRect();
-    const w = rect.width > 0 ? rect.width : this.container.clientWidth || 800;
-    const h = rect.height > 0 ? rect.height : this.container.clientHeight || 500;
+    const cw = this.container.clientWidth;
+    const ch = this.container.clientHeight;
+    const rect = cw > 0 && ch > 0 ? null : this.container.getBoundingClientRect();
+    const w = cw > 0 ? cw : (rect?.width ?? 0) || 800;
+    const h = ch > 0 ? ch : (rect?.height ?? 0) || 500;
     this.containerWidth = Math.max(120, Math.floor(w));
     this.containerHeight = Math.max(120, Math.floor(h));
     this.dpr = typeof window !== 'undefined' && window.devicePixelRatio ? window.devicePixelRatio : 1;

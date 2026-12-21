@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   chartInstanceRegistry,
   useWorkspaceStore,
@@ -8,7 +8,7 @@ import { TopBar } from './layout/TopBar';
 import { LeftDrawingBar } from './layout/LeftDrawingBar';
 import { WorkspaceGrid } from './workspace/WorkspaceGrid';
 import { RightPanel } from './layout/RightPanel';
-import { BottomPanel } from './layout/BottomPanel';
+import { BottomPanel, type BottomHeightGlide } from './layout/BottomPanel';
 import { SymbolSearchModal } from './components/SymbolSearchModal';
 import { IndicatorModal } from './components/IndicatorModal';
 import { OrderflowModal } from './components/OrderflowModal';
@@ -59,6 +59,33 @@ export function App() {
 
   const isTauri = isTauriEnvironment();
   const [isMaximized, setIsMaximized] = useState(false);
+  const chartColumnRef = useRef<HTMLDivElement>(null);
+  const [bottomGlide, setBottomGlide] = useState<BottomHeightGlide | null>(null);
+
+  useLayoutEffect(() => {
+    if (bottomGlide?.phase !== 'start') return;
+    chartInstanceRegistry.forEach((engine) => engine.flushResize());
+  }, [bottomGlide?.phase, bottomGlide?.fromH, bottomGlide?.toH]);
+
+  const chartScaleStyle = useMemo<React.CSSProperties | undefined>(() => {
+    if (!bottomGlide || bottomGlide.durationMs <= 0) return undefined;
+    const colH = chartColumnRef.current?.clientHeight ?? 0;
+    if (colH <= 0) return undefined;
+    const baseH = colH - 38 - bottomGlide.stripH;
+    const fromChartH = Math.max(80, baseH - bottomGlide.fromH);
+    const toChartH = Math.max(80, baseH - bottomGlide.toH);
+    const fromScale = fromChartH / toChartH;
+    if (!Number.isFinite(fromScale) || Math.abs(fromScale - 1) < 0.002) return undefined;
+    return {
+      transformOrigin: 'top center',
+      transform: bottomGlide.phase === 'start' ? `scaleY(${fromScale})` : 'scaleY(1)',
+      transition:
+        bottomGlide.phase === 'run'
+          ? `transform ${bottomGlide.durationMs}ms cubic-bezier(0.16, 1, 0.3, 1)`
+          : 'none',
+      willChange: 'transform',
+    };
+  }, [bottomGlide]);
 
   useEffect(() => {
     void hydrate();
@@ -147,9 +174,14 @@ export function App() {
       <div className="flex-1 flex min-h-0 min-w-0 relative">
         {!fullscreenChartId && <LeftDrawingBar />}
 
-        <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
-          <div className="flex-1 min-w-0 min-h-0 relative">
-            <WorkspaceGrid />
+        <div
+          ref={chartColumnRef}
+          className="flex-1 flex flex-col min-w-0 min-h-0 relative overflow-hidden"
+        >
+          <div className="flex-1 min-w-0 min-h-0 relative z-10 overflow-visible">
+            <div className="w-full h-full" style={chartScaleStyle}>
+              <WorkspaceGrid />
+            </div>
             {!fullscreenChartId && showFavoritesBar && (
               <FavoriteDrawingsBar
                 favorites={favoriteTools}
@@ -160,7 +192,7 @@ export function App() {
               />
             )}
           </div>
-          {!fullscreenChartId && <BottomPanel />}
+          {!fullscreenChartId && <BottomPanel onGlideChange={setBottomGlide} />}
         </div>
 
         {!fullscreenChartId && <RightPanel />}

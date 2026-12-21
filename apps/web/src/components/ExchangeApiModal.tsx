@@ -13,6 +13,7 @@ import {
 import { t } from '../i18n/translations';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence';
 import { useWorkspaceStore } from '../stores/workspaceStore';
+import { ExchangeIcon } from './ExchangeIcon';
 import { IconCheck, IconClose, IconEye, IconEyeOff, IconTrash } from './Icons';
 
 export function ExchangeApiModal() {
@@ -34,7 +35,7 @@ export function ExchangeApiModal() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [exchange, setExchange] = useState<ExchangeBrokerId>('binance');
   const [label, setLabel] = useState('');
-  const [testnet, setTestnet] = useState(true);
+  const [testnet, setTestnet] = useState(false);
   const [marketType, setMarketType] = useState<TradingMarketType>('futures');
   const [apiKey, setApiKey] = useState('');
   const [apiSecret, setApiSecret] = useState('');
@@ -52,7 +53,7 @@ export function ExchangeApiModal() {
     setEditingId(null);
     setExchange(nextExchange);
     setLabel('');
-    setTestnet(true);
+    setTestnet(false);
     setMarketType('futures');
     setApiKey('');
     setApiSecret('');
@@ -265,9 +266,12 @@ export function ExchangeApiModal() {
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="text-[12.5px] font-semibold truncate">
-                          {acc.label}
-                        </span>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <ExchangeIcon exchange={acc.exchange} size={22} />
+                          <span className="text-[12.5px] font-semibold truncate">
+                            {acc.label}
+                          </span>
+                        </div>
                         {isActive && (
                           <span
                             className="text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0"
@@ -294,7 +298,7 @@ export function ExchangeApiModal() {
                             color: acc.testnet ? 'var(--tv-accent)' : 'var(--tv-down)',
                           }}
                         >
-                          {acc.testnet ? 'TESTNET' : 'LIVE'}
+                          {acc.testnet ? t(locale, 'exchange.testnet') : t(locale, 'exchange.live')}
                         </span>
                       </div>
                       <div
@@ -328,14 +332,11 @@ export function ExchangeApiModal() {
                         setExchange(item.id);
                         setTestResult(null);
                       }}
-                      className={`tv-option-card py-2.5 px-2 flex flex-col items-center gap-1 ${
+                      className={`tv-option-card py-3 px-2 flex flex-col items-center gap-1.5 ${
                         selected ? 'is-selected' : ''
                       }`}
                     >
-                      <span
-                        className="w-2.5 h-2.5 rounded-full"
-                        style={{ backgroundColor: item.accentColor }}
-                      />
+                      <ExchangeIcon exchange={item.id} size={38} />
                       <span className="text-[12px] font-semibold truncate max-w-full">
                         {item.name}
                       </span>
@@ -370,22 +371,22 @@ export function ExchangeApiModal() {
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setTestnet(true)}
-                    className={`tv-option-card h-[34px] text-[12px] font-medium flex items-center justify-center ${
-                      testnet ? 'is-selected' : ''
-                    }`}
-                  >
-                    Testnet
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setTestnet(false)}
                     className={`tv-option-card h-[34px] text-[12px] font-medium flex items-center justify-center ${
                       !testnet ? 'is-selected' : ''
                     }`}
                     style={!testnet ? { borderColor: 'var(--tv-down)', color: 'var(--tv-down)' } : undefined}
                   >
-                    LIVE
+                    {t(locale, 'exchange.live')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTestnet(true)}
+                    className={`tv-option-card h-[34px] text-[12px] font-medium flex items-center justify-center ${
+                      testnet ? 'is-selected' : ''
+                    }`}
+                  >
+                    {t(locale, 'exchange.testnet')}
                   </button>
                 </div>
               </div>
