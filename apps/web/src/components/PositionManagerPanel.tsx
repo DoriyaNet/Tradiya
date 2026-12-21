@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type {
   ExchangeAssetBalance,
   ExchangeBrokerId,
+  ExchangeClosedPosition,
   ExchangeOrder,
   ExchangePosition,
   ExchangeTrade,
@@ -15,9 +16,13 @@ import { paperEngine, useWorkspaceStore } from '../stores/workspaceStore';
 import { CoinIcon } from './CoinIcon';
 import { CustomSelect } from './CustomSelect';
 import { ExchangeIcon } from './ExchangeIcon';
-import { IconClose, IconReset } from './Icons';
+import { IconClose, IconReset, IconShare } from './Icons';
+import {
+  PositionShareModal,
+  type SharePositionCardData,
+} from './PositionShareModal';
 
-type ManagerTab = 'positions' | 'orders' | 'balances' | 'history';
+type ManagerTab = 'positions' | 'closed' | 'orders' | 'balances' | 'history';
 type PositionViewMode = 'compact' | 'detailed';
 
 interface AccountMetaTag {
@@ -47,6 +52,61 @@ interface AnnotatedBalance extends AccountMetaTag {
 interface AnnotatedTrade extends AccountMetaTag {
   key: string;
   trade: ExchangeTrade;
+}
+
+interface AnnotatedClosedPosition extends AccountMetaTag {
+  key: string;
+  closed: ExchangeClosedPosition;
+}
+
+function fmtDateTime(ts: number, offsetHours: number): string {
+  const d = new Date(ts + offsetHours * 3600 * 1000);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${y}-${m}-${day} ${hh}:${mm}`;
+}
+
+function buildShareFromOpen(item: AnnotatedPosition): SharePositionCardData {
+  const pos = item.position;
+  return {
+    symbol: pos.symbol,
+    exchange: item.exchange,
+    accountLabel: item.accountLabel,
+    marketType: pos.marketType,
+    side: pos.side,
+    leverage: pos.leverage,
+    marginMode: pos.marginMode,
+    roiPercent: pos.unrealizedPnlPercent,
+    pnlAmount: pos.unrealizedPnl,
+    entryPrice: pos.entryPrice,
+    referencePrice: pos.markPrice,
+    isClosed: false,
+    timestamp: pos.updatedAt || Date.now(),
+    quantity: pos.quantity,
+  };
+}
+
+function buildShareFromClosed(item: AnnotatedClosedPosition): SharePositionCardData {
+  const c = item.closed;
+  return {
+    symbol: c.symbol,
+    exchange: item.exchange,
+    accountLabel: item.accountLabel,
+    marketType: c.marketType,
+    side: c.side,
+    leverage: c.leverage,
+    marginMode: c.marginMode,
+    roiPercent: c.roiPercent,
+    pnlAmount: c.realizedPnl,
+    entryPrice: c.entryPrice,
+    referencePrice: c.closePrice,
+    isClosed: true,
+    timestamp: c.closedAt || Date.now(),
+    quantity: c.quantity,
+  };
 }
 
 interface ConfirmDialogState {
@@ -522,6 +582,7 @@ function DetailedPositionCard({
   onFlashClose,
   onLimitClose,
   onReverse,
+  onShare,
 }: {
   item: AnnotatedPosition;
   locale: Locale;
@@ -530,6 +591,7 @@ function DetailedPositionCard({
   onFlashClose: (item: AnnotatedPosition) => void;
   onLimitClose: (item: AnnotatedPosition, price: number, qty: number) => void;
   onReverse: (item: AnnotatedPosition) => void;
+  onShare: (item: AnnotatedPosition) => void;
 }) {
   const pos = item.position;
   const isLong = pos.side === 'long';
@@ -598,13 +660,25 @@ function DetailedPositionCard({
           </span>
         </button>
 
-        <div
-          className="text-[14.5px] font-bold tabular-nums"
-          style={{ color: pos.unrealizedPnl >= 0 ? 'var(--tv-up)' : 'var(--tv-down)' }}
-        >
-          {pos.unrealizedPnl >= 0 ? '+' : ''}
-          {pos.unrealizedPnl.toFixed(2)} USDT ({pos.unrealizedPnlPercent >= 0 ? '+' : ''}
-          {pos.unrealizedPnlPercent.toFixed(2)}%)
+        <div className="flex items-center gap-2 shrink-0">
+          <div
+            className="text-[14.5px] font-bold tabular-nums"
+            style={{ color: pos.unrealizedPnl >= 0 ? 'var(--tv-up)' : 'var(--tv-down)' }}
+          >
+            {pos.unrealizedPnl >= 0 ? '+' : ''}
+            {pos.unrealizedPnl.toFixed(2)} USDT ({pos.unrealizedPnlPercent >= 0 ? '+' : ''}
+            {pos.unrealizedPnlPercent.toFixed(2)}%)
+          </div>
+          <button
+            type="button"
+            onClick={() => onShare(item)}
+            title={t(locale, 'pos.shareBtn')}
+            aria-label={t(locale, 'pos.shareBtn')}
+            className="tv-btn h-7 w-7 !p-0 justify-center"
+            style={{ border: '1px solid var(--tv-border)' }}
+          >
+            <IconShare size={14} />
+          </button>
         </div>
       </div>
 
@@ -804,6 +878,7 @@ export function PositionManagerPanel({
   const exchangeSnapshots = useWorkspaceStore((s) => s.exchangeSnapshots);
   const exchangeSyncing = useWorkspaceStore((s) => s.exchangeSyncing);
   const locale = useWorkspaceStore((s) => s.appearance.locale);
+  const timezoneOffsetHours = useWorkspaceStore((s) => s.appearance.timezoneOffsetHours ?? 8);
 
   const setActiveSymbol = useWorkspaceStore((s) => s.setActiveSymbol);
   const setBottomTab = useWorkspaceStore((s) => s.setBottomTab);
@@ -830,6 +905,7 @@ export function PositionManagerPanel({
   const [tpSlTarget, setTpSlTarget] = useState<AnnotatedPosition | null>(null);
   const [limitCloseTarget, setLimitCloseTarget] = useState<AnnotatedPosition | null>(null);
   const [confirmState, setConfirmState] = useState<ConfirmDialogState | null>(null);
+  const [shareTarget, setShareTarget] = useState<SharePositionCardData | null>(null);
 
   const headerRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -1102,6 +1178,103 @@ export function PositionManagerPanel({
     return list.sort((a, b) => b.trade.timestamp - a.trade.timestamp).slice(0, 80);
   }, [accountFilter, exchangeAccounts, exchangeSnapshots, paperAccount.trades, paperLabel]);
 
+  // Unified multi-account historical closed positions
+  const allClosedPositions: AnnotatedClosedPosition[] = useMemo(() => {
+    const list: AnnotatedClosedPosition[] = [];
+    if (accountFilter !== 'paper') {
+      const targetAccounts =
+        accountFilter === 'all'
+          ? exchangeAccounts
+          : exchangeAccounts.filter((a) => a.id === accountFilter);
+      for (const acc of targetAccounts) {
+        const snap = exchangeSnapshots[acc.id];
+        if (!snap?.closedPositions?.length) continue;
+        const meta = getExchangeBrokerMeta(acc.exchange);
+        for (const cp of snap.closedPositions) {
+          list.push({
+            key: `${acc.id}:closed:${cp.id}`,
+            accountId: acc.id,
+            accountLabel: `${meta.name} · ${acc.label}`,
+            exchange: acc.exchange,
+            testnet: acc.testnet,
+            isPaper: false,
+            confirmOrders: acc.confirmOrders !== false,
+            closed: cp,
+          });
+        }
+      }
+    }
+    if (accountFilter === 'paper' || accountFilter === 'all') {
+      for (const tr of paperAccount.trades) {
+        if (tr.realizedPnl === undefined || tr.realizedPnl === 0) continue;
+        const closedSide: 'long' | 'short' = tr.side === 'sell' ? 'long' : 'short';
+        const closePrice = tr.price;
+        const entryPrice =
+          tr.quantity > 0
+            ? Math.max(
+                0,
+                closedSide === 'long'
+                  ? closePrice - tr.realizedPnl / tr.quantity
+                  : closePrice + tr.realizedPnl / tr.quantity,
+              )
+            : 0;
+        const roiPercent =
+          entryPrice > 0
+            ? ((closedSide === 'long' ? closePrice - entryPrice : entryPrice - closePrice) /
+                entryPrice) *
+              100
+            : 0;
+        list.push({
+          key: `paper:closed:${tr.id}`,
+          accountId: 'paper',
+          accountLabel: paperLabel,
+          exchange: 'paper',
+          testnet: true,
+          isPaper: true,
+          confirmOrders: false,
+          closed: {
+            id: tr.id,
+            symbol: tr.symbol,
+            exchangeSymbol: tr.symbol,
+            marketType: 'futures',
+            side: closedSide,
+            quantity: tr.quantity,
+            entryPrice,
+            closePrice,
+            realizedPnl: tr.realizedPnl,
+            roiPercent,
+            fee: tr.fee,
+            closedAt: tr.timestamp,
+          },
+        });
+      }
+    }
+    return list.sort((a, b) => b.closed.closedAt - a.closed.closedAt).slice(0, 100);
+  }, [accountFilter, exchangeAccounts, exchangeSnapshots, paperAccount.trades, paperLabel]);
+
+  const visibleClosedPositions = useMemo(
+    () =>
+      onlyCurrent
+        ? allClosedPositions.filter((item) => item.closed.symbol === activeChart.symbol)
+        : allClosedPositions,
+    [onlyCurrent, allClosedPositions, activeChart.symbol],
+  );
+
+  const closedStats = useMemo(() => {
+    let winCount = 0;
+    let lossCount = 0;
+    let totalPnl = 0;
+    for (const item of visibleClosedPositions) {
+      const pnl = item.closed.realizedPnl;
+      totalPnl += pnl;
+      if (pnl > 0) winCount++;
+      else if (pnl < 0) lossCount++;
+    }
+    const totalCount = visibleClosedPositions.length;
+    const winRate = totalCount > 0 ? (winCount / totalCount) * 100 : 0;
+    return { totalCount, winCount, lossCount, winRate, totalPnl };
+  }, [visibleClosedPositions]);
+
   const activeErrorMessage = useMemo(() => {
     if (accountFilter === 'paper') return null;
     const targets =
@@ -1163,6 +1336,7 @@ export function PositionManagerPanel({
     accountFilter,
     onlyCurrent,
     visiblePositions.length,
+    visibleClosedPositions.length,
     allOrders.length,
     allBalances.length,
     allTrades.length,
@@ -1381,6 +1555,7 @@ export function PositionManagerPanel({
           {(
             [
               { id: 'positions', label: `${t(locale, 'pos.tabPositions')} (${allPositions.length})` },
+              { id: 'closed', label: `${t(locale, 'pos.tabClosedPositions')} (${allClosedPositions.length})` },
               { id: 'orders', label: `${t(locale, 'pos.tabOrders')} (${allOrders.length})` },
               ...(showBalancesTab
                 ? [{ id: 'balances' as const, label: `${t(locale, 'pos.tabBalances')} (${allBalances.length})` }]
@@ -1502,6 +1677,34 @@ export function PositionManagerPanel({
                 </strong>
               </span>
             </>
+          )}
+
+          {tab === 'closed' && (
+            <div className="flex items-center gap-3.5 tabular-nums text-[12.5px]">
+              <span style={{ color: 'var(--tv-text-sec)' }}>
+                {t(locale, 'pos.tabClosedPositions')}:{' '}
+                <strong style={{ color: 'var(--tv-text)' }}>{closedStats.totalCount}</strong>
+              </span>
+              <span style={{ color: 'var(--tv-text-sec)' }}>
+                {t(locale, 'pos.winRate')}:{' '}
+                <strong style={{ color: 'var(--tv-text)' }}>
+                  {closedStats.winRate.toFixed(1)}%
+                </strong>
+              </span>
+              <span style={{ color: 'var(--tv-text-sec)' }}>
+                {t(locale, 'pos.totalClosedPnl')}:{' '}
+                <strong style={{ color: closedStats.totalPnl >= 0 ? 'var(--tv-up)' : 'var(--tv-down)' }}>
+                  {closedStats.totalPnl >= 0 ? '+' : ''}
+                  {closedStats.totalPnl.toFixed(2)} USDT
+                </strong>
+              </span>
+              <span className="hidden md:inline" style={{ color: 'var(--tv-text-sec)' }}>
+                {t(locale, 'pos.winLossSummary')}:{' '}
+                <strong style={{ color: 'var(--tv-up)' }}>{closedStats.winCount}</strong>
+                {' / '}
+                <strong style={{ color: 'var(--tv-down)' }}>{closedStats.lossCount}</strong>
+              </span>
+            </div>
           )}
 
           {tab === 'orders' && selectedExchangeAccount && allOrders.length > 0 && (
@@ -1626,7 +1829,7 @@ export function PositionManagerPanel({
             {t(locale, 'exchange.manageApi')}
           </button>
 
-          {tab === 'positions' && (
+          {(tab === 'positions' || tab === 'closed') && (
             <>
               <div className="tv-divider-v !h-4 !mx-0.5" />
               <label
@@ -1641,18 +1844,20 @@ export function PositionManagerPanel({
                 />
                 <span>{t(locale, 'pos.onlyCurrent')}</span>
               </label>
-              <button
-                type="button"
-                disabled={allPositions.length === 0}
-                onClick={handleCloseAll}
-                className="tv-btn h-7 px-2.5 text-[12px] font-medium disabled:opacity-40 whitespace-nowrap"
-                style={{
-                  border: '1px solid var(--tv-border)',
-                  color: allPositions.length > 0 ? 'var(--tv-down)' : 'var(--tv-text-sec)',
-                }}
-              >
-                {t(locale, 'pos.closeAll')}
-              </button>
+              {tab === 'positions' && (
+                <button
+                  type="button"
+                  disabled={allPositions.length === 0}
+                  onClick={handleCloseAll}
+                  className="tv-btn h-7 px-2.5 text-[12px] font-medium disabled:opacity-40 whitespace-nowrap"
+                  style={{
+                    border: '1px solid var(--tv-border)',
+                    color: allPositions.length > 0 ? 'var(--tv-down)' : 'var(--tv-text-sec)',
+                  }}
+                >
+                  {t(locale, 'pos.closeAll')}
+                </button>
+              )}
             </>
           )}
         </div>
@@ -1682,6 +1887,7 @@ export function PositionManagerPanel({
                       onFlashClose={handleFlashClose}
                       onLimitClose={(it, price, q) => void handleLimitClose(it, price, q)}
                       onReverse={handleReverse}
+                      onShare={(it) => setShareTarget(buildShareFromOpen(it))}
                     />
                   ))}
                 </div>
@@ -1832,6 +2038,16 @@ export function PositionManagerPanel({
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
+                                onClick={() => setShareTarget(buildShareFromOpen(item))}
+                                title={t(locale, 'pos.shareBtn')}
+                                aria-label={t(locale, 'pos.shareBtn')}
+                                className="tv-btn h-7 w-7 !p-0 justify-center"
+                                style={{ border: '1px solid var(--tv-border)' }}
+                              >
+                                <IconShare size={13} />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handleReverse(item)}
                                 className="tv-btn h-7 px-2.5 text-[12px] font-medium"
                                 style={{ border: '1px solid var(--tv-border)' }}
@@ -1858,6 +2074,136 @@ export function PositionManagerPanel({
                                 {t(locale, 'pos.marketClose')}
                               </button>
                             </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              ))}
+
+            {tab === 'closed' &&
+              (visibleClosedPositions.length === 0 ? (
+                <div className="py-8 text-center text-[13px]" style={{ color: 'var(--tv-text-sec)' }}>
+                  {t(locale, 'pos.noClosedPositions')}
+                </div>
+              ) : (
+                <table className="w-full text-left border-collapse min-w-[860px]">
+                  <thead>
+                    <tr className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                      <th className="pt-1 pb-1.5 pl-2.5 font-medium">{t(locale, 'paper.colSymbol')}</th>
+                      <th className="pt-1 pb-1.5 font-medium">{t(locale, 'pos.colStatus')}</th>
+                      <th className="pt-1 pb-1.5 font-medium">{t(locale, 'pos.colClosePnlRoi')}</th>
+                      <th className="pt-1 pb-1.5 font-medium">{t(locale, 'pos.colCloseQty')}</th>
+                      <th className="pt-1 pb-1.5 font-medium">{t(locale, 'pos.colEntryClose')}</th>
+                      <th className="pt-1 pb-1.5 font-medium">{t(locale, 'pos.colCloseTime')}</th>
+                      <th className="pt-1 pb-1.5 font-medium text-right pr-2">{t(locale, 'pos.colShare')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleClosedPositions.map((item) => {
+                      const cp = item.closed;
+                      const isLong = cp.side === 'long';
+                      const sideColor = isLong ? 'var(--tv-up)' : 'var(--tv-down)';
+                      const isWin = cp.realizedPnl > 0;
+                      const isLoss = cp.realizedPnl < 0;
+                      const pnlColor = isWin
+                        ? 'var(--tv-up)'
+                        : isLoss
+                          ? 'var(--tv-down)'
+                          : 'var(--tv-text-sec)';
+                      const statusBg = isWin
+                        ? 'rgba(8, 153, 129, 0.16)'
+                        : isLoss
+                          ? 'rgba(242, 54, 69, 0.16)'
+                          : 'var(--tv-hover)';
+                      const statusLabel = isWin
+                        ? t(locale, 'pos.statusProfit')
+                        : isLoss
+                          ? t(locale, 'pos.statusLoss')
+                          : t(locale, 'pos.statusEven');
+                      return (
+                        <tr
+                          key={item.key}
+                          className="hover:bg-[var(--tv-hover)] transition-colors"
+                          style={{ borderTop: '1px solid var(--tv-border)' }}
+                        >
+                          <td
+                            className="py-2.5 pl-2.5"
+                            style={{ borderLeft: `3px solid ${sideColor}` }}
+                          >
+                            <div className="flex flex-col gap-1.5">
+                              <AccountBadgeLine
+                                exchange={item.exchange}
+                                label={item.accountLabel}
+                                testnet={item.testnet}
+                                isPaper={item.isPaper}
+                                locale={locale}
+                                size={20}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setActiveSymbol(cp.symbol)}
+                                className="flex items-center gap-2 bg-transparent border-0 p-0 cursor-pointer text-left"
+                                style={{ color: 'var(--tv-text)' }}
+                              >
+                                <CoinIcon symbol={cp.symbol} size={24} />
+                                <span className="font-bold text-[14px]">{cp.symbol}</span>
+                                <span
+                                  className="text-[11.5px] font-semibold px-1.5 py-0.5 rounded"
+                                  style={{
+                                    backgroundColor: isLong
+                                      ? 'rgba(8, 153, 129, 0.14)'
+                                      : 'rgba(242, 54, 69, 0.14)',
+                                    color: sideColor,
+                                  }}
+                                >
+                                  {isLong ? t(locale, 'pos.longBadge') : t(locale, 'pos.shortBadge')}
+                                  {cp.leverage ? ` ${cp.leverage}x` : ''}
+                                </span>
+                              </button>
+                            </div>
+                          </td>
+                          <td className="py-2.5">
+                            <span
+                              className="inline-flex items-center px-2 py-0.5 rounded text-[12px] font-semibold"
+                              style={{ backgroundColor: statusBg, color: pnlColor }}
+                            >
+                              {statusLabel}
+                            </span>
+                          </td>
+                          <td className="py-2.5 leading-snug" style={{ color: pnlColor }}>
+                            <div className="text-[13.5px] font-bold">
+                              {cp.realizedPnl >= 0 ? '+' : ''}
+                              {cp.realizedPnl.toFixed(2)} USDT
+                            </div>
+                            <div className="text-[11.5px] font-semibold mt-0.5">
+                              ({cp.roiPercent >= 0 ? '+' : ''}
+                              {cp.roiPercent.toFixed(2)}%)
+                            </div>
+                          </td>
+                          <td className="py-2.5 text-[13.5px] font-semibold">
+                            {cp.quantity}
+                          </td>
+                          <td className="py-2.5 leading-snug">
+                            <div className="text-[13.5px] font-semibold">{fmtPrice(cp.entryPrice)}</div>
+                            <div className="text-[11.5px] mt-0.5" style={{ color: 'var(--tv-text-sec)' }}>
+                              {fmtPrice(cp.closePrice)}
+                            </div>
+                          </td>
+                          <td className="py-2.5 text-[12.5px]" style={{ color: 'var(--tv-text-sec)' }}>
+                            {fmtDateTime(cp.closedAt, timezoneOffsetHours)}
+                          </td>
+                          <td className="py-2.5 pr-2 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setShareTarget(buildShareFromClosed(item))}
+                              className="tv-btn h-7 px-2.5 text-[12px] font-medium inline-flex items-center gap-1.5"
+                              style={{ border: '1px solid var(--tv-border)' }}
+                            >
+                              <IconShare size={13} />
+                              <span>{t(locale, 'pos.shareBtn')}</span>
+                            </button>
                           </td>
                         </tr>
                       );
@@ -2097,6 +2443,13 @@ export function PositionManagerPanel({
         state={confirmState}
         locale={locale}
         onClose={() => setConfirmState(null)}
+      />
+      <PositionShareModal
+        target={shareTarget}
+        locale={locale}
+        timezoneOffsetHours={timezoneOffsetHours}
+        onClose={() => setShareTarget(null)}
+        onNotify={pushToast}
       />
     </div>
   );

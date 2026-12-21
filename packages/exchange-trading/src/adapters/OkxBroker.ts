@@ -2,6 +2,7 @@ import type {
   ExchangeAccountProfile,
   ExchangeAccountSnapshot,
   ExchangeAssetBalance,
+  ExchangeClosedPosition,
   ExchangeOrder,
   ExchangePlaceOrderRequest,
   ExchangePosition,
@@ -130,7 +131,7 @@ export class OkxBroker implements IExchangeBroker {
     const fetchedAt = this.now();
     const instType = marketType === 'futures' ? 'SWAP' : 'SPOT';
 
-    const [balRows, orderRows, posRows, fillRows] = await Promise.all([
+    const [balRows, orderRows, posRows, fillRows, histPosRows] = await Promise.all([
       this.signedRequest<
         Array<{
           totalEq?: string;
@@ -195,6 +196,28 @@ export class OkxBroker implements IExchangeBroker {
           fillTime: string;
         }>
       >('GET', '/api/v5/trade/fills', { instType, limit: 30 }).catch(() => []),
+      marketType === 'futures'
+        ? this.signedRequest<
+            Array<{
+              posId?: string;
+              instId: string;
+              direction?: string;
+              mgnMode?: string;
+              lever?: string;
+              openAvgPx?: string;
+              closeAvgPx?: string;
+              closeTotalPos?: string;
+              realizedPnl?: string;
+              pnlRatio?: string;
+              fee?: string;
+              cTime?: string;
+              uTime?: string;
+            }>
+          >('GET', '/api/v5/account/positions-history', {
+            instType: 'SWAP',
+            limit: 50,
+          }).catch(() => [])
+        : Promise.resolve([]),
     ]);
 
     const firstBal = balRows?.[0];
@@ -289,6 +312,48 @@ export class OkxBroker implements IExchangeBroker {
       }))
       .sort((a, b) => b.timestamp - a.timestamp);
 
+    const closedPositions: ExchangeClosedPosition[] = (histPosRows ?? [])
+      .map((r, idx) => {
+        const side: 'long' | 'short' = r.direction === 'short' ? 'short' : 'long';
+        const qty = toNumber(r.closeTotalPos);
+        const entryPrice = toNumber(r.openAvgPx);
+        const closePrice = toNumber(r.closeAvgPx);
+        const realizedPnl = toNumber(r.realizedPnl);
+        const leverage = Math.max(1, toNumber(r.lever, 1));
+        const margin = (qty * entryPrice) / leverage;
+        const roiPercent =
+          r.pnlRatio !== undefined && r.pnlRatio !== ''
+            ? toNumber(r.pnlRatio) * 100
+            : margin > 0
+              ? (realizedPnl / margin) * 100
+              : entryPrice > 0
+                ? ((side === 'long' ? closePrice - entryPrice : entryPrice - closePrice) /
+                    entryPrice) *
+                  leverage *
+                  100
+                : 0;
+        const fee = Math.abs(toNumber(r.fee));
+        const closedAt = toNumber(r.uTime ?? r.cTime, fetchedAt);
+        return {
+          id: r.posId || `${r.instId}_${side}_${closedAt}_${idx}`,
+          symbol: normalizeExchangeSymbol(r.instId),
+          exchangeSymbol: r.instId,
+          marketType: 'futures' as const,
+          side,
+          quantity: qty,
+          entryPrice,
+          closePrice,
+          realizedPnl,
+          roiPercent,
+          leverage,
+          marginMode: r.mgnMode === 'isolated' ? ('isolated' as const) : ('cross' as const),
+          fee: fee > 0 ? fee : undefined,
+          openedAt: r.cTime ? toNumber(r.cTime) : undefined,
+          closedAt,
+        };
+      })
+      .sort((a, b) => b.closedAt - a.closedAt);
+
     return {
       accountId: this.profile.id,
       exchange: 'okx',
@@ -300,6 +365,7 @@ export class OkxBroker implements IExchangeBroker {
       unrealizedPnl: toNumber(firstBal?.upl, 0),
       balances,
       positions,
+      closedPositions,
       openOrders,
       recentTrades,
       fetchedAt,

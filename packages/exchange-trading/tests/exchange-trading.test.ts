@@ -300,6 +300,30 @@ describe('exchange adapters signing & operations', () => {
           },
         });
       }
+      if (url.includes('/v5/position/closed-pnl')) {
+        return mockJsonResponse({
+          retCode: 0,
+          retMsg: 'OK',
+          result: {
+            list: [
+              {
+                orderId: 'bybit-hist-1',
+                symbol: 'CLUSDT',
+                side: 'Buy',
+                closedSize: '10',
+                avgEntryPrice: '102.765',
+                avgExitPrice: '100.324',
+                closedPnl: '24.41',
+                leverage: '100',
+                openFee: '0.5',
+                closeFee: '0.5',
+                createdTime: '1700000000000',
+                updatedTime: '1700000002000',
+              },
+            ],
+          },
+        });
+      }
       if (url.includes('/v5/order/realtime') || url.includes('/v5/execution/list')) {
         return mockJsonResponse({ retCode: 0, retMsg: 'OK', result: { list: [] } });
       }
@@ -345,6 +369,18 @@ describe('exchange adapters signing & operations', () => {
       realizedPnl: -0.48,
       leverage: 150,
     });
+    expect(snap.closedPositions).toHaveLength(1);
+    expect(snap.closedPositions?.[0]).toMatchObject({
+      id: 'bybit-hist-1',
+      symbol: 'CLUSDT',
+      side: 'short',
+      quantity: 10,
+      entryPrice: 102.765,
+      closePrice: 100.324,
+      realizedPnl: 24.41,
+      leverage: 100,
+    });
+    expect(snap.closedPositions?.[0].roiPercent).toBeCloseTo(237.53, 1);
 
     await expect(
       broker.setPositionTpSl({

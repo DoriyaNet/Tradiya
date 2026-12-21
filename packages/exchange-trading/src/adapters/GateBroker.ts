@@ -2,6 +2,7 @@ import type {
   ExchangeAccountProfile,
   ExchangeAccountSnapshot,
   ExchangeAssetBalance,
+  ExchangeClosedPosition,
   ExchangeOrder,
   ExchangePlaceOrderRequest,
   ExchangePosition,
@@ -150,7 +151,7 @@ export class GateBroker implements IExchangeBroker {
   ): Promise<ExchangeAccountSnapshot> {
     const fetchedAt = this.now();
     if (marketType === 'futures') {
-      const [acct, posRows, orderRows, tradeRows] = await Promise.all([
+      const [acct, posRows, orderRows, tradeRows, closeRows] = await Promise.all([
         this.signedRequest<{
           total?: string;
           available?: string;
@@ -196,6 +197,21 @@ export class GateBroker implements IExchangeBroker {
             create_time?: number;
           }>
         >('futures', 'GET', '/api/v4/futures/usdt/my_trades', { limit: 30 }).catch(
+          () => [],
+        ),
+        this.signedRequest<
+          Array<{
+            contract: string;
+            side?: string;
+            pnl?: string;
+            pnl_fee?: string;
+            long_price?: string;
+            short_price?: string;
+            max_size?: number;
+            first_open_time?: number;
+            time?: number;
+          }>
+        >('futures', 'GET', '/api/v4/futures/usdt/position_close', { limit: 50 }).catch(
           () => [],
         ),
       ]);
@@ -279,6 +295,41 @@ export class GateBroker implements IExchangeBroker {
         }))
         .sort((a, b) => b.timestamp - a.timestamp);
 
+      const closedPositions: ExchangeClosedPosition[] = (closeRows ?? [])
+        .map((r, idx) => {
+          const side: 'long' | 'short' = r.side === 'short' ? 'short' : 'long';
+          const longPx = toNumber(r.long_price);
+          const shortPx = toNumber(r.short_price);
+          const entryPrice = side === 'long' ? longPx : shortPx;
+          const closePrice = side === 'long' ? shortPx : longPx;
+          const qty = Math.abs(toNumber(r.max_size));
+          const realizedPnl = toNumber(r.pnl);
+          const fee = Math.abs(toNumber(r.pnl_fee));
+          const roiPercent =
+            entryPrice > 0
+              ? ((side === 'long' ? closePrice - entryPrice : entryPrice - closePrice) /
+                  entryPrice) *
+                100
+              : 0;
+          const closedAt = r.time ? r.time * 1000 : fetchedAt;
+          return {
+            id: `${r.contract}_${side}_${closedAt}_${idx}`,
+            symbol: normalizeExchangeSymbol(r.contract),
+            exchangeSymbol: r.contract,
+            marketType: 'futures' as const,
+            side,
+            quantity: qty,
+            entryPrice,
+            closePrice,
+            realizedPnl,
+            roiPercent,
+            fee: fee > 0 ? fee : undefined,
+            openedAt: r.first_open_time ? r.first_open_time * 1000 : undefined,
+            closedAt,
+          };
+        })
+        .sort((a, b) => b.closedAt - a.closedAt);
+
       return {
         accountId: this.profile.id,
         exchange: 'gate',
@@ -290,6 +341,7 @@ export class GateBroker implements IExchangeBroker {
         unrealizedPnl: upnl,
         balances,
         positions,
+        closedPositions,
         openOrders,
         recentTrades,
         fetchedAt,
@@ -363,6 +415,7 @@ export class GateBroker implements IExchangeBroker {
       unrealizedPnl: 0,
       balances,
       positions: [],
+      closedPositions: [],
       openOrders,
       recentTrades: [],
       fetchedAt,

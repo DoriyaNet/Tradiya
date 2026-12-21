@@ -2,6 +2,7 @@ import type {
   ExchangeAccountProfile,
   ExchangeAccountSnapshot,
   ExchangeAssetBalance,
+  ExchangeClosedPosition,
   ExchangeOrder,
   ExchangePlaceOrderRequest,
   ExchangePosition,
@@ -147,7 +148,7 @@ export class BitgetBroker implements IExchangeBroker {
   ): Promise<ExchangeAccountSnapshot> {
     const fetchedAt = this.now();
     if (marketType === 'futures') {
-      const [acctRows, posRows, pendingRes, fillRes] = await Promise.all([
+      const [acctRows, posRows, pendingRes, fillRes, histPosRes] = await Promise.all([
         this.signedRequest<
           Array<{
             marginCoin: string;
@@ -210,6 +211,27 @@ export class BitgetBroker implements IExchangeBroker {
           productType: FUTURES_PRODUCT_TYPE,
           limit: 30,
         }).catch(() => ({ fillList: [] })),
+        this.signedRequest<{
+          list?: Array<{
+            positionId?: string;
+            symbol: string;
+            holdSide: string;
+            marginMode?: string;
+            openAvgPrice?: string;
+            closeAvgPrice?: string;
+            closeTotalPos?: string;
+            pnl?: string;
+            netProfit?: string;
+            openFee?: string;
+            closeFee?: string;
+            leverage?: string;
+            ctime?: string;
+            utime?: string;
+          }>;
+        }>('GET', '/api/v2/mix/position/history-position', {
+          productType: FUTURES_PRODUCT_TYPE,
+          limit: 50,
+        }).catch(() => ({ list: [] })),
       ]);
 
       const balances: ExchangeAssetBalance[] = (acctRows ?? []).map((a) => ({
@@ -283,6 +305,46 @@ export class BitgetBroker implements IExchangeBroker {
         }))
         .sort((a, b) => b.timestamp - a.timestamp);
 
+      const closedPositions: ExchangeClosedPosition[] = (histPosRes?.list ?? [])
+        .map((r, idx) => {
+          const side: 'long' | 'short' = r.holdSide === 'short' ? 'short' : 'long';
+          const qty = toNumber(r.closeTotalPos);
+          const entryPrice = toNumber(r.openAvgPrice);
+          const closePrice = toNumber(r.closeAvgPrice);
+          const realizedPnl = toNumber(r.netProfit ?? r.pnl);
+          const leverage = Math.max(1, toNumber(r.leverage, 1));
+          const margin = (qty * entryPrice) / leverage;
+          const roiPercent =
+            margin > 0
+              ? (realizedPnl / margin) * 100
+              : entryPrice > 0
+                ? ((side === 'long' ? closePrice - entryPrice : entryPrice - closePrice) /
+                    entryPrice) *
+                  leverage *
+                  100
+                : 0;
+          const fee = Math.abs(toNumber(r.openFee)) + Math.abs(toNumber(r.closeFee));
+          const closedAt = toNumber(r.utime ?? r.ctime, fetchedAt);
+          return {
+            id: r.positionId || `${r.symbol}_${side}_${closedAt}_${idx}`,
+            symbol: normalizeExchangeSymbol(r.symbol),
+            exchangeSymbol: r.symbol,
+            marketType: 'futures' as const,
+            side,
+            quantity: qty,
+            entryPrice,
+            closePrice,
+            realizedPnl,
+            roiPercent,
+            leverage,
+            marginMode: r.marginMode === 'isolated' ? ('isolated' as const) : ('cross' as const),
+            fee: fee > 0 ? fee : undefined,
+            openedAt: r.ctime ? toNumber(r.ctime) : undefined,
+            closedAt,
+          };
+        })
+        .sort((a, b) => b.closedAt - a.closedAt);
+
       return {
         accountId: this.profile.id,
         exchange: 'bitget',
@@ -294,6 +356,7 @@ export class BitgetBroker implements IExchangeBroker {
         unrealizedPnl: usdt?.unrealizedPnl ?? 0,
         balances,
         positions,
+        closedPositions,
         openOrders,
         recentTrades,
         fetchedAt,
@@ -384,6 +447,7 @@ export class BitgetBroker implements IExchangeBroker {
       unrealizedPnl: 0,
       balances,
       positions: [],
+      closedPositions: [],
       openOrders,
       recentTrades,
       fetchedAt,

@@ -63,6 +63,24 @@ export interface ExchangePosition {
   updatedAt: number;
 }
 
+export interface ExchangeClosedPosition {
+  id: string;
+  symbol: string;
+  exchangeSymbol: string;
+  marketType: TradingMarketType;
+  side: 'long' | 'short';
+  quantity: number;
+  entryPrice: number;
+  closePrice: number;
+  realizedPnl: number;
+  roiPercent: number;
+  leverage?: number;
+  marginMode?: MarginMode;
+  fee?: number;
+  openedAt?: number;
+  closedAt: number;
+}
+
 export type ExchangeOrderStatus =
   | 'open'
   | 'partially_filled'
@@ -115,6 +133,7 @@ export interface ExchangeAccountSnapshot {
   maintenanceMarginRate?: number;
   balances: ExchangeAssetBalance[];
   positions: ExchangePosition[];
+  closedPositions?: ExchangeClosedPosition[];
   openOrders: ExchangeOrder[];
   recentTrades: ExchangeTrade[];
   fetchedAt: number;

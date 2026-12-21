@@ -10,6 +10,7 @@ import {
   TradiyaCloudOrderflowProvider,
   type IOrderflowProvider,
 } from '@tradiya/datafeed';
+import { normalizeExchangeSymbol } from '@tradiya/exchange-trading';
 import { runScriptInWorker } from '@tradiya/script-engine';
 import {
   DEFAULT_ORDERFLOW_OVERLAY,
@@ -126,7 +127,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   const selectedDrawingId = useWorkspaceStore((s) => s.selectedDrawingId);
   const alerts = useWorkspaceStore((s) => s.alerts);
   const paperAccount = useWorkspaceStore((s) => s.paperAccount);
-  const activeTradingAccountId = useWorkspaceStore((s) => s.activeTradingAccountId);
+  const exchangeAccounts = useWorkspaceStore((s) => s.exchangeAccounts);
   const exchangeSnapshots = useWorkspaceStore((s) => s.exchangeSnapshots);
   const replayState = useWorkspaceStore((s) => s.replayState);
   const benchmarkNonce = useWorkspaceStore((s) => s.benchmarkNonce);
@@ -377,66 +378,83 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
       },
       onClosePositionClick: (sym) => {
         const st = useWorkspaceStore.getState();
-        if (st.activeTradingAccountId !== 'paper') {
-          const snap = st.exchangeSnapshots[st.activeTradingAccountId];
-          const pos = snap?.positions.find((p) => p.symbol === sym);
-          if (!pos) return;
-          void st
-            .closeExchangePosition(pos)
-            .then(() => {
-              pushToast(
-                t(st.appearance.locale, 'exchange.closeSubmitted'),
-                `${pos.symbol} (${pos.quantity})`,
-                'trade',
-              );
-            })
-            .catch((err) => {
-              pushToast(
-                t(st.appearance.locale, 'exchange.orderFailed'),
-                err instanceof Error ? err.message : String(err),
-                'alert',
-              );
-            });
-          return;
+        const normSym = normalizeExchangeSymbol(sym);
+        const orderedAccounts = [
+          ...st.exchangeAccounts.filter((a) => a.id === st.activeTradingAccountId),
+          ...st.exchangeAccounts.filter((a) => a.id !== st.activeTradingAccountId),
+        ];
+        for (const acc of orderedAccounts) {
+          const snap = st.exchangeSnapshots[acc.id];
+          const pos = snap?.positions.find(
+            (p) => normalizeExchangeSymbol(p.symbol) === normSym,
+          );
+          if (pos) {
+            void st
+              .closeExchangePosition(pos, { accountId: acc.id })
+              .then(() => {
+                pushToast(
+                  t(st.appearance.locale, 'exchange.closeSubmitted'),
+                  `${pos.symbol} (${pos.quantity})`,
+                  'trade',
+                );
+              })
+              .catch((err) => {
+                pushToast(
+                  t(st.appearance.locale, 'exchange.orderFailed'),
+                  err instanceof Error ? err.message : String(err),
+                  'alert',
+                );
+              });
+            return;
+          }
         }
-        const px = st.lastPrices[sym];
-        if (px) {
-          paperEngine.closePosition(sym, px);
+        const px = st.lastPrices[sym] ?? st.lastPrices[normSym];
+        const paperPos = Object.values(st.paperAccount.positions).find(
+          (p) => normalizeExchangeSymbol(p.symbol) === normSym,
+        );
+        if (paperPos && px) {
+          paperEngine.closePosition(paperPos.symbol, px);
           syncPaperAccount();
           pushToast(
             t(st.appearance.locale, 'paper.closePos'),
-            `${sym} @ ${px.toFixed(2)}`,
+            `${paperPos.symbol} @ ${px.toFixed(2)}`,
             'trade',
           );
         }
       },
       onCancelOrderClick: (orderId) => {
         const st = useWorkspaceStore.getState();
-        if (st.activeTradingAccountId !== 'paper') {
-          const snap = st.exchangeSnapshots[st.activeTradingAccountId];
+        const orderedAccounts = [
+          ...st.exchangeAccounts.filter((a) => a.id === st.activeTradingAccountId),
+          ...st.exchangeAccounts.filter((a) => a.id !== st.activeTradingAccountId),
+        ];
+        for (const acc of orderedAccounts) {
+          const snap = st.exchangeSnapshots[acc.id];
           const ord = snap?.openOrders.find((o) => o.id === orderId);
-          if (!ord) return;
-          void st
-            .cancelExchangeOrder({
-              symbol: ord.exchangeSymbol || ord.symbol,
-              orderId: ord.id,
-              marketType: ord.marketType,
-            })
-            .then(() => {
-              pushToast(
-                t(st.appearance.locale, 'exchange.cancelSubmitted'),
-                ord.symbol,
-                'info',
-              );
-            })
-            .catch((err) => {
-              pushToast(
-                t(st.appearance.locale, 'exchange.orderFailed'),
-                err instanceof Error ? err.message : String(err),
-                'alert',
-              );
-            });
-          return;
+          if (ord) {
+            void st
+              .cancelExchangeOrder({
+                accountId: acc.id,
+                symbol: ord.exchangeSymbol || ord.symbol,
+                orderId: ord.id,
+                marketType: ord.marketType,
+              })
+              .then(() => {
+                pushToast(
+                  t(st.appearance.locale, 'exchange.cancelSubmitted'),
+                  ord.symbol,
+                  'info',
+                );
+              })
+              .catch((err) => {
+                pushToast(
+                  t(st.appearance.locale, 'exchange.orderFailed'),
+                  err instanceof Error ? err.message : String(err),
+                  'alert',
+                );
+              });
+            return;
+          }
         }
         paperEngine.cancelOrder(orderId);
         syncPaperAccount();
@@ -719,13 +737,43 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   }, [lockAllDrawings]);
 
   useEffect(() => {
-    const alertList = alerts.filter((a) => a.symbol === chart.symbol);
-    if (activeTradingAccountId !== 'paper') {
-      const snap = exchangeSnapshots[activeTradingAccountId];
-      const posList = (snap?.positions ?? [])
-        .filter((p) => p.symbol === chart.symbol)
-        .map((p) => ({
-          symbol: p.symbol,
+    const normChartSym = normalizeExchangeSymbol(chart.symbol);
+    const alertList = alerts.filter(
+      (a) => normalizeExchangeSymbol(a.symbol) === normChartSym,
+    );
+
+    const posList: Array<{
+      symbol: string;
+      side: 'long' | 'short';
+      quantity: number;
+      entryPrice: number;
+      markPrice: number;
+      unrealizedPnl: number;
+      unrealizedPnlPercent: number;
+      takeProfit?: number;
+      stopLoss?: number;
+      updatedAt: number;
+    }> = [];
+    const orderList: Array<{
+      id: string;
+      symbol: string;
+      side: 'buy' | 'sell';
+      type: 'market' | 'limit' | 'stop';
+      quantity: number;
+      price?: number;
+      stopPrice?: number;
+      status: 'open';
+      createdAt: number;
+      updatedAt: number;
+    }> = [];
+
+    for (const acc of exchangeAccounts) {
+      const snap = exchangeSnapshots[acc.id];
+      if (!snap) continue;
+      for (const p of snap.positions) {
+        if (normalizeExchangeSymbol(p.symbol) !== normChartSym) continue;
+        posList.push({
+          symbol: chart.symbol,
           side: p.side,
           quantity: p.quantity,
           entryPrice: p.entryPrice,
@@ -735,33 +783,50 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
           takeProfit: p.takeProfit,
           stopLoss: p.stopLoss,
           updatedAt: p.updatedAt,
-        }));
-      const orderList = (snap?.openOrders ?? [])
-        .filter((o) => o.symbol === chart.symbol && (o.status === 'open' || o.status === 'partially_filled'))
-        .map((o) => ({
+        });
+      }
+      for (const o of snap.openOrders) {
+        if (
+          normalizeExchangeSymbol(o.symbol) !== normChartSym ||
+          (o.status !== 'open' && o.status !== 'partially_filled')
+        ) {
+          continue;
+        }
+        orderList.push({
           id: o.id,
-          symbol: o.symbol,
+          symbol: chart.symbol,
           side: o.side,
           type: o.type,
           quantity: o.quantity,
           price: o.price,
           stopPrice: o.stopPrice,
-          status: 'open' as const,
+          status: 'open',
           createdAt: o.createdAt,
           updatedAt: o.updatedAt,
-        }));
-      engineRef.current?.setTradingOverlays(posList, orderList, alertList);
-      return;
+        });
+      }
     }
 
-    const posList = Object.values(paperAccount.positions).filter(
-      (p) => p.symbol === chart.symbol,
-    );
-    const orderList = paperAccount.orders.filter(
-      (o) => o.symbol === chart.symbol && o.status === 'open',
-    );
+    for (const p of Object.values(paperAccount.positions)) {
+      if (normalizeExchangeSymbol(p.symbol) !== normChartSym) continue;
+      posList.push({
+        ...p,
+        symbol: chart.symbol,
+      });
+    }
+    for (const o of paperAccount.orders) {
+      if (normalizeExchangeSymbol(o.symbol) !== normChartSym || o.status !== 'open') {
+        continue;
+      }
+      orderList.push({
+        ...o,
+        symbol: chart.symbol,
+        status: 'open',
+      });
+    }
+
     engineRef.current?.setTradingOverlays(posList, orderList, alertList);
-  }, [paperAccount, activeTradingAccountId, exchangeSnapshots, alerts, chart.symbol]);
+  }, [paperAccount, exchangeAccounts, exchangeSnapshots, alerts, chart.symbol]);
 
   const overlay = useMemo<OrderflowOverlaySettings>(
     () => ({

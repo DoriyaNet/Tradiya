@@ -2,6 +2,7 @@ import type {
   ExchangeAccountProfile,
   ExchangeAccountSnapshot,
   ExchangeAssetBalance,
+  ExchangeClosedPosition,
   ExchangeOrder,
   ExchangePlaceOrderRequest,
   ExchangePosition,
@@ -259,7 +260,7 @@ export class BinanceBroker implements IExchangeBroker {
             realizedPnl?: string;
             time: number;
           }>
-        >('futures', 'GET', '/fapi/v1/userTrades', { limit: 30 });
+        >('futures', 'GET', '/fapi/v1/userTrades', { limit: 50 });
         recentTrades = (tradeRows ?? [])
           .map((tr) => ({
             id: String(tr.id),
@@ -278,6 +279,79 @@ export class BinanceBroker implements IExchangeBroker {
         // Optional trade history failure should not block account snapshot
       }
 
+      const closedGroups = new Map<
+        string,
+        {
+          id: string;
+          symbol: string;
+          side: 'long' | 'short';
+          qty: number;
+          notional: number;
+          realizedPnl: number;
+          fee: number;
+          closedAt: number;
+        }
+      >();
+      for (const tr of recentTrades) {
+        const pnl = tr.realizedPnl ?? 0;
+        if (pnl === 0) continue;
+        const gKey = `${tr.orderId}_${tr.symbol}`;
+        const closedSide: 'long' | 'short' = tr.side === 'sell' ? 'long' : 'short';
+        const existing = closedGroups.get(gKey);
+        if (existing) {
+          existing.qty += tr.quantity;
+          existing.notional += tr.quantity * tr.price;
+          existing.realizedPnl += pnl;
+          existing.fee += Math.abs(tr.fee);
+          existing.closedAt = Math.max(existing.closedAt, tr.timestamp);
+        } else {
+          closedGroups.set(gKey, {
+            id: gKey,
+            symbol: tr.symbol,
+            side: closedSide,
+            qty: tr.quantity,
+            notional: tr.quantity * tr.price,
+            realizedPnl: pnl,
+            fee: Math.abs(tr.fee),
+            closedAt: tr.timestamp,
+          });
+        }
+      }
+      const closedPositions: ExchangeClosedPosition[] = Array.from(closedGroups.values())
+        .map((g) => {
+          const closePrice = g.qty > 0 ? g.notional / g.qty : 0;
+          const entryPrice =
+            g.qty > 0
+              ? Math.max(
+                  0,
+                  g.side === 'long'
+                    ? closePrice - g.realizedPnl / g.qty
+                    : closePrice + g.realizedPnl / g.qty,
+                )
+              : 0;
+          const roiPercent =
+            entryPrice > 0
+              ? ((g.side === 'long' ? closePrice - entryPrice : entryPrice - closePrice) /
+                  entryPrice) *
+                100
+              : 0;
+          return {
+            id: g.id,
+            symbol: g.symbol,
+            exchangeSymbol: g.symbol,
+            marketType: 'futures' as const,
+            side: g.side,
+            quantity: g.qty,
+            entryPrice,
+            closePrice,
+            realizedPnl: g.realizedPnl,
+            roiPercent,
+            fee: g.fee > 0 ? g.fee : undefined,
+            closedAt: g.closedAt,
+          };
+        })
+        .sort((a, b) => b.closedAt - a.closedAt);
+
       return {
         accountId: this.profile.id,
         exchange: 'binance',
@@ -289,6 +363,7 @@ export class BinanceBroker implements IExchangeBroker {
         unrealizedPnl: toNumber(acct.totalUnrealizedProfit),
         balances,
         positions,
+        closedPositions,
         openOrders,
         recentTrades,
         fetchedAt,

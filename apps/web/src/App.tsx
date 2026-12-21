@@ -39,6 +39,8 @@ export function App() {
   const editingDrawing = useWorkspaceStore((s) => s.editingDrawing);
   const renderMetrics = useWorkspaceStore((s) => s.renderMetrics);
   const toasts = useWorkspaceStore((s) => s.toasts);
+  const exchangeAccounts = useWorkspaceStore((s) => s.exchangeAccounts);
+  const refreshAllExchangeSnapshots = useWorkspaceStore((s) => s.refreshAllExchangeSnapshots);
 
   const dismissToast = useWorkspaceStore((s) => s.dismissToast);
   const setSymbolModalOpen = useWorkspaceStore((s) => s.setSymbolModalOpen);
@@ -90,6 +92,16 @@ export function App() {
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
+
+  useEffect(() => {
+    if (exchangeAccounts.length === 0) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') {
+        void refreshAllExchangeSnapshots(false);
+      }
+    }, 10_000);
+    return () => window.clearInterval(timer);
+  }, [exchangeAccounts.length, refreshAllExchangeSnapshots]);
 
   useEffect(() => {
     if (!isTauri) return;

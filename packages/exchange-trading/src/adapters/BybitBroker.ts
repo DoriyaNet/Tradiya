@@ -2,6 +2,7 @@ import type {
   ExchangeAccountProfile,
   ExchangeAccountSnapshot,
   ExchangeAssetBalance,
+  ExchangeClosedPosition,
   ExchangeOrder,
   ExchangePlaceOrderRequest,
   ExchangePosition,
@@ -142,7 +143,7 @@ export class BybitBroker implements IExchangeBroker {
     const fetchedAt = this.now();
     const category = this.category(marketType);
 
-    const [balRes, orderRes, posRes, execRes] = await Promise.all([
+    const [balRes, orderRes, posRes, execRes, closedPnlRes] = await Promise.all([
       this.signedRequest<{
         list?: Array<{
           totalEquity?: string;
@@ -219,6 +220,27 @@ export class BybitBroker implements IExchangeBroker {
       }>('GET', '/v5/execution/list', { category, limit: 30 }).catch(() => ({
         list: [],
       })),
+      category === 'linear'
+        ? this.signedRequest<{
+            list?: Array<{
+              orderId?: string;
+              symbol: string;
+              side: string;
+              qty?: string;
+              closedSize?: string;
+              avgEntryPrice?: string;
+              avgExitPrice?: string;
+              closedPnl?: string;
+              leverage?: string;
+              openFee?: string;
+              closeFee?: string;
+              createdTime?: string;
+              updatedTime?: string;
+            }>;
+          }>('GET', '/v5/position/closed-pnl', { category: 'linear', limit: 50 }).catch(
+            () => ({ list: [] }),
+          )
+        : Promise.resolve({ list: [] }),
     ]);
 
     const acct = balRes?.list?.[0];
@@ -322,6 +344,46 @@ export class BybitBroker implements IExchangeBroker {
       }))
       .sort((a, b) => b.timestamp - a.timestamp);
 
+    const closedPositions: ExchangeClosedPosition[] = (closedPnlRes?.list ?? [])
+      .map((r, idx) => {
+        // Bybit closed-pnl `side` is the closing order side: Buy closes short, Sell closes long.
+        const side: 'long' | 'short' = r.side === 'Buy' ? 'short' : 'long';
+        const qty = toNumber(r.closedSize ?? r.qty);
+        const entryPrice = toNumber(r.avgEntryPrice);
+        const closePrice = toNumber(r.avgExitPrice);
+        const realizedPnl = toNumber(r.closedPnl);
+        const leverage = Math.max(1, toNumber(r.leverage, 1));
+        const margin = (qty * entryPrice) / leverage;
+        const roiPercent =
+          margin > 0
+            ? (realizedPnl / margin) * 100
+            : entryPrice > 0
+              ? ((side === 'long' ? closePrice - entryPrice : entryPrice - closePrice) /
+                  entryPrice) *
+                leverage *
+                100
+              : 0;
+        const fee = Math.abs(toNumber(r.openFee)) + Math.abs(toNumber(r.closeFee));
+        const closedAt = toNumber(r.updatedTime ?? r.createdTime, fetchedAt);
+        return {
+          id: r.orderId || `${r.symbol}_${closedAt}_${idx}`,
+          symbol: normalizeExchangeSymbol(r.symbol),
+          exchangeSymbol: r.symbol,
+          marketType: 'futures' as const,
+          side,
+          quantity: qty,
+          entryPrice,
+          closePrice,
+          realizedPnl,
+          roiPercent,
+          leverage,
+          fee: fee > 0 ? fee : undefined,
+          openedAt: r.createdTime ? toNumber(r.createdTime) : undefined,
+          closedAt,
+        };
+      })
+      .sort((a, b) => b.closedAt - a.closedAt);
+
     return {
       accountId: this.profile.id,
       exchange: 'bybit',
@@ -337,6 +399,7 @@ export class BybitBroker implements IExchangeBroker {
         acct?.accountMMRate !== undefined ? toNumber(acct.accountMMRate) * 100 : undefined,
       balances,
       positions,
+      closedPositions,
       openOrders,
       recentTrades,
       fetchedAt,

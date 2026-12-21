@@ -667,6 +667,13 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         paperEngine.loadAccount(savedPaper);
       }
 
+      const initialAccountId =
+        savedExchangeAccounts.length > 0 ? savedExchangeAccounts[0].id : 'paper';
+      const initialMarketType =
+        savedExchangeAccounts.length > 0
+          ? savedExchangeAccounts[0].marketType
+          : 'futures';
+
       if (saved) {
         const mergedAppearance: ChartAppearanceSettings = {
           ...DEFAULT_APPEARANCE,
@@ -717,6 +724,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
           alerts: alertEngine.getRules(),
           paperAccount: paperEngine.getAccount(),
           exchangeAccounts: savedExchangeAccounts,
+          activeTradingAccountId: initialAccountId,
+          activeTradingMarketType: initialMarketType,
           scripts: savedScripts?.length ? savedScripts : DEFAULT_SCRIPTS,
         });
       } else {
@@ -728,8 +737,14 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
           alerts: alertEngine.getRules(),
           paperAccount: paperEngine.getAccount(),
           exchangeAccounts: savedExchangeAccounts,
+          activeTradingAccountId: initialAccountId,
+          activeTradingMarketType: initialMarketType,
           scripts: savedScripts?.length ? savedScripts : DEFAULT_SCRIPTS,
         });
+      }
+
+      if (savedExchangeAccounts.length > 0) {
+        void get().refreshAllExchangeSnapshots(false);
       }
     } catch {
       document.documentElement.setAttribute('data-theme', 'pure-black');
