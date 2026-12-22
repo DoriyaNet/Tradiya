@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ALL_INTERVALS,
   DEFAULT_ORDERFLOW_OVERLAY,
+  getDisplayTicker,
   hasAnyOrderflowOverlayEnabled,
+  parseQualifiedSymbol,
   type ChartStyle,
-  type DataSourceKind,
   type Interval,
   type LayoutMode,
   type OrderflowOverlaySettings,
@@ -25,6 +26,8 @@ import {
   minimizeWindow,
   toggleMaximizeWindow,
 } from '../platform/bridge';
+import { ExchangeIcon } from '../components/ExchangeIcon';
+import { ExchangePingIndicator } from '../components/ExchangePingIndicator';
 import {
   IconAlert,
   IconCamera,
@@ -133,7 +136,6 @@ export function TopBar() {
   const setSettingsModalOpen = useWorkspaceStore((s) => s.setSettingsModalOpen);
   const setActiveInterval = useWorkspaceStore((s) => s.setActiveInterval);
   const setActiveChartStyle = useWorkspaceStore((s) => s.setActiveChartStyle);
-  const setDataSource = useWorkspaceStore((s) => s.setDataSource);
   const setLayout = useWorkspaceStore((s) => s.setLayout);
   const setSyncOption = useWorkspaceStore((s) => s.setSyncOption);
   const cycleTheme = useWorkspaceStore((s) => s.cycleTheme);
@@ -151,7 +153,7 @@ export function TopBar() {
     orderflowConnection.mode !== 'off' && hasAnyOrderflowOverlayEnabled(orderflowOverlay);
 
   const [openMenu, setOpenMenu] = useState<
-    'intervals' | 'style' | 'layout' | 'source' | 'snapshot' | null
+    'intervals' | 'style' | 'layout' | 'snapshot' | null
   >(null);
   const menuPresence = useAnimatedPresence(openMenu !== null, 130);
   const displayedMenu = useRetainedValue(openMenu, menuPresence.mounted);
@@ -332,8 +334,14 @@ export function TopBar() {
           title={t(locale, 'topbar.symbolSearch')}
         >
           <IconSearch size={17} />
+          {dataSource !== 'mock' && (
+            <ExchangeIcon
+              exchange={parseQualifiedSymbol(activeChart.symbol).exchange ?? dataSource}
+              size={15}
+            />
+          )}
           <span key={activeChart.symbol} className="tv-animate-symbol inline-block">
-            {activeChart.symbol}
+            {getDisplayTicker(activeChart.symbol)}
           </span>
         </button>
 
@@ -508,47 +516,8 @@ export function TopBar() {
       {/* Right Cluster + Optional Native Window Controls */}
       <div data-tauri-drag-region className="flex items-center h-full shrink-0">
         <div data-tauri-drag-region className="flex items-center gap-1 shrink-0">
-          {/* Data Source */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setOpenMenu(openMenu === 'source' ? null : 'source')}
-              className="tv-btn text-[12px]"
-              title={t(locale, 'topbar.dataSource')}
-            >
-              <span
-                className="w-2 h-2 rounded-full"
-                style={{
-                  backgroundColor:
-                    dataSource === 'mock' ? 'var(--tv-accent)' : 'var(--tv-up)',
-                }}
-              />
-              <span className="hidden sm:inline">
-                {t(locale, `topbar.sourceLabel.${dataSource}`)}
-              </span>
-              <IconChevronDown size={12} />
-            </button>
-
-            {displayedMenu === 'source' && menuPresence.mounted && (
-              <div className={`tv-popover ${menuAnimClass} absolute top-[38px] right-0 p-1.5 w-36 z-50 flex flex-col gap-0.5`}>
-                {(['binance', 'okx'] as DataSourceKind[]).map((srcId) => (
-                  <button
-                    key={srcId}
-                    type="button"
-                    onClick={() => {
-                      setDataSource(srcId);
-                      setOpenMenu(null);
-                    }}
-                    className={`tv-btn justify-start w-full px-3 text-[13px] ${
-                      dataSource === srcId ? 'is-active' : ''
-                    }`}
-                  >
-                    {t(locale, `topbar.sourceLabel.${srcId}`)}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          {/* Exchange Latency Dot (hover to inspect ping per exchange) */}
+          <ExchangePingIndicator />
 
           <div className="tv-divider-v" />
 

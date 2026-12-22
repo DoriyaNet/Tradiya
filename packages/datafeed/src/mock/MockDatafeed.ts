@@ -273,29 +273,34 @@ export class MockDatafeed implements IDatafeed {
   public async getTickers(symbols?: string[]): Promise<Ticker24h[]> {
     const targetSymbols =
       symbols && symbols.length > 0
-        ? symbols.map(normalizeSymbolInput)
+        ? symbols
         : (await this.getSymbols()).map((s) => s.symbol);
 
-    return targetSymbols.map((sym) => this.computeTicker24h(sym));
+    return targetSymbols.map((sym) => ({
+      ...this.computeTicker24h(normalizeSymbolInput(sym)),
+      symbol: sym,
+    }));
   }
 
   public subscribeTickers(symbols: string[], onTicker: TickerCallback): () => void {
-    const targetSymbols = symbols.map(normalizeSymbolInput);
+    const entries = symbols.map((raw) => ({ raw, norm: normalizeSymbolInput(raw) }));
     const pricesBySymbol = new Map<string, Ticker24h>();
-    const rng = createMulberry32(hashSeed(`tickers:${targetSymbols.join(',')}`));
+    const rng = createMulberry32(
+      hashSeed(`tickers:${entries.map((e) => e.norm).join(',')}`),
+    );
 
-    for (const sym of targetSymbols) {
-      pricesBySymbol.set(sym, this.computeTicker24h(sym));
+    for (const { raw, norm } of entries) {
+      pricesBySymbol.set(raw, { ...this.computeTicker24h(norm), symbol: raw });
     }
 
     let active = true;
     const timer = setInterval(() => {
       if (!active) return;
 
-      for (const sym of targetSymbols) {
-        const prev = pricesBySymbol.get(sym);
+      for (const { raw, norm } of entries) {
+        const prev = pricesBySymbol.get(raw);
         if (!prev) continue;
-        const pricescale = getPricescaleForSymbol(sym);
+        const pricescale = getPricescaleForSymbol(norm);
         const minTick = 1 / pricescale;
         const open24h = prev.lastPrice - prev.priceChange;
         const shock = nextNormal(rng) * 0.0015 * prev.lastPrice;
@@ -305,7 +310,7 @@ export class MockDatafeed implements IDatafeed {
           open24h > 0 ? Number(((priceChange / open24h) * 100).toFixed(2)) : 0;
 
         const updated: Ticker24h = {
-          symbol: sym,
+          symbol: raw,
           lastPrice,
           priceChange,
           priceChangePercent,
@@ -314,7 +319,7 @@ export class MockDatafeed implements IDatafeed {
           volume24h: Number((prev.volume24h + rng() * 25).toFixed(2)),
         };
 
-        pricesBySymbol.set(sym, updated);
+        pricesBySymbol.set(raw, updated);
         onTicker({ ...updated });
       }
     }, this.tickerIntervalMs);

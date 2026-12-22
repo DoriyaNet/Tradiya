@@ -1,17 +1,28 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import type { Bar } from '@tradiya/shared';
+import {
+  formatQualifiedSymbol,
+  getDisplayTicker,
+  parseQualifiedSymbol,
+  type Bar,
+} from '@tradiya/shared';
 import {
   BUILTIN_SYMBOLS,
   TRADFI_SYMBOLS,
   BinanceDatafeed,
+  BitgetDatafeed,
+  BybitDatafeed,
+  GateDatafeed,
   HybridDatafeed,
   MockDatafeed,
   OkxDatafeed,
   ReplayDatafeedProxy,
   classifySymbolAsset,
+  fromGatePair,
   fromOkxBar,
   fromOkxInstId,
+  normalizeSymbolInput,
   searchBuiltinSymbols,
+  toGatePair,
   toOkxBar,
   toOkxInstId,
 } from '../src/index';
@@ -830,5 +841,388 @@ describe('BinanceDatafeed & HybridDatafeed', () => {
     expect(hybridElapsed).toBeLessThan(300);
     expect(hybridBars[0].time % step).toBe(0);
     expect(hybridBars[hybridBars.length - 1].time - hybridBars[0].time).toBe(49_999 * step);
+  });
+});
+
+describe('Qualified symbols & multi-exchange Spot + Perpetual support', () => {
+  it('parses and formats qualified Spot and .P Perpetual symbols cleanly', () => {
+    expect(parseQualifiedSymbol('BINANCE:BTCUSDT')).toEqual({
+      raw: 'BINANCE:BTCUSDT',
+      exchange: 'binance',
+      ticker: 'BTCUSDT',
+      pair: 'BTCUSDT',
+      market: undefined,
+    });
+    expect(parseQualifiedSymbol('BINANCE:BTCUSDT.P')).toEqual({
+      raw: 'BINANCE:BTCUSDT.P',
+      exchange: 'binance',
+      ticker: 'BTCUSDT.P',
+      pair: 'BTCUSDT',
+      market: 'perp',
+    });
+    expect(parseQualifiedSymbol('OKX:BTC-USDT-SWAP')).toEqual({
+      raw: 'OKX:BTC-USDT-SWAP',
+      exchange: 'okx',
+      ticker: 'BTCUSDT.P',
+      pair: 'BTCUSDT',
+      market: 'perp',
+    });
+    expect(formatQualifiedSymbol('bybit', 'ETHUSDT', 'perp')).toBe('BYBIT:ETHUSDT.P');
+    expect(formatQualifiedSymbol('gate', 'BTCUSDT.P', 'spot')).toBe('GATE:BTCUSDT');
+    expect(getDisplayTicker('OKX:SOLUSDT.P')).toBe('SOLUSDT.P');
+    expect(normalizeSymbolInput('BITGET:BTCUSDT.P')).toBe('BTCUSDT');
+    expect(toGatePair('BTCUSDT.P')).toBe('BTC_USDT');
+    expect(fromGatePair('BTC_USDT')).toBe('BTCUSDT');
+  });
+
+  it('loads BOTH Spot and crypto Perpetual (.P) symbols in BinanceDatafeed and routes separately', async () => {
+    const requestedUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes('/api/v3/exchangeInfo')) {
+        return new Response(
+          JSON.stringify({
+            symbols: [
+              {
+                symbol: 'BTCUSDT',
+                status: 'TRADING',
+                baseAsset: 'BTC',
+                quoteAsset: 'USDT',
+                filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.01' }],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/fapi/v1/exchangeInfo')) {
+        return new Response(
+          JSON.stringify({
+            symbols: [
+              {
+                symbol: 'BTCUSDT',
+                status: 'TRADING',
+                contractType: 'PERPETUAL',
+                baseAsset: 'BTC',
+                quoteAsset: 'USDT',
+                filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.1' }],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v3/klines')) {
+        return new Response(
+          JSON.stringify([[1700000000000, '90000', '90500', '89900', '90100', '10', 1700003599999]]),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/fapi/v1/klines')) {
+        return new Response(
+          JSON.stringify([[1700000000000, '90050', '90600', '89950', '90200', '20', 1700003599999]]),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v3/ticker/24hr')) {
+        return new Response(
+          JSON.stringify({
+            symbol: 'BTCUSDT',
+            lastPrice: '90100',
+            priceChange: '100',
+            priceChangePercent: '0.11',
+            highPrice: '90500',
+            lowPrice: '89900',
+            volume: '1000',
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/fapi/v1/ticker/24hr')) {
+        return new Response(
+          JSON.stringify({
+            symbol: 'BTCUSDT',
+            lastPrice: '90200',
+            priceChange: '150',
+            priceChangePercent: '0.17',
+            highPrice: '90600',
+            lowPrice: '89950',
+            volume: '2000',
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v3/ping')) {
+        return new Response('{}', { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const bn = new BinanceDatafeed({ fetchFn: mockFetch });
+    const list = await bn.getSymbols('BTCUSDT');
+    expect(list.some((s) => s.symbol === 'BTCUSDT' && s.market === 'spot')).toBe(true);
+    expect(list.some((s) => s.symbol === 'BTCUSDT.P' && s.market === 'perp')).toBe(true);
+
+    const perpOnly = await bn.getSymbols('BTCUSDT.P');
+    expect(perpOnly.map((s) => s.symbol)).toEqual(['BTCUSDT.P']);
+
+    const spotHist = await bn.getHistory({ symbol: 'BINANCE:BTCUSDT', interval: '1h', limit: 1 });
+    const perpHist = await bn.getHistory({ symbol: 'BINANCE:BTCUSDT.P', interval: '1h', limit: 1 });
+    expect(spotHist.bars[0].close).toBe(90100);
+    expect(perpHist.bars[0].close).toBe(90200);
+
+    const tickers = await bn.getTickers(['BINANCE:BTCUSDT', 'BINANCE:BTCUSDT.P']);
+    expect(tickers.find((t) => t.symbol === 'BINANCE:BTCUSDT')?.lastPrice).toBe(90100);
+    expect(tickers.find((t) => t.symbol === 'BINANCE:BTCUSDT.P')?.lastPrice).toBe(90200);
+
+    const pingMs = await bn.ping();
+    expect(pingMs).toBeGreaterThanOrEqual(1);
+  });
+
+  it('loads BOTH Spot and crypto SWAP (.P) symbols in OkxDatafeed', async () => {
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('instType=SPOT')) {
+        return new Response(
+          JSON.stringify({
+            code: '0',
+            data: [{ instId: 'BTC-USDT', baseCcy: 'BTC', quoteCcy: 'USDT', tickSz: '0.1', state: 'live' }],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('instType=SWAP')) {
+        return new Response(
+          JSON.stringify({
+            code: '0',
+            data: [
+              {
+                instId: 'BTC-USDT-SWAP',
+                baseCcy: 'BTC',
+                quoteCcy: 'USDT',
+                ctType: 'linear',
+                tickSz: '0.1',
+                state: 'live',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v5/market/candles')) {
+        const isSwap = url.includes('BTC-USDT-SWAP');
+        return new Response(
+          JSON.stringify({
+            code: '0',
+            data: [['1700000000000', '1', '2', '1', isSwap ? '91200' : '91100', '5']],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v5/public/time')) {
+        return new Response(JSON.stringify({ code: '0', data: [] }), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const okx = new OkxDatafeed({ fetchFn: mockFetch });
+    const list = await okx.getSymbols('BTCUSDT');
+    expect(list.some((s) => s.symbol === 'BTCUSDT' && s.market === 'spot')).toBe(true);
+    expect(list.some((s) => s.symbol === 'BTCUSDT.P' && s.instId === 'BTC-USDT-SWAP')).toBe(true);
+
+    const perpHist = await okx.getHistory({ symbol: 'OKX:BTCUSDT.P', interval: '1h', limit: 1 });
+    expect(perpHist.bars[0].close).toBe(91200);
+    expect(await okx.ping()).toBeGreaterThanOrEqual(1);
+  });
+
+  it('supports Bybit, Bitget, and Gate Spot + Perp catalogs, history mapping, and ping', async () => {
+    const bybit = new BybitDatafeed({
+      fetchFn: async (input) => {
+        const url = String(input);
+        if (url.includes('/v5/market/instruments-info?category=spot')) {
+          return new Response(
+            JSON.stringify({
+              retCode: 0,
+              result: {
+                list: [{ symbol: 'BTCUSDT', baseCoin: 'BTC', quoteCoin: 'USDT', status: 'Trading', priceFilter: { tickSize: '0.1' } }],
+              },
+            }),
+          );
+        }
+        if (url.includes('/v5/market/instruments-info?category=linear')) {
+          return new Response(
+            JSON.stringify({
+              retCode: 0,
+              result: {
+                list: [{ symbol: 'BTCUSDT', baseCoin: 'BTC', quoteCoin: 'USDT', contractType: 'LinearPerpetual', status: 'Trading', priceFilter: { tickSize: '0.1' } }],
+              },
+            }),
+          );
+        }
+        if (url.includes('/v5/market/kline')) {
+          return new Response(
+            JSON.stringify({
+              retCode: 0,
+              result: {
+                list: [
+                  ['1700003600000', '92010', '92100', '91900', '92050', '15'],
+                  ['1700000000000', '91900', '92050', '91850', '92010', '12'],
+                ],
+              },
+            }),
+          );
+        }
+        if (url.includes('/v5/market/time')) {
+          return new Response(JSON.stringify({ retCode: 0, result: {} }));
+        }
+        throw new Error(`Unexpected Bybit URL: ${url}`);
+      },
+    });
+    const bybitList = await bybit.getSymbols('BTCUSDT');
+    expect(bybitList.some((s) => s.symbol === 'BTCUSDT' && s.market === 'spot')).toBe(true);
+    expect(bybitList.some((s) => s.symbol === 'BTCUSDT.P' && s.market === 'perp')).toBe(true);
+    const bybitBars = await bybit.getHistory({ symbol: 'BYBIT:BTCUSDT.P', interval: '1h', limit: 2 });
+    expect(bybitBars.bars.map((b) => b.time)).toEqual([1700000000, 1700003600]);
+    expect(await bybit.ping()).toBeGreaterThanOrEqual(1);
+
+    const bitget = new BitgetDatafeed({
+      fetchFn: async (input) => {
+        const url = String(input);
+        if (url.includes('/api/v2/spot/public/symbols')) {
+          return new Response(
+            JSON.stringify({
+              code: '00000',
+              data: [{ symbol: 'BTCUSDT', baseCoin: 'BTC', quoteCoin: 'USDT', pricePrecision: '2', status: 'online' }],
+            }),
+          );
+        }
+        if (url.includes('/api/v2/mix/market/contracts')) {
+          return new Response(
+            JSON.stringify({
+              code: '00000',
+              data: [{ symbol: 'BTCUSDT', baseCoin: 'BTC', quoteCoin: 'USDT', pricePlace: '1', priceEndStep: '1', symbolStatus: 'normal' }],
+            }),
+          );
+        }
+        if (url.includes('/api/v2/mix/market/candles')) {
+          return new Response(
+            JSON.stringify({
+              code: '00000',
+              data: [['1700000000000', '93000', '93100', '92900', '93050', '8']],
+            }),
+          );
+        }
+        if (url.includes('/api/v2/public/time')) {
+          return new Response(JSON.stringify({ code: '00000', data: {} }));
+        }
+        throw new Error(`Unexpected Bitget URL: ${url}`);
+      },
+    });
+    const bgList = await bitget.getSymbols('BTCUSDT');
+    expect(bgList.some((s) => s.symbol === 'BTCUSDT.P')).toBe(true);
+    const bgBars = await bitget.getHistory({ symbol: 'BITGET:BTCUSDT.P', interval: '1h', limit: 1 });
+    expect(bgBars.bars[0].close).toBe(93050);
+    expect(await bitget.ping()).toBeGreaterThanOrEqual(1);
+
+    const gate = new GateDatafeed({
+      fetchFn: async (input) => {
+        const url = String(input);
+        if (url.includes('/api/v4/spot/currency_pairs')) {
+          return new Response(
+            JSON.stringify([{ id: 'BTC_USDT', base: 'BTC', quote: 'USDT', precision: 1, trade_status: 'tradable' }]),
+          );
+        }
+        if (url.includes('/api/v4/futures/usdt/contracts')) {
+          return new Response(
+            JSON.stringify([{ name: 'BTC_USDT', order_price_round: '0.1', in_delisting: false }]),
+          );
+        }
+        if (url.includes('/api/v4/spot/candlesticks')) {
+          // Gate Spot row order: [tsSec, quoteVol, close, high, low, open, baseVol]
+          return new Response(
+            JSON.stringify([['1700000000', '500000', '94100', '94200', '93900', '94000', '5.3']]),
+          );
+        }
+        if (url.includes('/api/v4/futures/usdt/candlesticks')) {
+          return new Response(
+            JSON.stringify([{ t: 1700000000, o: '94050', h: '94250', l: '93950', c: '94150', v: 42 }]),
+          );
+        }
+        if (url.includes('/api/v4/spot/time')) {
+          return new Response(JSON.stringify({ server_time: 1700000000000 }));
+        }
+        throw new Error(`Unexpected Gate URL: ${url}`);
+      },
+    });
+    const gateList = await gate.getSymbols('BTCUSDT');
+    expect(gateList.some((s) => s.symbol === 'BTCUSDT')).toBe(true);
+    expect(gateList.some((s) => s.symbol === 'BTCUSDT.P')).toBe(true);
+    const gateSpotBars = await gate.getHistory({ symbol: 'GATE:BTCUSDT', interval: '1h', limit: 1 });
+    expect(gateSpotBars.bars[0]).toEqual({
+      time: 1700000000,
+      open: 94000,
+      high: 94200,
+      low: 93900,
+      close: 94100,
+      volume: 5.3,
+    });
+    const gatePerpBars = await gate.getHistory({ symbol: 'GATE:BTCUSDT.P', interval: '1h', limit: 1 });
+    expect(gatePerpBars.bars[0].close).toBe(94150);
+    expect(await gate.ping()).toBeGreaterThanOrEqual(1);
+  });
+
+  it('routes mixed-exchange qualified symbols and aggregates pings in HybridDatafeed', async () => {
+    const okFetch = (val: number): typeof fetch => async (input) => {
+      const url = String(input);
+      if (url.includes('ping') || url.includes('time')) {
+        return new Response(JSON.stringify({ code: '0', retCode: 0, data: [] }), { status: 200 });
+      }
+      if (url.includes('fapi.binance.com')) {
+        return new Response(
+          JSON.stringify([[1700000000000, '1', '2', '1', String(val), '1', 1700003599999]]),
+        );
+      }
+      if (url.includes('okx.com')) {
+        return new Response(
+          JSON.stringify({ code: '0', data: [['1700000000000', '1', '2', '1', String(val), '1']] }),
+        );
+      }
+      if (url.includes('bybit.com')) {
+        return new Response(
+          JSON.stringify({ retCode: 0, result: { list: [['1700000000000', '1', '2', '1', String(val), '1']] } }),
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const hybrid = new HybridDatafeed({
+      initialSource: 'binance',
+      fallbackToMock: false,
+      binance: new BinanceDatafeed({ fetchFn: okFetch(101) }),
+      okx: new OkxDatafeed({ fetchFn: okFetch(202) }),
+      bybit: new BybitDatafeed({ fetchFn: okFetch(303) }),
+      bitget: new BitgetDatafeed({
+        fetchFn: async () => {
+          throw new Error('offline');
+        },
+      }),
+      gate: new GateDatafeed({ fetchFn: okFetch(505) }),
+    });
+
+    const bnHist = await hybrid.getHistory({ symbol: 'BINANCE:BTCUSDT.P', interval: '1h', limit: 1 });
+    const okxHist = await hybrid.getHistory({ symbol: 'OKX:BTCUSDT.P', interval: '1h', limit: 1 });
+    const bybitHist = await hybrid.getHistory({ symbol: 'BYBIT:BTCUSDT.P', interval: '1h', limit: 1 });
+    expect(bnHist.bars[0].close).toBe(101);
+    expect(okxHist.bars[0].close).toBe(202);
+    expect(bybitHist.bars[0].close).toBe(303);
+
+    const pings = await hybrid.pingExchanges();
+    expect(pings.binance.ok).toBe(true);
+    expect(pings.okx.ok).toBe(true);
+    expect(pings.bybit.ok).toBe(true);
+    expect(pings.bitget.ok).toBe(false);
+    expect(pings.bitget.latencyMs).toBeNull();
+    expect(pings.gate.ok).toBe(true);
   });
 });

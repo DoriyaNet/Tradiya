@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Bar, DataSourceKind, Locale, Ticker24h } from '@tradiya/shared';
+import {
+  getDisplayTicker,
+  getExchangeDisplayName,
+  isPerpSymbol,
+  parseQualifiedSymbol,
+  type Bar,
+  type DataSourceKind,
+  type Locale,
+  type Ticker24h,
+} from '@tradiya/shared';
 import { classifySymbolAsset, findBuiltinSymbol } from '@tradiya/datafeed';
 import { t } from '../i18n/translations';
 import { hybridDatafeed } from '../stores/workspaceStore';
@@ -347,7 +356,7 @@ export function SymbolDetailsCard({
   onQuickTrade,
 }: SymbolDetailsCardProps) {
   const isZh = locale === 'zh-CN';
-  const cacheKey = `${dataSource}:${symbol}`;
+  const cacheKey = `${dataSource === 'mock' ? 'mock' : 'live'}:${symbol}`;
   const [dailyBars, setDailyBars] = useState<Bar[]>(
     () => dailyHistoryCache.get(cacheKey) ?? [],
   );
@@ -511,8 +520,14 @@ export function SymbolDetailsCard({
 
   const builtinMeta = findBuiltinSymbol(symbol);
   const assetCls = classifySymbolAsset(builtinMeta?.baseAsset, symbol);
+  const parsedSym = parseQualifiedSymbol(symbol);
+  const displayTicker = getDisplayTicker(symbol);
+  const resolvedExName =
+    dataSource === 'mock'
+      ? 'Mock'
+      : getExchangeDisplayName(parsedSym.exchange ?? dataSource);
   const categorySubtitle = (() => {
-    const isPerp = builtinMeta?.market === 'perp';
+    const isPerp = isPerpSymbol(symbol) || builtinMeta?.market === 'perp';
     const marketLabel = isPerp
       ? locale === 'zh-CN'
         ? '永续合约'
@@ -522,18 +537,18 @@ export function SymbolDetailsCard({
         : 'Spot';
     switch (assetCls.category) {
       case 'metal':
-        return `${locale === 'zh-CN' ? '贵金属' : 'Metal'} · ${marketLabel}`;
+        return `${locale === 'zh-CN' ? '贵金属' : 'Metal'} · ${marketLabel} · ${resolvedExName}`;
       case 'commodity':
-        return `${locale === 'zh-CN' ? '大宗商品' : 'Commodity'} · ${marketLabel}`;
+        return `${locale === 'zh-CN' ? '大宗商品' : 'Commodity'} · ${marketLabel} · ${resolvedExName}`;
       case 'stock':
-        return `${locale === 'zh-CN' ? '股票' : 'Stock'} · TradFi`;
+        return `${locale === 'zh-CN' ? '股票' : 'Stock'} · TradFi · ${resolvedExName}`;
       case 'index':
-        return `${locale === 'zh-CN' ? '指数 / ETF' : 'Index / ETF'} · TradFi`;
+        return `${locale === 'zh-CN' ? '指数 / ETF' : 'Index / ETF'} · TradFi · ${resolvedExName}`;
       case 'forex':
-        return `${locale === 'zh-CN' ? '外汇' : 'Forex'} · ${marketLabel}`;
+        return `${locale === 'zh-CN' ? '外汇' : 'Forex'} · ${marketLabel} · ${resolvedExName}`;
       case 'crypto':
       default:
-        return t(locale, 'details.spotCrypto');
+        return `${t(locale, isPerp ? 'details.perpCrypto' : 'details.spotCrypto')} · ${resolvedExName}`;
     }
   })();
 
@@ -549,7 +564,7 @@ export function SymbolDetailsCard({
           <CoinAvatar symbol={symbol} size={34} />
           <div className="min-w-0">
             <div className="font-bold text-[16px] tracking-tight truncate">
-              {symbol}
+              {displayTicker}
             </div>
             <div className="text-[11.5px] truncate" style={{ color: 'var(--tv-text-sec)' }}>
               {categorySubtitle}

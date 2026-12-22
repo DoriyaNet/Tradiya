@@ -384,15 +384,36 @@ export function ChartSettingsModal({
       kind: 'binance',
       label: t(locale, 'topbar.sourceLabel.binance'),
       desc: isZh
-        ? 'Binance 公开 K线 REST + WebSocket 实时行情（含 TradFi 永续）'
-        : 'Binance public klines REST + WebSocket (incl. TradFi Perps)',
+        ? 'Binance 公开 K线 REST + WebSocket（现货 / U本位永续 / TradFi）'
+        : 'Binance public REST + WebSocket (Spot / USD-M Perps / TradFi)',
     },
     {
       kind: 'okx',
       label: t(locale, 'topbar.sourceLabel.okx'),
       desc: isZh
-        ? 'OKX 公开 K线 REST + WebSocket 实时行情（含 TradFi 永续）'
-        : 'OKX public candlesticks REST + WebSocket (incl. TradFi Swaps)',
+        ? 'OKX 公开 K线 REST + WebSocket（现货 / 永续 / TradFi）'
+        : 'OKX public REST + WebSocket (Spot / Perps / TradFi)',
+    },
+    {
+      kind: 'bybit',
+      label: t(locale, 'topbar.sourceLabel.bybit'),
+      desc: isZh
+        ? 'Bybit 公开 K线 REST + WebSocket（现货 / Linear 永续）'
+        : 'Bybit public REST + WebSocket (Spot / Linear Perps)',
+    },
+    {
+      kind: 'bitget',
+      label: t(locale, 'topbar.sourceLabel.bitget'),
+      desc: isZh
+        ? 'Bitget 公开 K线 REST + WebSocket（现货 / USDT 永续）'
+        : 'Bitget public REST + WebSocket (Spot / USDT Perps)',
+    },
+    {
+      kind: 'gate',
+      label: t(locale, 'topbar.sourceLabel.gate'),
+      desc: isZh
+        ? 'Gate 公开 K线 REST + WebSocket（现货 / USDT 永续）'
+        : 'Gate public REST + WebSocket (Spot / USDT Perps)',
     },
   ];
 
@@ -1442,6 +1463,19 @@ export function ChartSettingsModal({
                   checked={appearance.showPositionsOnChart ?? true}
                   onChange={(val) => onAppearanceChange({ showPositionsOnChart: val })}
                 />
+                <div
+                  className={`pl-6 ${
+                    appearance.showPositionsOnChart === false ? 'opacity-50' : ''
+                  }`}
+                >
+                  <CheckRow
+                    label={t(locale, 'settings.strictPositionMatch')}
+                    checked={appearance.strictPositionMatchOnChart ?? false}
+                    onChange={(val) =>
+                      onAppearanceChange({ strictPositionMatchOnChart: val })
+                    }
+                  />
+                </div>
                 <CheckRow
                   label={t(locale, 'settings.showOrders')}
                   checked={appearance.showOrdersOnChart ?? true}

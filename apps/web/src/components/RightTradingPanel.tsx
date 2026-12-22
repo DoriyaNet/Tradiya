@@ -5,7 +5,11 @@ import type {
   OrderType,
   TradingMarketType,
 } from '@tradiya/shared';
-import { getExchangeBrokerMeta, splitSymbolParts } from '@tradiya/exchange-trading';
+import {
+  getExchangeBrokerMeta,
+  normalizeExchangeSymbol,
+  splitSymbolParts,
+} from '@tradiya/exchange-trading';
 import { t } from '../i18n/translations';
 import {
   paperEngine,
@@ -84,7 +88,9 @@ export function RightTradingPanel({ onClose }: { onClose: () => void }) {
     : null;
   const activeSymbolPosition =
     isExchangeMode && activeTradingMarketType === 'futures'
-      ? activeSnapshot?.positions.find((p) => p.symbol === symbol) ?? null
+      ? activeSnapshot?.positions.find(
+          (p) => normalizeExchangeSymbol(p.symbol) === normalizeExchangeSymbol(symbol),
+        ) ?? null
       : null;
 
   const [orderType, setOrderType] = useState<OrderType>('limit');

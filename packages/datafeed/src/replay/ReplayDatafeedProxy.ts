@@ -9,7 +9,10 @@ import type {
   Ticker24h,
   TickerCallback,
 } from '@tradiya/shared';
-import { normalizeSymbolInput } from '../symbols';
+
+function normalizeReplaySymbol(symbol: string): string {
+  return symbol.trim().toUpperCase().replace(/\s+/g, '');
+}
 
 export interface ReplayState {
   active: boolean;
@@ -114,7 +117,7 @@ export class ReplayDatafeedProxy implements IDatafeed {
     sourceBars: readonly Bar[],
   ): void {
     this.clearPlayTimer();
-    const normalized = normalizeSymbolInput(symbol);
+    const normalized = normalizeReplaySymbol(symbol);
     const sorted = [...sourceBars]
       .map((b) => ({ ...b }))
       .sort((a, b) => a.time - b.time);
@@ -257,7 +260,7 @@ export class ReplayDatafeedProxy implements IDatafeed {
   }
 
   public async getHistory(req: HistoryRequest): Promise<HistoryResponse> {
-    const reqSymbol = normalizeSymbolInput(req.symbol);
+    const reqSymbol = normalizeReplaySymbol(req.symbol);
     if (!this.active || !this.isReplayTarget(reqSymbol, req.interval)) {
       return this.upstream.getHistory(req);
     }
@@ -305,7 +308,7 @@ export class ReplayDatafeedProxy implements IDatafeed {
     interval: Interval,
     onBar: BarCallback,
   ): () => void {
-    const normalized = normalizeSymbolInput(symbol);
+    const normalized = normalizeReplaySymbol(symbol);
     const sub: BarSubscription = {
       symbol: normalized,
       interval,

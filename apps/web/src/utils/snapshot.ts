@@ -1,5 +1,8 @@
 import {
+  getDisplayTicker,
+  getExchangeDisplayName,
   getThemeTokens,
+  parseQualifiedSymbol,
   resolveFontStack,
   type ChartAppearanceSettings,
   type ChartPaneWorkspaceState,
@@ -132,7 +135,11 @@ export async function composeTradingViewSnapshot({
 
   // Paint symbol, interval & last OHLC legend over top-left of chart area
   if (appearance.showSymbolTitle !== false) {
-    const srcLabel = t(locale, `topbar.sourceLabel.${dataSource}`);
+    const parsedSym = parseQualifiedSymbol(chart.symbol);
+    const srcLabel =
+      dataSource === 'mock'
+        ? t(locale, 'topbar.sourceLabel.mock')
+        : getExchangeDisplayName(parsedSym.exchange ?? dataSource);
     const lastIdx = engine.store.length - 1;
     const bar = lastIdx >= 0 ? engine.store.getBar(lastIdx) : null;
     const legendLeft = Math.round((appearance.priceAxisSide === 'left' ? 84 : 14) * dpr);
@@ -140,7 +147,7 @@ export async function composeTradingViewSnapshot({
 
     ctx.fillStyle = textPrimary;
     ctx.font = `700 ${Math.round(14 * dpr)}px ${fonts.ui}`;
-    const titleStr = `${chart.symbol} · ${formatIntervalLabel(chart.interval, locale)} · ${srcLabel}`;
+    const titleStr = `${getDisplayTicker(chart.symbol)} · ${formatIntervalLabel(chart.interval, locale)} · ${srcLabel}`;
     ctx.fillText(titleStr, legendLeft, legendTop);
 
     if (bar && appearance.showOhlcValues !== false) {

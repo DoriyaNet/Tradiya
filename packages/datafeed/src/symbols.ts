@@ -1,4 +1,9 @@
-import type { AssetCategory, MarketSegment, SymbolInfo } from '@tradiya/shared';
+import {
+  parseQualifiedSymbol,
+  type AssetCategory,
+  type MarketSegment,
+  type SymbolInfo,
+} from '@tradiya/shared';
 
 export interface BuiltinSymbolEntry extends SymbolInfo {
   basePrice: number;
@@ -808,7 +813,7 @@ export function toSymbolInfo(
 }
 
 export function normalizeSymbolInput(symbol: string): string {
-  return symbol.trim().toUpperCase().replace(/[-/]/g, '');
+  return parseQualifiedSymbol(symbol).pair;
 }
 
 export function findBuiltinSymbol(symbol: string): BuiltinSymbolEntry | null {
@@ -920,9 +925,16 @@ export function searchCatalogSymbols(
   limit = MAX_SYMBOL_SEARCH_RESULTS,
 ): SymbolInfo[] {
   const rawQuery = query ? query.trim().toUpperCase() : '';
-  const cleanQuery = rawQuery ? normalizeSymbolInput(rawQuery) : '';
+  const colonIdx = rawQuery.indexOf(':');
+  const queryNoPrefix =
+    colonIdx > 0 ? rawQuery.slice(colonIdx + 1).trim() : rawQuery;
+  const wantsPerp =
+    /\.P$/i.test(queryNoPrefix) ||
+    /-SWAP$/i.test(queryNoPrefix) ||
+    /[-_]PERP$/i.test(queryNoPrefix);
+  const cleanQuery = queryNoPrefix ? normalizeSymbolInput(queryNoPrefix) : '';
 
-  if (!cleanQuery && !rawQuery) {
+  if (!cleanQuery && !queryNoPrefix) {
     const bySymbol = new Map<string, SymbolInfo>();
     for (const item of catalog) {
       bySymbol.set(item.symbol.toUpperCase(), item);
@@ -943,6 +955,15 @@ export function searchCatalogSymbols(
       );
       seen.add(builtin.symbol);
       if (result.length >= limit) return result;
+
+      // Also surface matching perpetual (.P) pair right next to builtin spot crypto symbols
+      const perpKey = `${builtin.symbol}.P`;
+      const livePerp = bySymbol.get(perpKey);
+      if (livePerp && !seen.has(perpKey)) {
+        result.push(livePerp);
+        seen.add(perpKey);
+        if (result.length >= limit) return result;
+      }
     }
 
     for (const item of catalog) {
@@ -959,26 +980,49 @@ export function searchCatalogSymbols(
   const ranked: Array<{ tier: number; item: SymbolInfo }> = [];
   for (const item of catalog) {
     const sym = item.symbol.toUpperCase();
+    const pair = normalizeSymbolInput(sym);
+    const isPerp = item.market === 'perp' || sym.endsWith('.P');
     const base = (item.baseAsset ?? '').toUpperCase();
     const name = item.name.toUpperCase();
 
+    if (wantsPerp && !isPerp) continue;
+
     let tier = 0;
-    if (cleanQuery && (sym === cleanQuery || sym === rawQuery)) {
-      tier = 1;
-    } else if (cleanQuery && (base === cleanQuery || base === rawQuery)) {
-      tier = 2;
-    } else if (
-      (cleanQuery && sym.startsWith(cleanQuery)) ||
-      sym.startsWith(rawQuery)
-    ) {
-      tier = 3;
-    } else if (
-      (cleanQuery && sym.includes(cleanQuery)) ||
-      sym.includes(rawQuery) ||
-      name.includes(rawQuery) ||
-      matchesKeywords(item, rawQuery)
-    ) {
-      tier = 4;
+    if (wantsPerp) {
+      if (sym === queryNoPrefix || sym === `${cleanQuery}.P` || (isPerp && pair === cleanQuery)) {
+        tier = 1;
+      } else if (cleanQuery && (base === cleanQuery || base === queryNoPrefix)) {
+        tier = 2;
+      } else if (cleanQuery && pair.startsWith(cleanQuery)) {
+        tier = 3;
+      } else if (
+        (cleanQuery && pair.includes(cleanQuery)) ||
+        sym.includes(queryNoPrefix) ||
+        name.includes(queryNoPrefix) ||
+        matchesKeywords(item, queryNoPrefix)
+      ) {
+        tier = 4;
+      }
+    } else {
+      if (cleanQuery && sym === cleanQuery) {
+        tier = 1;
+      } else if (cleanQuery && sym === `${cleanQuery}.P`) {
+        tier = 2;
+      } else if (cleanQuery && (base === cleanQuery || base === queryNoPrefix)) {
+        tier = 3;
+      } else if (
+        (cleanQuery && (pair.startsWith(cleanQuery) || sym.startsWith(cleanQuery))) ||
+        sym.startsWith(queryNoPrefix)
+      ) {
+        tier = 4;
+      } else if (
+        (cleanQuery && pair.includes(cleanQuery)) ||
+        sym.includes(queryNoPrefix) ||
+        name.includes(queryNoPrefix) ||
+        matchesKeywords(item, queryNoPrefix)
+      ) {
+        tier = 5;
+      }
     }
 
     if (tier > 0) {
@@ -993,8 +1037,17 @@ export function searchCatalogSymbols(
       getQuotePriority(a.item.quoteAsset) - getQuotePriority(b.item.quoteAsset);
     if (quoteDiff !== 0) return quoteDiff;
 
-    const builtinDiff = getBuiltinOrder(a.item.symbol) - getBuiltinOrder(b.item.symbol);
+    const aPair = normalizeSymbolInput(a.item.symbol);
+    const bPair = normalizeSymbolInput(b.item.symbol);
+    const builtinDiff = getBuiltinOrder(aPair) - getBuiltinOrder(bPair);
     if (builtinDiff !== 0) return builtinDiff;
+
+    if (aPair !== bPair) return aPair.localeCompare(bPair);
+
+    // Spot before perp for the same pair
+    const aPerp = a.item.market === 'perp' || a.item.symbol.endsWith('.P') ? 1 : 0;
+    const bPerp = b.item.market === 'perp' || b.item.symbol.endsWith('.P') ? 1 : 0;
+    if (aPerp !== bPerp) return aPerp - bPerp;
 
     return a.item.symbol.localeCompare(b.item.symbol);
   });

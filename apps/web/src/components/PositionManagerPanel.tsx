@@ -9,7 +9,10 @@ import type {
   Locale,
   TradingMarketType,
 } from '@tradiya/shared';
-import { getExchangeBrokerMeta } from '@tradiya/exchange-trading';
+import {
+  getExchangeBrokerMeta,
+  normalizeExchangeSymbol,
+} from '@tradiya/exchange-trading';
 import { t } from '../i18n/translations';
 import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence';
 import { paperEngine, useWorkspaceStore } from '../stores/workspaceStore';
@@ -1028,7 +1031,11 @@ export function PositionManagerPanel({
   const visiblePositions = useMemo(
     () =>
       onlyCurrent
-        ? allPositions.filter((item) => item.position.symbol === activeChart.symbol)
+        ? allPositions.filter(
+            (item) =>
+              normalizeExchangeSymbol(item.position.symbol) ===
+              normalizeExchangeSymbol(activeChart.symbol),
+          )
         : allPositions,
     [onlyCurrent, allPositions, activeChart.symbol],
   );
@@ -1255,7 +1262,11 @@ export function PositionManagerPanel({
   const visibleClosedPositions = useMemo(
     () =>
       onlyCurrent
-        ? allClosedPositions.filter((item) => item.closed.symbol === activeChart.symbol)
+        ? allClosedPositions.filter(
+            (item) =>
+              normalizeExchangeSymbol(item.closed.symbol) ===
+              normalizeExchangeSymbol(activeChart.symbol),
+          )
         : allClosedPositions,
     [onlyCurrent, allClosedPositions, activeChart.symbol],
   );

@@ -1,13 +1,15 @@
-import type {
-  Bar,
-  BarCallback,
-  HistoryRequest,
-  HistoryResponse,
-  IDatafeed,
-  Interval,
-  SymbolInfo,
-  Ticker24h,
-  TickerCallback,
+import {
+  formatQualifiedSymbol,
+  parseQualifiedSymbol,
+  type Bar,
+  type BarCallback,
+  type HistoryRequest,
+  type HistoryResponse,
+  type IDatafeed,
+  type Interval,
+  type SymbolInfo,
+  type Ticker24h,
+  type TickerCallback,
 } from '@tradiya/shared';
 import {
   CATALOG_CACHE_TTL_MS,
@@ -24,6 +26,7 @@ import {
   createReconnectingWebSocket,
   DatafeedError,
   getDefaultFetch,
+  measureEndpointPing,
   type WsFactory,
 } from '../utils';
 
@@ -59,10 +62,10 @@ const OKX_TO_INTERVAL: Record<string, Interval> = {
 };
 
 export function toOkxInstId(symbol: string): string {
-  const trimmed = symbol.trim().toUpperCase();
+  const trimmed = symbol.trim().toUpperCase().replace(/^[A-Z0-9._-]+:/, '');
   if (trimmed.includes('-')) return trimmed;
 
-  const clean = trimmed.replace(/\//g, '');
+  const clean = normalizeSymbolInput(trimmed);
   const builtin = findBuiltinSymbol(clean);
   if (builtin?.baseAsset && builtin?.quoteAsset) {
     return `${builtin.baseAsset}-${builtin.quoteAsset}`;
@@ -133,6 +136,8 @@ interface OkxInstrumentRaw {
   pairType?: string;
   baseCcy?: string;
   quoteCcy?: string;
+  ctType?: string;
+  settleCcy?: string;
   tickSz?: string;
   state?: string;
 }
@@ -151,7 +156,8 @@ export class OkxDatafeed implements IDatafeed {
   private catalogPromise: Promise<SymbolInfo[]> | null = null;
   private catalogLoadedAt = 0;
   private catalogEpoch = 0;
-  private swapInstIdMap = new Map<string, string>();
+  private perpInstIdMap = new Map<string, string>();
+  private tradfiSwapInstIdMap = new Map<string, string>();
 
   constructor(options: OkxDatafeedOptions = {}) {
     this.fetchFn = options.fetchFn ?? getDefaultFetch();
@@ -170,6 +176,14 @@ export class OkxDatafeed implements IDatafeed {
     this.catalogEpoch += 1;
   }
 
+  public async ping(): Promise<number> {
+    return measureEndpointPing(
+      this.fetchFn,
+      `${this.baseUrl}/api/v5/public/time`,
+      'okx',
+    );
+  }
+
   public async getSymbols(query?: string): Promise<SymbolInfo[]> {
     const catalog = await this.loadCatalog();
     return searchCatalogSymbols(catalog, query, 'OKX', 'crypto');
@@ -177,60 +191,102 @@ export class OkxDatafeed implements IDatafeed {
 
   private resolveOkxInstId(symbol: string): string {
     const trimmed = symbol.trim().toUpperCase();
-    if (trimmed.includes('-')) return trimmed;
-    const normalized = normalizeSymbolInput(trimmed);
-    const mapped = this.swapInstIdMap.get(normalized);
-    if (mapped) return mapped;
-    const builtin = findBuiltinSymbol(normalized);
-    if (builtin?.market === 'perp') {
-      return `${toOkxInstId(normalized)}-SWAP`;
+    const colonIdx = trimmed.indexOf(':');
+    const body = colonIdx > 0 ? trimmed.slice(colonIdx + 1).trim() : trimmed;
+    if (body.includes('-') && !body.endsWith('.P')) {
+      return body;
     }
-    return toOkxInstId(normalized);
+
+    const parsed = parseQualifiedSymbol(symbol);
+    if (parsed.market === 'perp') {
+      const mapped = this.perpInstIdMap.get(parsed.ticker);
+      if (mapped) return mapped;
+      return `${toOkxInstId(parsed.pair)}-SWAP`;
+    }
+
+    const tradfiMapped = this.tradfiSwapInstIdMap.get(parsed.pair);
+    if (tradfiMapped) return tradfiMapped;
+
+    const builtin = findBuiltinSymbol(parsed.pair);
+    if (builtin?.market === 'perp') {
+      return `${toOkxInstId(parsed.pair)}-SWAP`;
+    }
+    return toOkxInstId(parsed.pair);
   }
 
   public async resolveSymbol(symbol: string): Promise<SymbolInfo | null> {
-    const normalized = normalizeSymbolInput(symbol);
-    if (!normalized) return null;
+    const parsed = parseQualifiedSymbol(symbol);
+    if (!parsed.pair) return null;
+
+    const instId = this.resolveOkxInstId(symbol);
+    const isSwap = instId.endsWith('-SWAP');
+    const lookupKey = parsed.market === 'perp' ? `${parsed.pair}.P` : parsed.pair;
 
     if (this.isCatalogFresh() && this.catalogCache) {
-      const cached = this.catalogCache.find((item) => item.symbol === normalized);
+      const cached = this.catalogCache.find((item) => item.symbol === lookupKey);
       if (cached) return cached;
     }
 
-    const instId = this.resolveOkxInstId(normalized);
-    const isSwap = instId.endsWith('-SWAP');
     try {
       const rows = await this.fetchOkx<OkxInstrumentRaw>(
         `/api/v5/public/instruments?instType=${isSwap ? 'SWAP' : 'SPOT'}&instId=${encodeURIComponent(instId)}`,
       );
       const match = rows.find(
         (item) =>
-          item.state === 'live' && fromOkxInstId(item.instId) === normalized,
+          item.state === 'live' && fromOkxInstId(item.instId) === parsed.pair,
       );
       if (match) {
-        if (isSwap) this.swapInstIdMap.set(normalized, match.instId);
-        return this.mapInstrument(match, isSwap ? 'perp' : 'spot');
+        const useDotP = parsed.market === 'perp';
+        if (useDotP) {
+          this.perpInstIdMap.set(lookupKey, match.instId);
+        } else if (isSwap) {
+          this.tradfiSwapInstIdMap.set(parsed.pair, match.instId);
+        }
+        return this.mapInstrument(match, isSwap ? 'perp' : 'spot', useDotP);
       }
     } catch {
       // Fall back to builtin catalog or heuristic parsing
     }
 
-    const builtin = findBuiltinSymbol(normalized);
+    const builtin = findBuiltinSymbol(parsed.pair);
     if (builtin) {
-      return toSymbolInfo(
+      const info = toSymbolInfo(
         builtin,
         'OKX',
         builtin.category === 'crypto' ? 'crypto' : undefined,
+        isSwap ? 'perp' : undefined,
       );
+      if (parsed.market === 'perp') {
+        return {
+          ...info,
+          symbol: lookupKey,
+          ticker: lookupKey,
+          qualifiedSymbol: formatQualifiedSymbol('okx', lookupKey, 'perp'),
+          market: 'perp',
+          instId,
+          name: `${info.name} Perpetual Swap Contract`,
+        };
+      }
+      return {
+        ...info,
+        qualifiedSymbol: formatQualifiedSymbol('okx', info.symbol, info.market),
+        instId,
+      };
     }
 
     const parts = instId.replace(/-SWAP$/i, '').split('-');
-    const cls = classifySymbolAsset(parts[0], normalized);
+    const cls = classifySymbolAsset(parts[0], parsed.pair);
 
     return {
-      symbol: normalized,
-      ticker: normalized,
-      name: parts.length === 2 ? `${parts[0]} / ${parts[1]}` : normalized,
+      symbol: lookupKey,
+      ticker: lookupKey,
+      qualifiedSymbol: `OKX:${lookupKey}`,
+      name:
+        isSwap && parts.length === 2
+          ? `${parts[0]}/${parts[1]} Perpetual Swap Contract`
+          : parts.length === 2
+            ? `${parts[0]} / ${parts[1]}`
+            : parsed.pair,
       exchange: 'OKX',
       type: cls.category === 'crypto' ? 'crypto' : cls.category,
       category: cls.category,
@@ -262,29 +318,33 @@ export class OkxDatafeed implements IDatafeed {
     const epoch = this.catalogEpoch;
     const pending = (async (): Promise<SymbolInfo[]> => {
       try {
-        const rows = await this.fetchOkx<OkxInstrumentRaw>(
-          '/api/v5/public/instruments?instType=SPOT',
-        );
+        const [spotSettled, swapSettled] = await Promise.allSettled([
+          this.fetchOkx<OkxInstrumentRaw>('/api/v5/public/instruments?instType=SPOT'),
+          this.fetchOkx<OkxInstrumentRaw>('/api/v5/public/instruments?instType=SWAP'),
+        ]);
 
         const deduped = new Map<string, SymbolInfo>();
-        for (const item of rows) {
-          if (item.state !== 'live') continue;
-          const mapped = this.mapInstrument(item, 'spot');
-          if (!mapped.symbol || deduped.has(mapped.symbol)) continue;
-          deduped.set(mapped.symbol, mapped);
+        const spotPairs = new Set<string>();
+
+        if (spotSettled.status === 'fulfilled') {
+          for (const item of spotSettled.value) {
+            if (item.state !== 'live') continue;
+            const mapped = this.mapInstrument(item, 'spot', false);
+            if (!mapped.symbol || deduped.has(mapped.symbol)) continue;
+            deduped.set(mapped.symbol, mapped);
+            spotPairs.add(mapped.symbol);
+          }
         }
 
-        // Also pull OKX TradFi perpetual swaps (non-fatal)
-        try {
-          const swapRows = await this.fetchOkx<OkxInstrumentRaw>(
-            '/api/v5/public/instruments?instType=SWAP',
-          );
-          for (const item of swapRows) {
+        if (swapSettled.status === 'fulfilled') {
+          for (const item of swapSettled.value) {
             if (item.state !== 'live') continue;
-            const sym = fromOkxInstId(item.instId);
+            const pair = fromOkxInstId(item.instId);
+            if (!pair) continue;
             const parts = item.instId.replace(/-SWAP$/i, '').split('-');
             const base = item.baseCcy || parts[0];
-            const cls = classifySymbolAsset(base, sym, {
+            const quote = item.quoteCcy || parts[1];
+            const cls = classifySymbolAsset(base, pair, {
               instCategory: item.instCategory,
               pairType: item.pairType,
             });
@@ -295,17 +355,34 @@ export class OkxDatafeed implements IDatafeed {
               item.instCategory === '5' ||
               item.instCategory === '6' ||
               item.pairType?.toLowerCase().includes('tradfi') === true;
-            if (!isTradfiCat && !cls.tradfi) continue;
-            this.swapInstIdMap.set(sym, item.instId);
-            if (deduped.has(sym)) continue;
-            deduped.set(sym, this.mapInstrument(item, 'perp'));
+            const isTradfi = isTradfiCat || cls.tradfi;
+
+            if (isTradfi) {
+              this.tradfiSwapInstIdMap.set(pair, item.instId);
+              if (!spotPairs.has(pair) && !deduped.has(pair)) {
+                deduped.set(pair, this.mapInstrument(item, 'perp', false));
+              }
+              continue;
+            }
+
+            // Include linear crypto perpetual swaps (USDT / USDC / USD settled) with `.P` suffix
+            const isLinearSwap =
+              quote === 'USDT' ||
+              quote === 'USDC' ||
+              quote === 'USD' ||
+              item.ctType === 'linear';
+            if (!isLinearSwap) continue;
+
+            const perpSymbol = `${pair}.P`;
+            this.perpInstIdMap.set(perpSymbol, item.instId);
+            if (!deduped.has(perpSymbol)) {
+              deduped.set(perpSymbol, this.mapInstrument(item, 'perp', true));
+            }
           }
-        } catch {
-          // TradFi SWAP fetch is optional
         }
 
-        const sorted = sortCatalogSymbols(Array.from(deduped.values()));
-        if (sorted.length > 0) {
+        if (deduped.size > 0) {
+          const sorted = sortCatalogSymbols(Array.from(deduped.values()));
           if (this.catalogEpoch === epoch) {
             this.catalogCache = sorted;
             this.catalogLoadedAt = Date.now();
@@ -332,23 +409,31 @@ export class OkxDatafeed implements IDatafeed {
   private mapInstrument(
     info: OkxInstrumentRaw,
     market: 'spot' | 'perp' = 'spot',
+    useDotP = false,
   ): SymbolInfo {
-    const symbol = fromOkxInstId(info.instId);
+    const pair = fromOkxInstId(info.instId);
+    const displaySymbol = useDotP ? `${pair}.P` : pair;
     const parts = info.instId.replace(/-SWAP$/i, '').split('-');
-    const builtin = findBuiltinSymbol(symbol);
+    const builtin = findBuiltinSymbol(pair);
     const baseAsset = info.baseCcy || parts[0] || builtin?.baseAsset;
     const quoteAsset = info.quoteCcy || parts[1] || builtin?.quoteAsset;
-    const cls = classifySymbolAsset(baseAsset, symbol, {
+    const cls = classifySymbolAsset(baseAsset, pair, {
       instCategory: info.instCategory,
       pairType: info.pairType,
     });
+    const baseName =
+      builtin?.name ??
+      (baseAsset && quoteAsset ? `${baseAsset} / ${quoteAsset}` : pair);
+    const name =
+      market === 'perp' && !/PERPETUAL/i.test(baseName)
+        ? `${baseName} Perpetual Swap Contract`
+        : baseName;
 
     return {
-      symbol,
-      ticker: symbol,
-      name:
-        builtin?.name ??
-        (baseAsset && quoteAsset ? `${baseAsset} / ${quoteAsset}` : symbol),
+      symbol: displaySymbol,
+      ticker: displaySymbol,
+      qualifiedSymbol: `OKX:${displaySymbol}`,
+      name,
       exchange: 'OKX',
       type: cls.category === 'crypto' ? 'crypto' : cls.category,
       category: cls.category,
@@ -401,47 +486,67 @@ export class OkxDatafeed implements IDatafeed {
   }
 
   public async getTickers(symbols: string[]): Promise<Ticker24h[]> {
-    const normalizedTargets = new Set(symbols.map(normalizeSymbolInput).filter(Boolean));
-    if (normalizedTargets.size === 0) return [];
+    const spotMap = new Map<string, string[]>();
+    const swapMap = new Map<string, string[]>();
 
-    const hasSpot = Array.from(normalizedTargets).some(
-      (sym) => !this.resolveOkxInstId(sym).endsWith('-SWAP'),
-    );
-    const hasSwap = Array.from(normalizedTargets).some((sym) =>
-      this.resolveOkxInstId(sym).endsWith('-SWAP'),
-    );
+    for (const sym of symbols) {
+      const parsed = parseQualifiedSymbol(sym);
+      if (!parsed.pair) continue;
+      const instId = this.resolveOkxInstId(sym);
+      const map = instId.endsWith('-SWAP') ? swapMap : spotMap;
+      const list = map.get(instId) ?? [];
+      list.push(sym);
+      map.set(instId, list);
+    }
+
+    if (spotMap.size === 0 && swapMap.size === 0) return [];
 
     const result: Ticker24h[] = [];
-    if (hasSpot) {
-      try {
-        const rows = await this.fetchOkx<OkxTickerRaw>(
-          '/api/v5/market/tickers?instType=SPOT',
-        );
-        for (const row of rows) {
-          const sym = fromOkxInstId(row.instId);
-          if (!normalizedTargets.has(sym)) continue;
-          result.push(this.mapOkxTicker(sym, row));
-        }
-      } catch {
-        // Ignore SPOT ticker failure
-      }
-    }
-    if (hasSwap) {
-      try {
-        const rows = await this.fetchOkx<OkxTickerRaw>(
-          '/api/v5/market/tickers?instType=SWAP',
-        );
-        for (const row of rows) {
-          const sym = fromOkxInstId(row.instId);
-          if (!normalizedTargets.has(sym)) continue;
-          if (result.some((r) => r.symbol === sym)) continue;
-          result.push(this.mapOkxTicker(sym, row));
-        }
-      } catch {
-        // Ignore SWAP ticker failure
-      }
+    const tasks: Promise<void>[] = [];
+
+    if (spotMap.size > 0) {
+      tasks.push(
+        (async () => {
+          try {
+            const rows = await this.fetchOkx<OkxTickerRaw>(
+              '/api/v5/market/tickers?instType=SPOT',
+            );
+            for (const row of rows) {
+              const keys = spotMap.get(row.instId);
+              if (!keys) continue;
+              for (const key of keys) {
+                result.push(this.mapOkxTicker(key, row));
+              }
+            }
+          } catch {
+            // Ignore SPOT ticker failure
+          }
+        })(),
+      );
     }
 
+    if (swapMap.size > 0) {
+      tasks.push(
+        (async () => {
+          try {
+            const rows = await this.fetchOkx<OkxTickerRaw>(
+              '/api/v5/market/tickers?instType=SWAP',
+            );
+            for (const row of rows) {
+              const keys = swapMap.get(row.instId);
+              if (!keys) continue;
+              for (const key of keys) {
+                result.push(this.mapOkxTicker(key, row));
+              }
+            }
+          } catch {
+            // Ignore SWAP ticker failure
+          }
+        })(),
+      );
+    }
+
+    await Promise.all(tasks);
     return result;
   }
 
@@ -493,12 +598,20 @@ export class OkxDatafeed implements IDatafeed {
     symbols: string[],
     onTicker: TickerCallback,
   ): () => void {
-    const normalizedList = symbols.map(normalizeSymbolInput).filter(Boolean);
-    if (normalizedList.length === 0) return () => {};
+    const instIdToKeys = new Map<string, string[]>();
+    for (const sym of symbols) {
+      const parsed = parseQualifiedSymbol(sym);
+      if (!parsed.pair) continue;
+      const instId = this.resolveOkxInstId(sym);
+      const list = instIdToKeys.get(instId) ?? [];
+      list.push(sym);
+      instIdToKeys.set(instId, list);
+    }
+    if (instIdToKeys.size === 0) return () => {};
 
-    const args = normalizedList.map((sym) => ({
+    const args = Array.from(instIdToKeys.keys()).map((instId) => ({
       channel: 'tickers',
-      instId: this.resolveOkxInstId(sym),
+      instId,
     }));
 
     return createReconnectingWebSocket({
@@ -519,8 +632,11 @@ export class OkxDatafeed implements IDatafeed {
           for (const entry of msg.data) {
             const rawTicker = entry as OkxTickerRaw;
             if (!rawTicker?.instId) continue;
-            const sym = fromOkxInstId(rawTicker.instId);
-            onTicker(this.mapOkxTicker(sym, rawTicker));
+            const keys = instIdToKeys.get(rawTicker.instId);
+            if (!keys) continue;
+            for (const key of keys) {
+              onTicker(this.mapOkxTicker(key, rawTicker));
+            }
           }
         } catch {
           // Ignore malformed WS payloads

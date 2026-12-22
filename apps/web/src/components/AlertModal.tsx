@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { AlertCondition, AlertFrequency } from '@tradiya/shared';
+import { getDisplayTicker, type AlertCondition, type AlertFrequency } from '@tradiya/shared';
 import { formatIntervalLabel, t } from '../i18n/translations';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence';
 import { useWorkspaceStore } from '../stores/workspaceStore';
@@ -64,7 +64,7 @@ export function AlertModal() {
     });
     pushToast(
       isZh ? '已创建警报' : 'Alert Created',
-      `${activeChart.symbol} ${t(locale, `alerts.cond.${condition}`)} ${val}`,
+      `${getDisplayTicker(activeChart.symbol)} ${t(locale, `alerts.cond.${condition}`)} ${val}`,
       'info',
     );
     setOpen(false);
@@ -89,8 +89,8 @@ export function AlertModal() {
         <div className="flex items-center justify-between">
           <span className="font-semibold text-[17px] tracking-tight">
             {isZh
-              ? `${t(locale, 'alerts.modalTitle')} · ${activeChart.symbol} (${formatIntervalLabel(activeChart.interval, locale)})`
-              : `${t(locale, 'alerts.modalTitle')} on ${activeChart.symbol} (${activeChart.interval})`}
+              ? `${t(locale, 'alerts.modalTitle')} · ${getDisplayTicker(activeChart.symbol)} (${formatIntervalLabel(activeChart.interval, locale)})`
+              : `${t(locale, 'alerts.modalTitle')} on ${getDisplayTicker(activeChart.symbol)} (${activeChart.interval})`}
           </span>
           <button
             type="button"

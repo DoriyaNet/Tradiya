@@ -23,6 +23,30 @@ export function getDefaultWsFactory(): WsFactory | undefined {
   return undefined;
 }
 
+export async function measureEndpointPing(
+  fetchFn: typeof fetch | undefined,
+  url: string,
+  source: string,
+  timeoutMs = 5000,
+): Promise<number> {
+  if (!fetchFn) {
+    throw new DatafeedError(source, 'No fetch implementation available.');
+  }
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
+  const start = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  try {
+    const res = await fetchFn(url, { signal: controller?.signal });
+    if (!res.ok) {
+      throw new DatafeedError(source, `Ping HTTP ${res.status} ${res.statusText}`);
+    }
+    const end = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    return Math.max(1, Math.round(end - start));
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export class DatafeedError extends Error {
   public readonly source: string;
   public readonly causeError?: unknown;

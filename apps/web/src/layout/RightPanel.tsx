@@ -1,5 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
-import { resolveAnimationScale } from '@tradiya/shared';
+import {
+  getDisplayTicker,
+  getExchangeDisplayName,
+  isPerpSymbol,
+  parseQualifiedSymbol,
+  resolveAnimationScale,
+} from '@tradiya/shared';
 import { t } from '../i18n/translations';
 import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence';
 import {
@@ -24,6 +30,7 @@ import {
   IconWatchlist,
 } from '../components/Icons';
 import { DataWindowPanel } from '../components/DataWindowPanel';
+import { ExchangeIcon } from '../components/ExchangeIcon';
 import { OrderflowPanel } from '../components/OrderflowPanel';
 import { RightTradingPanel } from '../components/RightTradingPanel';
 import {
@@ -589,9 +596,40 @@ export function RightPanel() {
                             >
                               <div className="flex items-center gap-2 min-w-0">
                                 <CoinAvatar symbol={sym} size={24} />
-                                <span className="font-semibold whitespace-nowrap truncate" title={sym}>
-                                  {sym}
-                                </span>
+                                <div className="flex flex-col min-w-0">
+                                  <div className="flex items-center gap-1 min-w-0">
+                                    <span
+                                      className="font-semibold whitespace-nowrap truncate leading-tight"
+                                      title={sym}
+                                    >
+                                      {getDisplayTicker(sym)}
+                                    </span>
+                                    {isPerpSymbol(sym) && (
+                                      <span
+                                        className="text-[9px] font-semibold uppercase px-1 rounded leading-[14px] shrink-0"
+                                        style={{
+                                          backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                                          color: '#F59E0B',
+                                        }}
+                                      >
+                                        PERP
+                                      </span>
+                                    )}
+                                  </div>
+                                  {(() => {
+                                    const ex = parseQualifiedSymbol(sym).exchange;
+                                    if (!ex) return null;
+                                    return (
+                                      <span
+                                        className="inline-flex items-center gap-1 text-[10px] leading-tight"
+                                        style={{ color: 'var(--tv-text-sec)' }}
+                                      >
+                                        <ExchangeIcon exchange={ex} size={11} />
+                                        <span>{getExchangeDisplayName(ex)}</span>
+                                      </span>
+                                    );
+                                  })()}
+                                </div>
                                 <button
                                   type="button"
                                   onClick={(e) => {

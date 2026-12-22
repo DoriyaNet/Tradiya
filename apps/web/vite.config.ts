@@ -8,6 +8,7 @@ import tls from 'node:tls';
 
 const ALLOWED_EXCHANGE_HOSTS = new Set([
   'api.binance.com',
+  'data-api.binance.vision',
   'testnet.binance.vision',
   'fapi.binance.com',
   'testnet.binancefuture.com',

@@ -1,14 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AssetCategory, SymbolInfo } from '@tradiya/shared';
+import {
+  ALL_MARKET_EXCHANGES,
+  formatQualifiedSymbol,
+  getExchangeDisplayName,
+  normalizeExchangeId,
+  parseQualifiedSymbol,
+  type AssetCategory,
+  type MarketExchangeId,
+  type SymbolInfo,
+} from '@tradiya/shared';
 import { t } from '../i18n/translations';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence';
 import { hybridDatafeed, useWorkspaceStore } from '../stores/workspaceStore';
-import { CoinIcon } from './CoinIcon';
+import { CoinIcon, extractBaseAsset } from './CoinIcon';
 import { CustomSelect } from './CustomSelect';
+import { ExchangeIcon } from './ExchangeIcon';
 import { IconClose, IconSearch } from './Icons';
 
 type CategoryFilter = 'all' | AssetCategory;
-type ExchangeFilter = 'all' | 'binance' | 'okx';
+type ExchangeFilter = 'all' | MarketExchangeId;
 type MarketFilter = 'all' | 'spot' | 'perp' | 'tradfi';
 type QuoteFilter = 'all' | 'USDT' | 'USDC' | 'BTC';
 
@@ -31,34 +41,145 @@ const MARKET_FILTERS: Array<{ id: MarketFilter; labelKey: string }> = [
 
 const QUOTE_FILTERS: QuoteFilter[] = ['all', 'USDT', 'USDC', 'BTC'];
 
-function normalizeCustomSymbol(raw: string): string {
-  const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (cleaned.length < 2) return '';
-  if (/(USDT|USDC|BUSD|FDUSD|USD|EUR)$/.test(cleaned) && cleaned.length > 4) {
-    return cleaned;
+const EXCHANGE_ORDER: Record<MarketExchangeId, number> = {
+  binance: 0,
+  okx: 1,
+  bybit: 2,
+  bitget: 3,
+  gate: 4,
+};
+
+const QUOTE_PRIORITY: Record<string, number> = {
+  USDT: 0,
+  USDC: 1,
+  FDUSD: 2,
+  USD: 3,
+  BTC: 4,
+  ETH: 5,
+};
+
+const POPULAR_BASES = [
+  'BTC',
+  'ETH',
+  'SOL',
+  'BNB',
+  'XRP',
+  'DOGE',
+  'ADA',
+  'AVAX',
+  'LINK',
+  'DOT',
+  'SUI',
+  'TON',
+] as const;
+
+const POPULAR_BASE_RANK = new Map<string, number>(
+  POPULAR_BASES.map((base, idx) => [base, idx]),
+);
+
+function getQuotePriority(item: SymbolInfo): number {
+  const quote = (item.quoteAsset ?? '').toUpperCase();
+  if (quote && quote in QUOTE_PRIORITY) {
+    return QUOTE_PRIORITY[quote];
   }
-  if (/(BTC|ETH)$/.test(cleaned) && cleaned.length > 4) {
-    return cleaned;
+  const pair = parseQualifiedSymbol(item.symbol).pair;
+  for (const [q, rank] of Object.entries(QUOTE_PRIORITY)) {
+    if (pair.endsWith(q)) return rank;
   }
-  return `${cleaned}USDT`;
+  return 99;
 }
 
-function getCategoryLabel(cat: AssetCategory | undefined, locale: 'zh-CN' | 'en-US'): string {
-  switch (cat) {
-    case 'stock':
-      return t(locale, 'search.cat.stock');
-    case 'metal':
-      return t(locale, 'search.cat.metal');
-    case 'commodity':
-      return t(locale, 'search.cat.commodity');
-    case 'index':
-      return t(locale, 'search.cat.index');
-    case 'forex':
-      return t(locale, 'search.cat.forex');
-    case 'crypto':
-    default:
-      return t(locale, 'search.cat.crypto');
+function normalizeCustomSymbol(raw: string): {
+  ticker: string;
+  market: 'spot' | 'perp' | undefined;
+  exchange?: MarketExchangeId;
+} {
+  const parsed = parseQualifiedSymbol(raw);
+  const rawUpper = raw.trim().toUpperCase();
+  const isPerp = parsed.market === 'perp' || /\.P$/i.test(rawUpper);
+  const cleaned = parsed.pair.replace(/[^A-Z0-9]/g, '');
+  if (cleaned.length < 2) {
+    return { ticker: '', market: undefined };
   }
+  let pair = cleaned;
+  if (
+    !/(USDT|USDC|BUSD|FDUSD|USD|EUR)$/.test(pair) &&
+    !/(BTC|ETH)$/.test(pair) &&
+    pair.length <= 10
+  ) {
+    pair = `${pair}USDT`;
+  } else if (pair.length <= 4 && !/(USDT|USDC|BUSD|FDUSD|USD|EUR)$/.test(pair)) {
+    pair = `${pair}USDT`;
+  }
+  return {
+    ticker: isPerp ? `${pair}.P` : pair,
+    market: isPerp ? 'perp' : undefined,
+    exchange: parsed.exchange,
+  };
+}
+
+function getSymbolMatchTier(item: SymbolInfo, rawQ: string): number {
+  if (!rawQ) return 1;
+  const upperQ = rawQ.trim().toUpperCase();
+  const colonIdx = upperQ.indexOf(':');
+  const queryBody = colonIdx > 0 ? upperQ.slice(colonIdx + 1).trim() : upperQ;
+  const wantsPerp =
+    /\.P$/i.test(queryBody) ||
+    /-SWAP$/i.test(queryBody) ||
+    /[-_]PERP$/i.test(queryBody);
+  const cleanPairQ = parseQualifiedSymbol(queryBody).pair;
+
+  const sym = item.symbol.toUpperCase();
+  const pair = parseQualifiedSymbol(sym).pair;
+  const isPerp = item.market === 'perp' || sym.endsWith('.P');
+  const base = (item.baseAsset ?? extractBaseAsset(sym)).toUpperCase();
+  const name = item.name.toUpperCase();
+
+  if (wantsPerp) {
+    if (!isPerp) return 99;
+    if (sym === queryBody || sym === `${cleanPairQ}.P` || pair === cleanPairQ) return 1;
+    if (cleanPairQ && base === cleanPairQ) return 2;
+    if (cleanPairQ && pair.startsWith(cleanPairQ)) return 3;
+    return 4;
+  }
+
+  if (cleanPairQ && sym === cleanPairQ) return 1;
+  if (cleanPairQ && sym === `${cleanPairQ}.P`) return 2;
+  if (cleanPairQ && base === cleanPairQ) return 3;
+  if (
+    (cleanPairQ && (pair.startsWith(cleanPairQ) || sym.startsWith(cleanPairQ))) ||
+    sym.startsWith(queryBody)
+  ) {
+    return 4;
+  }
+  if (
+    (cleanPairQ && pair.includes(cleanPairQ)) ||
+    sym.includes(queryBody) ||
+    name.includes(queryBody) ||
+    (item.keywords ?? []).some((k) => k.toUpperCase().includes(queryBody))
+  ) {
+    return 5;
+  }
+  return 99;
+}
+
+function getQualifiedForItem(item: SymbolInfo, fallbackExchange: MarketExchangeId): string {
+  if (item.qualifiedSymbol) return item.qualifiedSymbol;
+  const exId = normalizeExchangeId(item.exchange) ?? fallbackExchange;
+  return formatQualifiedSymbol(
+    exId,
+    item.symbol,
+    item.symbol.endsWith('.P') ? 'perp' : undefined,
+  );
+}
+
+interface SearchRowEntry {
+  key: string;
+  item: SymbolInfo;
+  groupKey: string;
+  isChild: boolean;
+  childCount: number;
+  isExpanded: boolean;
 }
 
 export function SymbolSearchModal() {
@@ -66,7 +187,6 @@ export function SymbolSearchModal() {
   const setOpen = useWorkspaceStore((s) => s.setSymbolModalOpen);
   const setActiveSymbol = useWorkspaceStore((s) => s.setActiveSymbol);
   const dataSource = useWorkspaceStore((s) => s.dataSource);
-  const setDataSource = useWorkspaceStore((s) => s.setDataSource);
   const watchlist = useWorkspaceStore((s) => s.watchlist);
   const addWatchlistSymbol = useWorkspaceStore((s) => s.addWatchlistSymbol);
   const pushToast = useWorkspaceStore((s) => s.pushToast);
@@ -80,6 +200,7 @@ export function SymbolSearchModal() {
   const [symbols, setSymbols] = useState<SymbolInfo[]>([]);
   const [fetching, setFetching] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
 
   const { mounted, exiting } = useAnimatedPresence(open, 170);
   const wasOpenRef = useRef(false);
@@ -90,6 +211,7 @@ export function SymbolSearchModal() {
     if (!mounted) {
       setQuery('');
       setActiveIndex(0);
+      setExpandedGroups(new Set());
     }
   }, [mounted]);
 
@@ -115,38 +237,31 @@ export function SymbolSearchModal() {
           return;
         }
 
-        if (exchangeFilter === 'binance') {
-          const list = await hybridDatafeed.binance.getSymbols(searchQuery);
+        if (exchangeFilter !== 'all') {
+          const df = hybridDatafeed.getExchangeDatafeed(exchangeFilter);
+          const list = await df.getSymbols(searchQuery);
           if (!cancelled) setSymbols(list);
           return;
         }
 
-        if (exchangeFilter === 'okx') {
-          const list = await hybridDatafeed.okx.getSymbols(searchQuery);
-          if (!cancelled) setSymbols(list);
-          return;
-        }
-
-        // 'all' exchanges: query both Binance and OKX in parallel, prioritize active dataSource
-        const [bnRes, okxRes] = await Promise.allSettled([
-          hybridDatafeed.binance.getSymbols(searchQuery),
-          hybridDatafeed.okx.getSymbols(searchQuery),
-        ]);
+        // 'all' exchanges: query Binance, OKX, Bybit, Bitget, Gate in parallel
+        const settled = await Promise.allSettled(
+          ALL_MARKET_EXCHANGES.map((exId) =>
+            hybridDatafeed.getExchangeDatafeed(exId).getSymbols(searchQuery),
+          ),
+        );
         if (cancelled) return;
 
-        const bnList = bnRes.status === 'fulfilled' ? bnRes.value : [];
-        const okxList = okxRes.status === 'fulfilled' ? okxRes.value : [];
-        const ordered =
-          dataSource === 'okx' ? [...okxList, ...bnList] : [...bnList, ...okxList];
-
-        // Keep unique (exchange, symbol) entries so users can pick either exchange
         const seen = new Set<string>();
         const merged: SymbolInfo[] = [];
-        for (const item of ordered) {
-          const key = `${item.exchange.toUpperCase()}:${item.symbol.toUpperCase()}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          merged.push(item);
+        for (const res of settled) {
+          if (res.status !== 'fulfilled') continue;
+          for (const item of res.value) {
+            const key = `${item.exchange.toUpperCase()}:${item.symbol.toUpperCase()}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            merged.push(item);
+          }
         }
         setSymbols(merged);
       } catch {
@@ -174,17 +289,35 @@ export function SymbolSearchModal() {
     };
   }, [open, query, dataSource, exchangeFilter]);
 
-  const filtered = useMemo(() => {
+  const { totalCount, groupedSections } = useMemo(() => {
     const rawQ = query.trim().toUpperCase();
-    return symbols.filter((item) => {
+    const colonIdx = rawQ.indexOf(':');
+    const queryPrefixEx = colonIdx > 0 ? normalizeExchangeId(rawQ.slice(0, colonIdx)) : undefined;
+    const queryBody = colonIdx > 0 ? rawQ.slice(colonIdx + 1).trim() : rawQ;
+    const cleanPairQ = parseQualifiedSymbol(queryBody).pair;
+    const wantsPerp =
+      /\.P$/i.test(queryBody) ||
+      /-SWAP$/i.test(queryBody) ||
+      /[-_]PERP$/i.test(queryBody);
+    const preferPerpFirst = wantsPerp || marketFilter === 'perp';
+
+    const matched = symbols.filter((item) => {
       const cat: AssetCategory = item.category ?? 'crypto';
       if (categoryFilter !== 'all' && cat !== categoryFilter) {
         return false;
       }
-      if (marketFilter === 'spot' && item.market === 'perp') {
+      if (queryPrefixEx) {
+        const itemEx = normalizeExchangeId(item.exchange);
+        if (itemEx !== queryPrefixEx) return false;
+      }
+      const isPerp = item.market === 'perp' || item.symbol.toUpperCase().endsWith('.P');
+      if (wantsPerp && !isPerp) {
         return false;
       }
-      if (marketFilter === 'perp' && item.market !== 'perp') {
+      if (marketFilter === 'spot' && isPerp) {
+        return false;
+      }
+      if (marketFilter === 'perp' && !isPerp) {
         return false;
       }
       if (marketFilter === 'tradfi' && !item.tradfi && cat === 'crypto') {
@@ -192,24 +325,136 @@ export function SymbolSearchModal() {
       }
       if (quoteFilter !== 'all') {
         const quote = (item.quoteAsset ?? '').toUpperCase();
-        if (quote !== quoteFilter && !item.symbol.toUpperCase().endsWith(quoteFilter)) {
+        const itemPair = parseQualifiedSymbol(item.symbol).pair;
+        if (quote !== quoteFilter && !itemPair.endsWith(quoteFilter)) {
           return false;
         }
       }
-      if (rawQ) {
+      if (queryBody) {
+        const itemPair = parseQualifiedSymbol(item.symbol).pair;
         const matchText =
-          item.symbol.toUpperCase().includes(rawQ) ||
-          item.name.toUpperCase().includes(rawQ) ||
-          (item.baseAsset ?? '').toUpperCase().includes(rawQ) ||
-          (item.keywords ?? []).some((k) => k.toUpperCase().includes(rawQ));
+          item.symbol.toUpperCase().includes(queryBody) ||
+          (cleanPairQ.length > 0 && itemPair.includes(cleanPairQ)) ||
+          item.name.toUpperCase().includes(queryBody) ||
+          (item.baseAsset ?? '').toUpperCase().includes(queryBody) ||
+          (item.keywords ?? []).some((k) => k.toUpperCase().includes(queryBody));
         if (!matchText) return false;
       }
       return true;
     });
+
+    // Sort items inside each group and globally
+    matched.sort((a, b) => {
+      if (queryBody) {
+        const tierDiff = getSymbolMatchTier(a, rawQ) - getSymbolMatchTier(b, rawQ);
+        if (tierDiff !== 0) return tierDiff;
+      }
+
+      const quoteDiff = getQuotePriority(a) - getQuotePriority(b);
+      if (quoteDiff !== 0) return quoteDiff;
+
+      const aIsPerp = a.market === 'perp' || a.symbol.endsWith('.P') ? 1 : 0;
+      const bIsPerp = b.market === 'perp' || b.symbol.endsWith('.P') ? 1 : 0;
+      if (aIsPerp !== bIsPerp) {
+        return preferPerpFirst ? bIsPerp - aIsPerp : aIsPerp - bIsPerp;
+      }
+
+      const aEx = normalizeExchangeId(a.exchange);
+      const bEx = normalizeExchangeId(b.exchange);
+      const aRank = aEx ? EXCHANGE_ORDER[aEx] : 99;
+      const bRank = bEx ? EXCHANGE_ORDER[bEx] : 99;
+      if (aRank !== bRank) return aRank - bRank;
+
+      return a.symbol.localeCompare(b.symbol);
+    });
+
+    // Group duplicate/sibling pairs from the same exchange (e.g. BINANCE:SOL -> SOLUSDT + SOLUSDT.P, SOLUSDC, SOLBTC...)
+    const groupMap = new Map<string, SymbolInfo[]>();
+    for (const item of matched) {
+      const baseKey = (
+        item.baseAsset ||
+        extractBaseAsset(item.symbol) ||
+        item.symbol
+      ).toUpperCase();
+      const exKey = normalizeExchangeId(item.exchange) ?? item.exchange.toUpperCase();
+      const groupKey = `${exKey}:${baseKey}`;
+      const existing = groupMap.get(groupKey);
+      if (existing) {
+        existing.push(item);
+      } else {
+        groupMap.set(groupKey, [item]);
+      }
+    }
+
+    const sections = Array.from(groupMap.entries()).map(([groupKey, items]) => {
+      const primary = items[0];
+      const baseKey = (
+        primary.baseAsset ||
+        extractBaseAsset(primary.symbol) ||
+        primary.symbol
+      ).toUpperCase();
+      const exId = normalizeExchangeId(primary.exchange);
+      return {
+        groupKey,
+        baseKey,
+        primary,
+        children: items.slice(1),
+        primaryTier: queryBody ? getSymbolMatchTier(primary, rawQ) : 1,
+        exactBase: Boolean(cleanPairQ && baseKey === cleanPairQ),
+        popularRank: POPULAR_BASE_RANK.get(baseKey) ?? Number.MAX_SAFE_INTEGER,
+        exchangeRank: exId ? EXCHANGE_ORDER[exId] : 99,
+      };
+    });
+
+    // Order groups to surface as many distinct exchanges as possible up front for the same coin
+    sections.sort((a, b) => {
+      if (queryBody) {
+        if (a.exactBase !== b.exactBase) return a.exactBase ? -1 : 1;
+        if (a.primaryTier !== b.primaryTier) return a.primaryTier - b.primaryTier;
+      }
+      if (a.popularRank !== b.popularRank) return a.popularRank - b.popularRank;
+      if (a.baseKey !== b.baseKey) return a.baseKey.localeCompare(b.baseKey);
+      if (a.exchangeRank !== b.exchangeRank) return a.exchangeRank - b.exchangeRank;
+      return a.primary.symbol.localeCompare(b.primary.symbol);
+    });
+
+    return {
+      totalCount: matched.length,
+      groupedSections: sections,
+    };
   }, [symbols, categoryFilter, marketFilter, quoteFilter, query]);
+
+  const visibleRows = useMemo<SearchRowEntry[]>(() => {
+    const out: SearchRowEntry[] = [];
+    for (const sec of groupedSections) {
+      const isExpanded = expandedGroups.has(sec.groupKey);
+      out.push({
+        key: `${sec.primary.exchange}:${sec.primary.symbol}`,
+        item: sec.primary,
+        groupKey: sec.groupKey,
+        isChild: false,
+        childCount: sec.children.length,
+        isExpanded,
+      });
+      if (isExpanded) {
+        for (const child of sec.children) {
+          out.push({
+            key: `${child.exchange}:${child.symbol}`,
+            item: child,
+            groupKey: sec.groupKey,
+            isChild: true,
+            childCount: 0,
+            isExpanded: false,
+          });
+        }
+      }
+    }
+    return out;
+  }, [groupedSections, expandedGroups]);
 
   useEffect(() => {
     setActiveIndex(0);
+    setExpandedGroups(new Set());
   }, [categoryFilter, exchangeFilter, marketFilter, quoteFilter, query, open]);
 
   useEffect(() => {
@@ -222,43 +467,62 @@ export function SymbolSearchModal() {
   if (!mounted) return null;
 
   const isZh = locale === 'zh-CN';
-  const sourceLabel =
-    dataSource === 'binance' ? 'Binance' : dataSource === 'okx' ? 'OKX' : 'Mock';
+  const fallbackExchange: MarketExchangeId =
+    dataSource === 'mock' ? 'binance' : exchangeFilter !== 'all' ? exchangeFilter : dataSource;
 
   const trimmedQuery = query.trim();
-  const normalizedQuery =
-    trimmedQuery.length >= 2 && /^[A-Za-z0-9/ -]+$/.test(trimmedQuery)
+  const customParsed =
+    trimmedQuery.length >= 2 && /^[A-Za-z0-9:./_ -]+$/.test(trimmedQuery)
       ? normalizeCustomSymbol(trimmedQuery)
-      : '';
+      : { ticker: '', market: undefined as 'spot' | 'perp' | undefined };
+  const customTargetEx: MarketExchangeId = customParsed.exchange ?? fallbackExchange;
+  const customQualified =
+    dataSource === 'mock' || !customParsed.ticker
+      ? customParsed.ticker
+      : formatQualifiedSymbol(customTargetEx, customParsed.ticker, customParsed.market);
   const showQuickRow =
-    normalizedQuery.length > 0 && !filtered.some((s) => s.symbol === normalizedQuery);
+    customParsed.ticker.length > 0 &&
+    !symbols.some(
+      (s) =>
+        s.symbol.toUpperCase() === customParsed.ticker.toUpperCase() &&
+        (normalizeExchangeId(s.exchange) ?? fallbackExchange) === customTargetEx,
+    );
 
   const handleSelectItem = (item: SymbolInfo) => {
-    const exLower = item.exchange.toLowerCase();
-    if (dataSource !== 'mock') {
-      if (exLower === 'binance' && dataSource !== 'binance') {
-        setDataSource('binance');
-      } else if (exLower === 'okx' && dataSource !== 'okx') {
-        setDataSource('okx');
-      }
+    if (dataSource === 'mock') {
+      setActiveSymbol(item.symbol);
+    } else {
+      setActiveSymbol(getQualifiedForItem(item, fallbackExchange));
     }
-    setActiveSymbol(item.symbol);
     setOpen(false);
   };
 
-  const handleSelectRawSymbol = (symbol: string) => {
-    setActiveSymbol(symbol);
+  const handleSelectRawSymbol = () => {
+    if (!customQualified) return;
+    setActiveSymbol(customQualified);
     setOpen(false);
   };
 
-  const handleAddWatchlist = (e: React.MouseEvent, symbol: string) => {
+  const handleAddWatchlist = (e: React.MouseEvent, targetSym: string, displayLabel: string) => {
     e.stopPropagation();
-    addWatchlistSymbol(symbol);
+    addWatchlistSymbol(targetSym);
     pushToast(
       isZh ? '已添加到自选列表' : 'Added to Watchlist',
-      symbol,
+      displayLabel,
       'info',
     );
+  };
+
+  const toggleGroup = (groupKey: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupKey)) {
+        next.delete(groupKey);
+      } else {
+        next.add(groupKey);
+      }
+      return next;
+    });
   };
 
   return (
@@ -274,7 +538,7 @@ export function SymbolSearchModal() {
         role="dialog"
         aria-modal="true"
         aria-label={t(locale, 'search.title')}
-        className={`tv-modal-glass w-[780px] max-w-[95vw] h-[min(660px,86vh)] overflow-hidden flex flex-col ${
+        className={`tv-modal-glass w-[820px] max-w-[95vw] h-[min(680px,86vh)] overflow-hidden flex flex-col ${
           exiting ? 'tv-animate-modal-out' : 'tv-animate-modal'
         }`}
         onMouseDown={(e) => e.stopPropagation()}
@@ -316,7 +580,7 @@ export function SymbolSearchModal() {
               if (e.key === 'ArrowDown') {
                 e.preventDefault();
                 setActiveIndex((prev) =>
-                  Math.min(Math.max(0, filtered.length - 1), prev + 1),
+                  Math.min(Math.max(0, visibleRows.length - 1), prev + 1),
                 );
                 return;
               }
@@ -327,10 +591,10 @@ export function SymbolSearchModal() {
               }
               if (e.key === 'Enter') {
                 e.preventDefault();
-                if (filtered.length > 0) {
-                  handleSelectItem(filtered[Math.min(activeIndex, filtered.length - 1)]);
-                } else if (normalizedQuery) {
-                  handleSelectRawSymbol(normalizedQuery);
+                if (visibleRows.length > 0) {
+                  handleSelectItem(visibleRows[Math.min(activeIndex, visibleRows.length - 1)].item);
+                } else if (customQualified) {
+                  handleSelectRawSymbol();
                 }
               }
             }}
@@ -394,11 +658,14 @@ export function SymbolSearchModal() {
                 value={exchangeFilter}
                 onChange={setExchangeFilter}
                 ariaLabel="Exchange filter"
-                className="min-w-[104px]"
+                className="min-w-[116px]"
                 options={[
                   { value: 'all', label: t(locale, 'search.exchangeAll') },
                   { value: 'binance', label: 'Binance' },
                   { value: 'okx', label: 'OKX' },
+                  { value: 'bybit', label: 'Bybit' },
+                  { value: 'bitget', label: 'Bitget' },
+                  { value: 'gate', label: 'Gate' },
                 ]}
               />
             )}
@@ -409,7 +676,7 @@ export function SymbolSearchModal() {
               value={marketFilter}
               onChange={setMarketFilter}
               ariaLabel="Market segment filter"
-              className="min-w-[92px]"
+              className="min-w-[96px]"
               options={MARKET_FILTERS.map((mf) => ({
                 value: mf.id,
                 label: t(locale, mf.labelKey),
@@ -442,14 +709,14 @@ export function SymbolSearchModal() {
               </div>
             )}
             <span>
-              {filtered.length} {t(locale, 'search.resultsCount')}
+              {totalCount} {t(locale, 'search.resultsCount')}
             </span>
           </div>
         </div>
 
-        {/* Results List */}
+        {/* Results List (TradingView Style with collapsible per-exchange grouping) */}
         <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto">
-          {filtered.length === 0 && !showQuickRow && !fetching ? (
+          {visibleRows.length === 0 && !showQuickRow && !fetching ? (
             <div
               className="px-6 py-12 text-center text-[13px]"
               style={{ color: 'var(--tv-text-sec)' }}
@@ -458,16 +725,26 @@ export function SymbolSearchModal() {
             </div>
           ) : (
             <>
-              {filtered.map((item, idx) => {
-                const inWatchlist = watchlist.includes(item.symbol);
+              {visibleRows.map((row, idx) => {
+                const { item, isChild, childCount, isExpanded, groupKey } = row;
+                const qualified =
+                  dataSource === 'mock'
+                    ? item.symbol
+                    : getQualifiedForItem(item, fallbackExchange);
+                const inWatchlist =
+                  watchlist.includes(qualified) ||
+                  (dataSource === 'mock' && watchlist.includes(item.symbol));
                 const isSelected = idx === activeIndex;
-                const isPerp = item.market === 'perp';
-                const isTradfi = Boolean(item.tradfi || (item.category && item.category !== 'crypto'));
-                const rowKey = `${item.exchange}:${item.symbol}`;
+                const isPerp =
+                  item.market === 'perp' || item.symbol.toUpperCase().endsWith('.P');
+                const isTradfi = Boolean(
+                  item.tradfi || (item.category && item.category !== 'crypto'),
+                );
+                const exId = normalizeExchangeId(item.exchange);
 
                 return (
                   <div
-                    key={rowKey}
+                    key={row.key}
                     ref={(el) => {
                       itemRefs.current[idx] = el;
                     }}
@@ -481,32 +758,35 @@ export function SymbolSearchModal() {
                         handleSelectItem(item);
                       }
                     }}
-                    className="group w-full px-6 py-3 flex items-center justify-between gap-3 cursor-pointer text-left transition-colors"
+                    className={`group w-full flex items-center justify-between gap-3 cursor-pointer text-left transition-colors ${
+                      isChild ? 'pl-12 pr-6 py-2' : 'px-6 py-2.5'
+                    }`}
                     style={{
-                      backgroundColor: isSelected ? 'var(--tv-accent-soft)' : 'transparent',
-                      boxShadow: isSelected ? 'inset 2px 0 0 var(--tv-accent)' : undefined,
+                      backgroundColor: isSelected
+                        ? 'var(--tv-accent-soft)'
+                        : isChild
+                          ? 'var(--tv-glass-subtle)'
+                          : 'transparent',
+                      boxShadow: isSelected
+                        ? 'inset 2px 0 0 var(--tv-accent)'
+                        : isChild
+                          ? 'inset 2px 0 0 var(--tv-glass-border)'
+                          : undefined,
                       borderBottom: '1px solid var(--tv-glass-border)',
                       color: 'var(--tv-text)',
                     }}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <CoinIcon symbol={item.symbol} size={28} />
+                      <CoinIcon symbol={item.symbol} size={isChild ? 24 : 30} />
                       <div className="min-w-0 flex flex-col gap-0.5">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-semibold text-[14px] shrink-0">
+                          <span
+                            className={`font-semibold tracking-tight shrink-0 ${
+                              isChild ? 'text-[13px]' : 'text-[14px]'
+                            }`}
+                          >
                             {item.symbol}
                           </span>
-                          {isPerp && (
-                            <span
-                              className="px-1.5 py-0 rounded text-[10px] font-semibold uppercase shrink-0"
-                              style={{
-                                backgroundColor: 'var(--tv-hover)',
-                                color: 'var(--tv-text-sec)',
-                              }}
-                            >
-                              PERP
-                            </span>
-                          )}
                           {isTradfi && (
                             <span
                               className="px-1.5 py-0 rounded text-[10px] font-semibold uppercase shrink-0"
@@ -519,12 +799,25 @@ export function SymbolSearchModal() {
                             </span>
                           )}
                         </div>
-                        <span
-                          className="text-[12px] truncate"
-                          style={{ color: 'var(--tv-text-sec)' }}
-                        >
-                          {item.name}
-                        </span>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="text-[11.5px] truncate"
+                            style={{ color: 'var(--tv-text-sec)' }}
+                          >
+                            {item.name}
+                          </span>
+                          <span
+                            className="px-1.5 py-[1px] rounded text-[9.5px] font-semibold tracking-wide uppercase shrink-0"
+                            style={{
+                              backgroundColor: isPerp
+                                ? 'rgba(245, 158, 11, 0.14)'
+                                : 'var(--tv-hover)',
+                              color: isPerp ? '#F59E0B' : 'var(--tv-text-sec)',
+                            }}
+                          >
+                            {t(locale, isPerp ? 'search.badgePerp' : 'search.badgeSpot')}
+                          </span>
+                        </div>
                       </div>
                     </div>
 
@@ -542,7 +835,9 @@ export function SymbolSearchModal() {
                       ) : (
                         <button
                           type="button"
-                          onClick={(e) => handleAddWatchlist(e, item.symbol)}
+                          onClick={(e) =>
+                            handleAddWatchlist(e, qualified, `${item.symbol} · ${item.exchange}`)
+                          }
                           className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-[11px] px-2 py-0.5 rounded border cursor-pointer transition-opacity"
                           style={{
                             color: 'var(--tv-accent)',
@@ -554,24 +849,63 @@ export function SymbolSearchModal() {
                           {isZh ? '+ 自选' : '+ Watch'}
                         </button>
                       )}
-                      <span
-                        className="text-[11px] px-2 py-0.5 rounded shrink-0"
-                        style={{
-                          color: 'var(--tv-text-sec)',
-                          backgroundColor: 'var(--tv-glass-subtle)',
-                        }}
-                      >
-                        {getCategoryLabel(item.category, locale)}
-                      </span>
-                      <span
-                        className="text-[11px] px-2 py-0.5 rounded font-medium shrink-0"
-                        style={{
-                          color: 'var(--tv-text)',
-                          border: '1px solid var(--tv-glass-border)',
-                        }}
-                      >
-                        {item.exchange}
-                      </span>
+
+                      <div className="flex items-center gap-2 justify-end">
+                        <span
+                          className="text-[12.5px] font-medium"
+                          style={{ color: isChild ? 'var(--tv-text-sec)' : 'var(--tv-text)' }}
+                        >
+                          {exId ? getExchangeDisplayName(exId) : item.exchange}
+                        </span>
+
+                        {!isChild && childCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleGroup(groupKey);
+                            }}
+                            title={
+                              isZh
+                                ? isExpanded
+                                  ? '收起同交易所交易对'
+                                  : `展开其余 ${childCount} 个交易对`
+                                : isExpanded
+                                  ? 'Collapse pairs'
+                                  : `Show ${childCount} more pairs`
+                            }
+                            className="inline-flex items-center gap-0.5 px-1.5 h-5 rounded-full text-[11px] font-medium tabular-nums cursor-pointer border-0 transition-colors hover:bg-[var(--tv-glass-hover)]"
+                            style={{
+                              backgroundColor: isExpanded
+                                ? 'var(--tv-accent-soft)'
+                                : 'var(--tv-hover)',
+                              color: isExpanded
+                                ? 'var(--tv-accent)'
+                                : 'var(--tv-text)',
+                            }}
+                          >
+                            <span>+{childCount}</span>
+                            <svg
+                              width="10"
+                              height="10"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.5"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              style={{
+                                transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
+                                transition: 'transform 140ms ease',
+                              }}
+                            >
+                              <path d="M6 9l6 6 6-6" />
+                            </svg>
+                          </button>
+                        )}
+
+                        <ExchangeIcon exchange={exId ?? 'paper'} size={isChild ? 16 : 20} />
+                      </div>
                     </div>
                   </div>
                 );
@@ -581,43 +915,45 @@ export function SymbolSearchModal() {
                 <div
                   role="button"
                   tabIndex={0}
-                  onClick={() => handleSelectRawSymbol(normalizedQuery)}
+                  onClick={handleSelectRawSymbol}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      handleSelectRawSymbol(normalizedQuery);
+                      handleSelectRawSymbol();
                     }
                   }}
-                  className="group w-full px-6 py-3.5 flex items-center justify-between gap-2.5 cursor-pointer text-left hover:bg-[var(--tv-hover)] transition-colors"
+                  className="group w-full px-6 py-3 flex items-center justify-between gap-2.5 cursor-pointer text-left hover:bg-[var(--tv-hover)] transition-colors"
                   style={{
                     borderBottom: '1px solid var(--tv-glass-border)',
                     color: 'var(--tv-text)',
                   }}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <CoinIcon symbol={normalizedQuery} size={28} />
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <CoinIcon symbol={customParsed.ticker} size={30} />
                     <div className="min-w-0">
                       <div className="font-semibold text-[14px] truncate">
                         {isZh
-                          ? `直接使用 "${normalizedQuery}"`
-                          : `Use "${normalizedQuery}" directly`}
+                          ? `直接使用 "${customParsed.ticker}"`
+                          : `Use "${customParsed.ticker}" directly`}
                       </div>
                       <div
                         className="text-[12px] truncate"
                         style={{ color: 'var(--tv-text-sec)' }}
                       >
                         {isZh
-                          ? `从 ${sourceLabel} 加载实时交易对`
-                          : `Open pair on ${sourceLabel}`}
+                          ? `从 ${getExchangeDisplayName(customTargetEx)} 加载实时交易对`
+                          : `Open pair on ${getExchangeDisplayName(customTargetEx)}`}
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    {!watchlist.includes(normalizedQuery) && (
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    {!watchlist.includes(customQualified) && (
                       <button
                         type="button"
-                        onClick={(e) => handleAddWatchlist(e, normalizedQuery)}
+                        onClick={(e) =>
+                          handleAddWatchlist(e, customQualified, customQualified)
+                        }
                         className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-[11px] px-2 py-0.5 rounded border cursor-pointer transition-opacity"
                         style={{
                           color: 'var(--tv-accent)',
@@ -628,15 +964,17 @@ export function SymbolSearchModal() {
                         {isZh ? '+ 自选' : '+ Watch'}
                       </button>
                     )}
-                    <span
-                      className="text-[11px] px-2 py-0.5 rounded"
-                      style={{
-                        color: 'var(--tv-accent)',
-                        border: '1px solid var(--tv-accent)',
-                      }}
-                    >
-                      {sourceLabel}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[12.5px] font-medium">
+                        {dataSource === 'mock'
+                          ? 'Mock'
+                          : getExchangeDisplayName(customTargetEx)}
+                      </span>
+                      <ExchangeIcon
+                        exchange={dataSource === 'mock' ? 'paper' : customTargetEx}
+                        size={20}
+                      />
+                    </div>
                   </div>
                 </div>
               )}
@@ -646,22 +984,13 @@ export function SymbolSearchModal() {
 
         {/* Keyboard Navigation Footer */}
         <div
-          className="h-9 px-6 flex items-center justify-between text-[11.5px] shrink-0"
+          className="h-9 px-6 flex items-center text-[11.5px] shrink-0"
           style={{
             borderTop: '1px solid var(--tv-glass-border)',
             color: 'var(--tv-text-sec)',
           }}
         >
           <span>{t(locale, 'search.keyboardHint')}</span>
-          <span>
-            {exchangeFilter === 'all' && dataSource !== 'mock'
-              ? 'Binance · OKX'
-              : exchangeFilter === 'binance'
-                ? 'Binance'
-                : exchangeFilter === 'okx'
-                  ? 'OKX'
-                  : 'Mock'}
-          </span>
         </div>
       </div>
     </div>

@@ -1,13 +1,15 @@
-import type {
-  Bar,
-  BarCallback,
-  HistoryRequest,
-  HistoryResponse,
-  IDatafeed,
-  Interval,
-  SymbolInfo,
-  Ticker24h,
-  TickerCallback,
+import {
+  formatQualifiedSymbol,
+  parseQualifiedSymbol,
+  type Bar,
+  type BarCallback,
+  type HistoryRequest,
+  type HistoryResponse,
+  type IDatafeed,
+  type Interval,
+  type SymbolInfo,
+  type Ticker24h,
+  type TickerCallback,
 } from '@tradiya/shared';
 import {
   CATALOG_CACHE_TTL_MS,
@@ -24,6 +26,7 @@ import {
   createReconnectingWebSocket,
   DatafeedError,
   getDefaultFetch,
+  measureEndpointPing,
   type WsFactory,
 } from '../utils';
 
@@ -105,6 +108,12 @@ interface BinanceExchangeInfoResponse {
   symbols?: BinanceExchangeSymbolRaw[];
 }
 
+interface BinanceTarget {
+  pair: string;
+  ticker: string;
+  isPerp: boolean;
+}
+
 export class BinanceDatafeed implements IDatafeed {
   public readonly id = 'binance';
 
@@ -119,7 +128,7 @@ export class BinanceDatafeed implements IDatafeed {
   private catalogPromise: Promise<SymbolInfo[]> | null = null;
   private catalogLoadedAt = 0;
   private catalogEpoch = 0;
-  private futuresSymbols = new Set<string>();
+  private futuresOnlySymbols = new Set<string>();
 
   constructor(options: BinanceDatafeedOptions = {}) {
     this.fetchFn = options.fetchFn ?? getDefaultFetch();
@@ -141,38 +150,72 @@ export class BinanceDatafeed implements IDatafeed {
     this.catalogEpoch += 1;
   }
 
+  public async ping(): Promise<number> {
+    let lastErr: unknown;
+    for (const baseUrl of this.baseUrls) {
+      try {
+        return await measureEndpointPing(
+          this.fetchFn,
+          `${baseUrl.replace(/\/+$/, '')}/api/v3/ping`,
+          'binance',
+        );
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr instanceof Error
+      ? lastErr
+      : new DatafeedError('binance', 'Binance ping failed');
+  }
+
   public async getSymbols(query?: string): Promise<SymbolInfo[]> {
     const catalog = await this.loadCatalog();
     return searchCatalogSymbols(catalog, query, 'Binance', 'crypto');
   }
 
-  private isFuturesSymbol(symbol: string): boolean {
-    const normalized = normalizeSymbolInput(symbol);
-    if (this.futuresSymbols.has(normalized)) return true;
-    const builtin = findBuiltinSymbol(normalized);
-    return builtin?.market === 'perp';
+  private parseTarget(symbol: string): BinanceTarget {
+    const parsed = parseQualifiedSymbol(symbol);
+    const pair = parsed.pair;
+    const isExplicitPerp = parsed.market === 'perp';
+    const isBuiltinPerp = !isExplicitPerp && findBuiltinSymbol(pair)?.market === 'perp';
+    const isFuturesOnly = !isExplicitPerp && this.futuresOnlySymbols.has(pair);
+    const isPerp = isExplicitPerp || isFuturesOnly || isBuiltinPerp;
+    const ticker = isExplicitPerp ? `${pair}.P` : pair;
+    return { pair, ticker, isPerp };
   }
 
   public async resolveSymbol(symbol: string): Promise<SymbolInfo | null> {
-    const normalized = normalizeSymbolInput(symbol);
-    if (!normalized) return null;
+    const target = this.parseTarget(symbol);
+    if (!target.pair) return null;
 
     if (this.isCatalogFresh() && this.catalogCache) {
-      const cached = this.catalogCache.find((item) => item.symbol === normalized);
+      const cached = this.catalogCache.find(
+        (item) => item.symbol === target.ticker,
+      );
       if (cached) return cached;
+      if (!target.isPerp) {
+        const pairCached = this.catalogCache.find((item) => item.symbol === target.pair);
+        if (pairCached) return pairCached;
+      }
     }
 
-    if (this.isFuturesSymbol(normalized)) {
+    if (target.isPerp) {
       try {
         const data = await this.fetchFullJson<BinanceExchangeInfoResponse>(
           `${BINANCE_FAPI_BASE_URL}/fapi/v1/exchangeInfo`,
         );
         const info = data.symbols?.find(
-          (item) => normalizeSymbolInput(item.symbol) === normalized,
+          (item) => normalizeSymbolInput(item.symbol) === target.pair,
         );
         if (info && (!info.status || info.status === 'TRADING')) {
-          this.futuresSymbols.add(normalized);
-          return this.mapExchangeSymbol(info, 'perp');
+          const isExplicitDotP = target.ticker.endsWith('.P');
+          const cls = classifySymbolAsset(info.baseAsset, target.pair, {
+            contractType: info.contractType,
+          });
+          if (cls.tradfi || info.contractType === 'TRADIFI_PERPETUAL') {
+            this.futuresOnlySymbols.add(target.pair);
+          }
+          return this.mapExchangeSymbol(info, 'perp', isExplicitDotP);
         }
       } catch {
         // Fall through to spot lookup / builtin fallback
@@ -181,26 +224,44 @@ export class BinanceDatafeed implements IDatafeed {
 
     try {
       const data = await this.fetchJson<BinanceExchangeInfoResponse>(
-        `/api/v3/exchangeInfo?symbol=${encodeURIComponent(normalized)}`,
+        `/api/v3/exchangeInfo?symbol=${encodeURIComponent(target.pair)}`,
       );
       const info =
-        data.symbols?.find((item) => normalizeSymbolInput(item.symbol) === normalized) ??
+        data.symbols?.find((item) => normalizeSymbolInput(item.symbol) === target.pair) ??
         data.symbols?.[0];
       if (info && (!info.status || info.status === 'TRADING')) {
-        return this.mapExchangeSymbol(info, 'spot');
+        return this.mapExchangeSymbol(info, 'spot', false);
       }
     } catch {
       // Fall back to builtin symbols when live lookup fails
     }
 
-    const builtin = findBuiltinSymbol(normalized);
-    return builtin
-      ? toSymbolInfo(
-          builtin,
-          'Binance',
-          builtin.category === 'crypto' ? 'crypto' : undefined,
-        )
-      : null;
+    const builtin = findBuiltinSymbol(target.pair);
+    if (!builtin) return null;
+    const baseInfo = toSymbolInfo(
+      builtin,
+      'Binance',
+      builtin.category === 'crypto' ? 'crypto' : undefined,
+      target.isPerp ? 'perp' : undefined,
+    );
+    if (target.ticker.endsWith('.P')) {
+      return {
+        ...baseInfo,
+        symbol: target.ticker,
+        ticker: target.ticker,
+        market: 'perp',
+        qualifiedSymbol: formatQualifiedSymbol('binance', target.ticker, 'perp'),
+        name: `${baseInfo.name} PERPETUAL CONTRACT`,
+      };
+    }
+    return {
+      ...baseInfo,
+      qualifiedSymbol: formatQualifiedSymbol(
+        'binance',
+        baseInfo.symbol,
+        baseInfo.market,
+      ),
+    };
   }
 
   private isCatalogFresh(): boolean {
@@ -221,52 +282,81 @@ export class BinanceDatafeed implements IDatafeed {
     const epoch = this.catalogEpoch;
     const pending = (async (): Promise<SymbolInfo[]> => {
       try {
-        let data: BinanceExchangeInfoResponse;
-        try {
-          data = await this.fetchJson<BinanceExchangeInfoResponse>(
-            '/api/v3/exchangeInfo?permissions=SPOT',
-          );
-          if (!Array.isArray(data.symbols) || data.symbols.length === 0) {
-            data = await this.fetchJson<BinanceExchangeInfoResponse>(
+        const fetchSpot = async (): Promise<BinanceExchangeInfoResponse> => {
+          try {
+            const res = await this.fetchJson<BinanceExchangeInfoResponse>(
+              '/api/v3/exchangeInfo?permissions=SPOT',
+            );
+            if (!Array.isArray(res.symbols) || res.symbols.length === 0) {
+              return await this.fetchJson<BinanceExchangeInfoResponse>(
+                '/api/v3/exchangeInfo',
+              );
+            }
+            return res;
+          } catch {
+            return await this.fetchJson<BinanceExchangeInfoResponse>(
               '/api/v3/exchangeInfo',
             );
           }
-        } catch {
-          data = await this.fetchJson<BinanceExchangeInfoResponse>(
-            '/api/v3/exchangeInfo',
-          );
-        }
+        };
+
+        const [spotSettled, fapiSettled] = await Promise.allSettled([
+          fetchSpot(),
+          this.fetchFullJson<BinanceExchangeInfoResponse>(
+            `${BINANCE_FAPI_BASE_URL}/fapi/v1/exchangeInfo`,
+          ),
+        ]);
 
         const deduped = new Map<string, SymbolInfo>();
-        for (const item of data.symbols ?? []) {
-          if (item.status !== 'TRADING') continue;
-          const mapped = this.mapExchangeSymbol(item, 'spot');
-          if (!mapped.symbol || deduped.has(mapped.symbol)) continue;
-          deduped.set(mapped.symbol, mapped);
+        const spotPairs = new Set<string>();
+
+        if (spotSettled.status === 'fulfilled') {
+          for (const item of spotSettled.value.symbols ?? []) {
+            if (item.status !== 'TRADING') continue;
+            const mapped = this.mapExchangeSymbol(item, 'spot', false);
+            if (!mapped.symbol || deduped.has(mapped.symbol)) continue;
+            deduped.set(mapped.symbol, mapped);
+            spotPairs.add(mapped.symbol);
+          }
         }
 
-        // Also pull Binance USD-M Futures TradFi perpetual contracts (non-fatal)
-        try {
-          const fapiData = await this.fetchFullJson<BinanceExchangeInfoResponse>(
-            `${BINANCE_FAPI_BASE_URL}/fapi/v1/exchangeInfo`,
-          );
-          for (const item of fapiData.symbols ?? []) {
+        if (fapiSettled.status === 'fulfilled') {
+          for (const item of fapiSettled.value.symbols ?? []) {
             if (item.status !== 'TRADING') continue;
-            const normSym = normalizeSymbolInput(item.symbol);
-            const cls = classifySymbolAsset(item.baseAsset, normSym, {
+            const pair = normalizeSymbolInput(item.symbol);
+            if (!pair) continue;
+            const cls = classifySymbolAsset(item.baseAsset, pair, {
               contractType: item.contractType,
             });
-            if (item.contractType !== 'TRADIFI_PERPETUAL' && !cls.tradfi) continue;
-            this.futuresSymbols.add(normSym);
-            if (deduped.has(normSym)) continue;
-            deduped.set(normSym, this.mapExchangeSymbol(item, 'perp'));
+            const isTradfi =
+              item.contractType === 'TRADIFI_PERPETUAL' || cls.tradfi;
+            const isPerpContract =
+              item.contractType === 'PERPETUAL' ||
+              item.contractType === 'TRADIFI_PERPETUAL' ||
+              isTradfi;
+            if (!isPerpContract) continue;
+
+            if (isTradfi && !spotPairs.has(pair)) {
+              this.futuresOnlySymbols.add(pair);
+              if (!deduped.has(pair)) {
+                deduped.set(pair, this.mapExchangeSymbol(item, 'perp', false));
+              }
+              continue;
+            }
+
+            // Crypto USD-M Perpetual contracts use TradingView-style `.P` suffix
+            const perpSymbol = `${pair}.P`;
+            if (!spotPairs.has(pair)) {
+              this.futuresOnlySymbols.add(pair);
+            }
+            if (!deduped.has(perpSymbol)) {
+              deduped.set(perpSymbol, this.mapExchangeSymbol(item, 'perp', true));
+            }
           }
-        } catch {
-          // Futures TradFi catalog fetch is optional
         }
 
-        const sorted = sortCatalogSymbols(Array.from(deduped.values()));
-        if (sorted.length > 0) {
+        if (deduped.size > 0) {
+          const sorted = sortCatalogSymbols(Array.from(deduped.values()));
           if (this.catalogEpoch === epoch) {
             this.catalogCache = sorted;
             this.catalogLoadedAt = Date.now();
@@ -293,23 +383,31 @@ export class BinanceDatafeed implements IDatafeed {
   private mapExchangeSymbol(
     info: BinanceExchangeSymbolRaw,
     market: 'spot' | 'perp' = 'spot',
+    useDotP = false,
   ): SymbolInfo {
-    const symbol = normalizeSymbolInput(info.symbol);
+    const pair = normalizeSymbolInput(info.symbol);
+    const displaySymbol = useDotP ? `${pair}.P` : pair;
     const priceFilter = info.filters?.find((f) => f.filterType === 'PRICE_FILTER');
     const pricescale = tickSizeToPricescale(priceFilter?.tickSize);
-    const builtin = findBuiltinSymbol(symbol);
+    const builtin = findBuiltinSymbol(pair);
     const baseAsset = info.baseAsset ?? builtin?.baseAsset;
     const quoteAsset = info.quoteAsset ?? builtin?.quoteAsset;
-    const cls = classifySymbolAsset(baseAsset, symbol, {
+    const cls = classifySymbolAsset(baseAsset, pair, {
       contractType: info.contractType,
     });
+    const baseName =
+      builtin?.name ??
+      (baseAsset && quoteAsset ? `${baseAsset} / ${quoteAsset}` : pair);
+    const name =
+      market === 'perp' && !/PERPETUAL/i.test(baseName)
+        ? `${baseName} PERPETUAL CONTRACT`
+        : baseName;
 
     return {
-      symbol,
-      ticker: symbol,
-      name:
-        builtin?.name ??
-        (baseAsset && quoteAsset ? `${baseAsset} / ${quoteAsset}` : symbol),
+      symbol: displaySymbol,
+      ticker: displaySymbol,
+      qualifiedSymbol: `BINANCE:${displaySymbol}`,
+      name,
       exchange: 'Binance',
       type: cls.category === 'crypto' ? 'crypto' : cls.category,
       category: cls.category,
@@ -324,11 +422,11 @@ export class BinanceDatafeed implements IDatafeed {
   }
 
   public async getHistory(req: HistoryRequest): Promise<HistoryResponse> {
-    const symbol = normalizeSymbolInput(req.symbol);
+    const target = this.parseTarget(req.symbol);
     const limit = Math.max(1, Math.min(req.limit ?? 500, 1000));
 
     const params = new URLSearchParams({
-      symbol,
+      symbol: target.pair,
       interval: req.interval,
       limit: String(limit),
     });
@@ -337,7 +435,7 @@ export class BinanceDatafeed implements IDatafeed {
     }
 
     let rows: BinanceKlineRow[];
-    if (this.isFuturesSymbol(symbol)) {
+    if (target.isPerp) {
       rows = await this.fetchFullJson<BinanceKlineRow[]>(
         `${BINANCE_FAPI_BASE_URL}/fapi/v1/klines?${params.toString()}`,
       );
@@ -352,7 +450,7 @@ export class BinanceDatafeed implements IDatafeed {
           rows = await this.fetchFullJson<BinanceKlineRow[]>(
             `${BINANCE_FAPI_BASE_URL}/fapi/v1/klines?${params.toString()}`,
           );
-          this.futuresSymbols.add(symbol);
+          this.futuresOnlySymbols.add(target.pair);
         } else {
           throw err;
         }
@@ -377,77 +475,106 @@ export class BinanceDatafeed implements IDatafeed {
   }
 
   public async getTickers(symbols: string[]): Promise<Ticker24h[]> {
-    const normalized = symbols.map(normalizeSymbolInput).filter(Boolean);
-    if (normalized.length === 0) return [];
+    const spotMap = new Map<string, string[]>();
+    const futMap = new Map<string, string[]>();
 
-    const spotSymbols: string[] = [];
-    const futSymbols: string[] = [];
-    for (const sym of normalized) {
-      if (this.isFuturesSymbol(sym)) {
-        futSymbols.push(sym);
-      } else {
-        spotSymbols.push(sym);
-      }
+    for (const sym of symbols) {
+      const target = this.parseTarget(sym);
+      if (!target.pair) continue;
+      const map = target.isPerp ? futMap : spotMap;
+      const list = map.get(target.pair) ?? [];
+      list.push(sym);
+      map.set(target.pair, list);
     }
 
-    const rawList: BinanceTicker24hRaw[] = [];
+    if (spotMap.size === 0 && futMap.size === 0) return [];
+
+    const out: Ticker24h[] = [];
+    const emitRaw = (raw: BinanceTicker24hRaw, map: Map<string, string[]>) => {
+      const keys = map.get(raw.symbol);
+      if (!keys) return;
+      for (const key of keys) {
+        out.push({
+          symbol: key,
+          lastPrice: Number(raw.lastPrice),
+          priceChange: Number(raw.priceChange),
+          priceChangePercent: Number(raw.priceChangePercent),
+          high24h: Number(raw.highPrice),
+          low24h: Number(raw.lowPrice),
+          volume24h: Number(raw.volume),
+        });
+      }
+    };
+
+    const spotSymbols = Array.from(spotMap.keys());
+    const futSymbols = Array.from(futMap.keys());
+
+    const tasks: Promise<void>[] = [];
+
     if (spotSymbols.length === 1) {
-      try {
-        const item = await this.fetchJson<BinanceTicker24hRaw>(
-          `/api/v3/ticker/24hr?symbol=${encodeURIComponent(spotSymbols[0])}`,
-        );
-        rawList.push(item);
-      } catch {
-        // Ignore single spot ticker failure
-      }
+      tasks.push(
+        (async () => {
+          try {
+            const item = await this.fetchJson<BinanceTicker24hRaw>(
+              `/api/v3/ticker/24hr?symbol=${encodeURIComponent(spotSymbols[0])}`,
+            );
+            emitRaw(item, spotMap);
+          } catch {
+            // Ignore single spot ticker failure
+          }
+        })(),
+      );
     } else if (spotSymbols.length > 1) {
-      const encoded = encodeURIComponent(JSON.stringify(spotSymbols));
-      try {
-        const batch = await this.fetchJson<BinanceTicker24hRaw[]>(
-          `/api/v3/ticker/24hr?symbols=${encoded}`,
-        );
-        rawList.push(...batch);
-      } catch {
-        try {
-          const all = await this.fetchJson<BinanceTicker24hRaw[]>('/api/v3/ticker/24hr');
-          const set = new Set(spotSymbols);
-          rawList.push(...all.filter((item) => set.has(item.symbol)));
-        } catch {
-          // Ignore spot fallback failure
-        }
-      }
+      tasks.push(
+        (async () => {
+          const encoded = encodeURIComponent(JSON.stringify(spotSymbols));
+          try {
+            const batch = await this.fetchJson<BinanceTicker24hRaw[]>(
+              `/api/v3/ticker/24hr?symbols=${encoded}`,
+            );
+            for (const item of batch) emitRaw(item, spotMap);
+          } catch {
+            try {
+              const all = await this.fetchJson<BinanceTicker24hRaw[]>('/api/v3/ticker/24hr');
+              for (const item of all) emitRaw(item, spotMap);
+            } catch {
+              // Ignore spot fallback failure
+            }
+          }
+        })(),
+      );
     }
 
     if (futSymbols.length === 1) {
-      try {
-        const item = await this.fetchFullJson<BinanceTicker24hRaw>(
-          `${BINANCE_FAPI_BASE_URL}/fapi/v1/ticker/24hr?symbol=${encodeURIComponent(futSymbols[0])}`,
-        );
-        rawList.push(item);
-      } catch {
-        // Ignore single futures ticker failure
-      }
+      tasks.push(
+        (async () => {
+          try {
+            const item = await this.fetchFullJson<BinanceTicker24hRaw>(
+              `${BINANCE_FAPI_BASE_URL}/fapi/v1/ticker/24hr?symbol=${encodeURIComponent(futSymbols[0])}`,
+            );
+            emitRaw(item, futMap);
+          } catch {
+            // Ignore single futures ticker failure
+          }
+        })(),
+      );
     } else if (futSymbols.length > 1) {
-      try {
-        const all = await this.fetchFullJson<BinanceTicker24hRaw[]>(
-          `${BINANCE_FAPI_BASE_URL}/fapi/v1/ticker/24hr`,
-        );
-        const set = new Set(futSymbols);
-        rawList.push(...all.filter((item) => set.has(item.symbol)));
-      } catch {
-        // Ignore futures ticker failure
-      }
+      tasks.push(
+        (async () => {
+          try {
+            const all = await this.fetchFullJson<BinanceTicker24hRaw[]>(
+              `${BINANCE_FAPI_BASE_URL}/fapi/v1/ticker/24hr`,
+            );
+            for (const item of all) emitRaw(item, futMap);
+          } catch {
+            // Ignore futures ticker failure
+          }
+        })(),
+      );
     }
 
-    return rawList.map((raw) => ({
-      symbol: raw.symbol,
-      lastPrice: Number(raw.lastPrice),
-      priceChange: Number(raw.priceChange),
-      priceChangePercent: Number(raw.priceChangePercent),
-      high24h: Number(raw.highPrice),
-      low24h: Number(raw.lowPrice),
-      volume24h: Number(raw.volume),
-    }));
+    await Promise.all(tasks);
+    return out;
   }
 
   public subscribeBars(
@@ -455,11 +582,9 @@ export class BinanceDatafeed implements IDatafeed {
     interval: Interval,
     onBar: BarCallback,
   ): () => void {
-    const normalized = normalizeSymbolInput(symbol);
-    const stream = `${normalized.toLowerCase()}@kline_${interval}`;
-    const wsBase = this.isFuturesSymbol(normalized)
-      ? BINANCE_FWS_BASE_URL
-      : this.wsBaseUrl;
+    const target = this.parseTarget(symbol);
+    const stream = `${target.pair.toLowerCase()}@kline_${interval}`;
+    const wsBase = target.isPerp ? BINANCE_FWS_BASE_URL : this.wsBaseUrl;
     const url = `${wsBase}/${stream}`;
 
     return createReconnectingWebSocket({
@@ -491,22 +616,26 @@ export class BinanceDatafeed implements IDatafeed {
     symbols: string[],
     onTicker: TickerCallback,
   ): () => void {
-    const normalized = symbols.map(normalizeSymbolInput).filter(Boolean);
-    if (normalized.length === 0) return () => {};
+    const spotMap = new Map<string, string[]>();
+    const futMap = new Map<string, string[]>();
 
-    const spotSet = new Set<string>();
-    const futSet = new Set<string>();
-    for (const sym of normalized) {
-      if (this.isFuturesSymbol(sym)) futSet.add(sym);
-      else spotSet.add(sym);
+    for (const sym of symbols) {
+      const target = this.parseTarget(sym);
+      if (!target.pair) continue;
+      const map = target.isPerp ? futMap : spotMap;
+      const list = map.get(target.pair) ?? [];
+      list.push(sym);
+      map.set(target.pair, list);
     }
 
+    if (spotMap.size === 0 && futMap.size === 0) return () => {};
+
     const unsubs: Array<() => void> = [];
-    const bindTickerStream = (targetSet: Set<string>, wsBase: string) => {
-      if (targetSet.size === 0) return;
+    const bindTickerStream = (targetMap: Map<string, string[]>, wsBase: string) => {
+      if (targetMap.size === 0) return;
       const url =
-        targetSet.size === 1
-          ? `${wsBase}/${Array.from(targetSet)[0].toLowerCase()}@miniTicker`
+        targetMap.size === 1
+          ? `${wsBase}/${Array.from(targetMap.keys())[0].toLowerCase()}@miniTicker`
           : `${wsBase}/!miniTicker@arr`;
 
       unsubs.push(
@@ -520,22 +649,26 @@ export class BinanceDatafeed implements IDatafeed {
               const parsed = JSON.parse(raw) as BinanceWsMiniTicker | BinanceWsMiniTicker[];
               const items = Array.isArray(parsed) ? parsed : [parsed];
               for (const item of items) {
-                if (!item || !item.s || !targetSet.has(item.s)) continue;
+                if (!item || !item.s) continue;
+                const keys = targetMap.get(item.s);
+                if (!keys) continue;
                 const lastPrice = Number(item.c);
                 const openPrice = Number(item.o);
                 const priceChange = lastPrice - openPrice;
                 const priceChangePercent =
                   openPrice > 0 ? Number(((priceChange / openPrice) * 100).toFixed(2)) : 0;
 
-                onTicker({
-                  symbol: item.s,
-                  lastPrice,
-                  priceChange,
-                  priceChangePercent,
-                  high24h: Number(item.h),
-                  low24h: Number(item.l),
-                  volume24h: Number(item.v),
-                });
+                for (const key of keys) {
+                  onTicker({
+                    symbol: key,
+                    lastPrice,
+                    priceChange,
+                    priceChangePercent,
+                    high24h: Number(item.h),
+                    low24h: Number(item.l),
+                    volume24h: Number(item.v),
+                  });
+                }
               }
             } catch {
               // Ignore malformed WS payloads
@@ -545,8 +678,8 @@ export class BinanceDatafeed implements IDatafeed {
       );
     };
 
-    bindTickerStream(spotSet, this.wsBaseUrl);
-    bindTickerStream(futSet, BINANCE_FWS_BASE_URL);
+    bindTickerStream(spotMap, this.wsBaseUrl);
+    bindTickerStream(futMap, BINANCE_FWS_BASE_URL);
 
     return () => {
       for (const fn of unsubs) fn();

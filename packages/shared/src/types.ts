@@ -2,6 +2,7 @@ import type {
   OrderflowConnectionConfig,
   OrderflowOverlaySettings,
 } from './orderflow.js';
+import type { MarketExchangeId } from './symbols.js';
 
 export interface Bar {
   /** UTC epoch seconds */
@@ -95,6 +96,7 @@ export interface SymbolInfo {
   category?: AssetCategory;
   market?: MarketSegment;
   instId?: string;
+  qualifiedSymbol?: string;
   tradfi?: boolean;
   keywords?: string[];
 }
@@ -214,7 +216,7 @@ export function getThemeTokens(mode: ThemeMode): ChartTheme {
   }
 }
 
-export type DataSourceKind = 'mock' | 'binance' | 'okx';
+export type DataSourceKind = 'mock' | MarketExchangeId;
 
 export interface HistoryRequest {
   symbol: string;
@@ -243,6 +245,7 @@ export interface IDatafeed {
   ): () => void;
   subscribeTickers?(symbols: string[], onTicker: TickerCallback): () => void;
   getTickers?(symbols: string[]): Promise<Ticker24h[]>;
+  ping?(): Promise<number>;
 }
 
 export interface IStorageAdapter {
@@ -737,6 +740,7 @@ export interface ChartAppearanceSettings {
 
   // Trading
   showPositionsOnChart?: boolean;
+  strictPositionMatchOnChart?: boolean;
   showOrdersOnChart?: boolean;
   showAlertsOnChart?: boolean;
   showQuickBuySellButtons?: boolean;

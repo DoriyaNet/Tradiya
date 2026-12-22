@@ -1,3 +1,4 @@
+import { getDisplayTicker } from '@tradiya/shared';
 import { formatCompactUsd } from '@tradiya/chart-engine';
 import { formatIntervalLabel, t } from '../i18n/translations';
 import { useWorkspaceStore } from '../stores/workspaceStore';
@@ -119,7 +120,7 @@ export function DataWindowPanel() {
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <CoinAvatar symbol={symbol} size={24} />
-          <span className="font-bold text-[15px] truncate">{symbol}</span>
+          <span className="font-bold text-[15px] truncate">{getDisplayTicker(symbol)}</span>
         </div>
         <span
           className="px-2 py-0.5 rounded text-[12px] font-medium shrink-0"

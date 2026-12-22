@@ -91,7 +91,12 @@ const FALLBACK_PALETTE = [
 ];
 
 export function extractBaseAsset(symbol: string): string {
-  const upper = symbol.trim().toUpperCase();
+  const upper = symbol
+    .trim()
+    .toUpperCase()
+    .replace(/^[A-Z0-9._-]+:/, '')
+    .replace(/\.P$/i, '')
+    .replace(/-SWAP$/i, '');
   if (!upper) return '';
   if (upper.includes('-') || upper.includes('/')) {
     const [base] = upper.split(/[-/]/);
@@ -102,7 +107,12 @@ export function extractBaseAsset(symbol: string): string {
 }
 
 export function extractQuoteAsset(symbol: string): string {
-  const upper = symbol.trim().toUpperCase();
+  const upper = symbol
+    .trim()
+    .toUpperCase()
+    .replace(/^[A-Z0-9._-]+:/, '')
+    .replace(/\.P$/i, '')
+    .replace(/-SWAP$/i, '');
   if (upper.includes('-') || upper.includes('/')) {
     const parts = upper.split(/[-/]/);
     if (parts[1]) return parts[1];

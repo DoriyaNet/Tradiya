@@ -113,6 +113,7 @@ export function splitSymbolParts(symbol: string): { base: string; quote: string 
   const cleaned = symbol
     .trim()
     .toUpperCase()
+    .replace(/^[A-Z0-9._-]+:/, '')
     .replace(/-SWAP$/i, '')
     .replace(/\.P$/i, '');
 

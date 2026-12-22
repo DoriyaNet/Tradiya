@@ -6,6 +6,7 @@ import {
   type ViewportBounds,
 } from '@tradiya/chart-engine';
 import {
+  findBuiltinSymbol,
   MockOrderflowProvider,
   TradiyaCloudOrderflowProvider,
   type IOrderflowProvider,
@@ -14,9 +15,13 @@ import { normalizeExchangeSymbol } from '@tradiya/exchange-trading';
 import { runScriptInWorker } from '@tradiya/script-engine';
 import {
   DEFAULT_ORDERFLOW_OVERLAY,
+  getDisplayTicker,
+  getExchangeDisplayName,
   hasAnyOrderflowOverlayEnabled,
   heatmapIntervalToSeconds,
+  isPerpSymbol,
   mapIntervalToHeatmapInterval,
+  parseQualifiedSymbol,
   type Bar,
   type ChartPaneWorkspaceState,
   type DrawingObject,
@@ -51,6 +56,7 @@ import {
 } from '../components/Icons';
 import { ChartContextMenu } from '../components/ChartContextMenu';
 import { CoinIcon } from '../components/CoinIcon';
+import { ExchangeIcon } from '../components/ExchangeIcon';
 
 interface ChartViewProps {
   chart: ChartPaneWorkspaceState;
@@ -379,14 +385,31 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
       onClosePositionClick: (sym) => {
         const st = useWorkspaceStore.getState();
         const normSym = normalizeExchangeSymbol(sym);
+        const strictMatch = st.appearance.strictPositionMatchOnChart ?? false;
+        const chartSym =
+          st.charts.find((c) => c.id === chart.id)?.symbol ?? chart.symbol;
+        const parsedChartSym = parseQualifiedSymbol(chartSym);
+        const chartExchange =
+          st.dataSource === 'mock'
+            ? undefined
+            : (parsedChartSym.exchange ?? st.dataSource);
+        const chartMarket: 'futures' | 'spot' =
+          isPerpSymbol(chartSym) || findBuiltinSymbol(chartSym)?.market === 'perp'
+            ? 'futures'
+            : 'spot';
         const orderedAccounts = [
           ...st.exchangeAccounts.filter((a) => a.id === st.activeTradingAccountId),
           ...st.exchangeAccounts.filter((a) => a.id !== st.activeTradingAccountId),
         ];
         for (const acc of orderedAccounts) {
+          if (strictMatch && chartExchange && acc.exchange !== chartExchange) {
+            continue;
+          }
           const snap = st.exchangeSnapshots[acc.id];
           const pos = snap?.positions.find(
-            (p) => normalizeExchangeSymbol(p.symbol) === normSym,
+            (p) =>
+              normalizeExchangeSymbol(p.symbol) === normSym &&
+              (!strictMatch || p.marketType === chartMarket),
           );
           if (pos) {
             void st
@@ -492,7 +515,8 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
     setLoading(true);
 
     const feed =
-      replayState.active && replayState.symbol === chart.symbol
+      replayState.active &&
+      replayState.symbol?.toUpperCase() === chart.symbol.toUpperCase()
         ? replayProxy
         : hybridDatafeed;
 
@@ -738,9 +762,19 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
 
   useEffect(() => {
     const normChartSym = normalizeExchangeSymbol(chart.symbol);
-    const alertList = alerts.filter(
-      (a) => normalizeExchangeSymbol(a.symbol) === normChartSym,
-    );
+    const displayChartTicker = getDisplayTicker(chart.symbol);
+    const parsedChartSym = parseQualifiedSymbol(chart.symbol);
+    const chartExchange =
+      dataSource === 'mock' ? undefined : (parsedChartSym.exchange ?? dataSource);
+    const chartMarket: 'futures' | 'spot' =
+      isPerpSymbol(chart.symbol) || findBuiltinSymbol(chart.symbol)?.market === 'perp'
+        ? 'futures'
+        : 'spot';
+    const strictMatch = appearance.strictPositionMatchOnChart ?? false;
+
+    const alertList = alerts
+      .filter((a) => normalizeExchangeSymbol(a.symbol) === normChartSym)
+      .map((a) => ({ ...a, symbol: displayChartTicker }));
 
     const posList: Array<{
       symbol: string;
@@ -768,12 +802,23 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
     }> = [];
 
     for (const acc of exchangeAccounts) {
+      if (strictMatch && chartExchange && acc.exchange !== chartExchange) {
+        continue;
+      }
       const snap = exchangeSnapshots[acc.id];
       if (!snap) continue;
+      const posTpSlPrices: number[] = [];
       for (const p of snap.positions) {
         if (normalizeExchangeSymbol(p.symbol) !== normChartSym) continue;
+        if (strictMatch && p.marketType !== chartMarket) continue;
+        if (p.takeProfit !== undefined && p.takeProfit > 0) {
+          posTpSlPrices.push(p.takeProfit);
+        }
+        if (p.stopLoss !== undefined && p.stopLoss > 0) {
+          posTpSlPrices.push(p.stopLoss);
+        }
         posList.push({
-          symbol: chart.symbol,
+          symbol: displayChartTicker,
           side: p.side,
           quantity: p.quantity,
           entryPrice: p.entryPrice,
@@ -792,9 +837,21 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
         ) {
           continue;
         }
+        if (strictMatch && o.marketType !== chartMarket) continue;
+        const ordPx = o.stopPrice ?? o.price;
+        if (
+          (o.type === 'stop' || o.reduceOnly) &&
+          ordPx !== undefined &&
+          ordPx > 0 &&
+          posTpSlPrices.some(
+            (tpSl) => Math.abs(tpSl - ordPx) <= Math.max(1e-6, ordPx * 1e-4),
+          )
+        ) {
+          continue;
+        }
         orderList.push({
           id: o.id,
-          symbol: chart.symbol,
+          symbol: displayChartTicker,
           side: o.side,
           type: o.type,
           quantity: o.quantity,
@@ -809,24 +866,58 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
 
     for (const p of Object.values(paperAccount.positions)) {
       if (normalizeExchangeSymbol(p.symbol) !== normChartSym) continue;
+      if (strictMatch && dataSource !== 'mock') {
+        const parsedPos = parseQualifiedSymbol(p.symbol);
+        const posMarket: 'futures' | 'spot' = isPerpSymbol(p.symbol)
+          ? 'futures'
+          : 'spot';
+        if (
+          !parsedPos.exchange ||
+          parsedPos.exchange !== chartExchange ||
+          posMarket !== chartMarket
+        ) {
+          continue;
+        }
+      }
       posList.push({
         ...p,
-        symbol: chart.symbol,
+        symbol: displayChartTicker,
       });
     }
     for (const o of paperAccount.orders) {
       if (normalizeExchangeSymbol(o.symbol) !== normChartSym || o.status !== 'open') {
         continue;
       }
+      if (strictMatch && dataSource !== 'mock') {
+        const parsedOrd = parseQualifiedSymbol(o.symbol);
+        const ordMarket: 'futures' | 'spot' = isPerpSymbol(o.symbol)
+          ? 'futures'
+          : 'spot';
+        if (
+          !parsedOrd.exchange ||
+          parsedOrd.exchange !== chartExchange ||
+          ordMarket !== chartMarket
+        ) {
+          continue;
+        }
+      }
       orderList.push({
         ...o,
-        symbol: chart.symbol,
+        symbol: displayChartTicker,
         status: 'open',
       });
     }
 
     engineRef.current?.setTradingOverlays(posList, orderList, alertList);
-  }, [paperAccount, exchangeAccounts, exchangeSnapshots, alerts, chart.symbol]);
+  }, [
+    paperAccount,
+    exchangeAccounts,
+    exchangeSnapshots,
+    alerts,
+    chart.symbol,
+    dataSource,
+    appearance.strictPositionMatchOnChart,
+  ]);
 
   const overlay = useMemo<OrderflowOverlaySettings>(
     () => ({
@@ -1417,30 +1508,59 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
             key={`${chart.symbol}-${chart.interval}`}
             className="tv-animate-symbol flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] leading-tight"
           >
-            {showSymbolTitle && (
-              <>
-                <span className="inline-flex items-center gap-1.5">
-                  <CoinIcon symbol={chart.symbol} size={20} />
-                  <span className="font-bold text-[15px] tracking-tight" style={{ color: 'var(--tv-text)' }}>
-                    {chart.symbol}
+            {showSymbolTitle && (() => {
+              const parsedSym = parseQualifiedSymbol(chart.symbol);
+              const chartEx =
+                dataSource === 'mock' ? undefined : (parsedSym.exchange ?? dataSource);
+              const chartIsPerp = isPerpSymbol(chart.symbol);
+              const isReplayingThis =
+                replayState.active &&
+                replayState.symbol?.toUpperCase() === chart.symbol.toUpperCase();
+              return (
+                <>
+                  <span className="inline-flex items-center gap-1.5">
+                    <CoinIcon symbol={chart.symbol} size={20} />
+                    <span className="font-bold text-[15px] tracking-tight" style={{ color: 'var(--tv-text)' }}>
+                      {getDisplayTicker(chart.symbol)}
+                    </span>
                   </span>
-                </span>
-                <span className="text-[13px] font-medium" style={{ color: 'var(--tv-text-sec)' }}>
-                  · {formatIntervalLabel(chart.interval, locale)}
-                </span>
-                <span
-                  className="text-[11px] px-1.5 py-0.5 rounded"
-                  style={{
-                    color: 'var(--tv-text-sec)',
-                    border: '1px solid var(--tv-border)',
-                  }}
-                >
-                  {replayState.active && replayState.symbol === chart.symbol
-                    ? t(locale, 'replay.title')
-                    : t(locale, `topbar.sourceLabel.${dataSource}`)}
-                </span>
-              </>
-            )}
+                  <span className="text-[13px] font-medium" style={{ color: 'var(--tv-text-sec)' }}>
+                    · {formatIntervalLabel(chart.interval, locale)}
+                  </span>
+                  <span
+                    className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded"
+                    style={{
+                      color: 'var(--tv-text-sec)',
+                      border: '1px solid var(--tv-border)',
+                    }}
+                  >
+                    {isReplayingThis ? (
+                      t(locale, 'replay.title')
+                    ) : chartEx ? (
+                      <>
+                        <ExchangeIcon exchange={chartEx} size={12} />
+                        <span>{getExchangeDisplayName(chartEx)}</span>
+                      </>
+                    ) : (
+                      t(locale, `topbar.sourceLabel.${dataSource}`)
+                    )}
+                  </span>
+                  {!isReplayingThis && (
+                    <span
+                      className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded"
+                      style={{
+                        backgroundColor: chartIsPerp
+                          ? 'rgba(245, 158, 11, 0.14)'
+                          : 'var(--tv-hover)',
+                        color: chartIsPerp ? '#F59E0B' : 'var(--tv-text-sec)',
+                      }}
+                    >
+                      {t(locale, chartIsPerp ? 'search.badgePerp' : 'search.badgeSpot')}
+                    </span>
+                  )}
+                </>
+              );
+            })()}
 
             {legendBar && (showOhlcValues || showBarChangeValues || showVolumeInLegend) && (
               <div className="flex flex-wrap items-center gap-2 tabular-nums text-[12.5px]">

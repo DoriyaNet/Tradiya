@@ -92,6 +92,9 @@ export const hybridDatafeed = new HybridDatafeed({
   fallbackToMock: true,
   binanceOptions: { fetchFn: (input, init) => activeProxyFetch(input, init) },
   okxOptions: { fetchFn: (input, init) => activeProxyFetch(input, init) },
+  bybitOptions: { fetchFn: (input, init) => activeProxyFetch(input, init) },
+  bitgetOptions: { fetchFn: (input, init) => activeProxyFetch(input, init) },
+  gateOptions: { fetchFn: (input, init) => activeProxyFetch(input, init) },
 });
 export const replayProxy = new ReplayDatafeedProxy(hybridDatafeed);
 export const alertEngine = new AlertEngine();
@@ -131,14 +134,14 @@ export interface SavedScript {
 }
 
 const DEFAULT_WATCHLIST = [
-  'BTCUSDT',
-  'ETHUSDT',
-  'SOLUSDT',
-  'BNBUSDT',
-  'XRPUSDT',
-  'DOGEUSDT',
-  'AVAXUSDT',
-  'LINKUSDT',
+  'BINANCE:BTCUSDT',
+  'BINANCE:BTCUSDT.P',
+  'BINANCE:ETHUSDT',
+  'BINANCE:ETHUSDT.P',
+  'BINANCE:SOLUSDT',
+  'OKX:BTCUSDT.P',
+  'BYBIT:BTCUSDT.P',
+  'BINANCE:BNBUSDT',
 ];
 
 const DEFAULT_WATCHLIST_FOLDERS: WatchlistFolder[] = [
@@ -234,6 +237,7 @@ const DEFAULT_APPEARANCE: ChartAppearanceSettings = {
 
   // Trading
   showPositionsOnChart: true,
+  strictPositionMatchOnChart: false,
   showOrdersOnChart: true,
   showAlertsOnChart: true,
   showQuickBuySellButtons: false,
@@ -266,7 +270,7 @@ function createDefaultCharts(): ChartPaneWorkspaceState[] {
   return [
     {
       id: 'chart-1',
-      symbol: 'BTCUSDT',
+      symbol: 'BINANCE:BTCUSDT.P',
       interval: '15m',
       chartStyle: 'candles',
       priceScaleMode: 'normal',
@@ -275,7 +279,7 @@ function createDefaultCharts(): ChartPaneWorkspaceState[] {
     },
     {
       id: 'chart-2',
-      symbol: 'ETHUSDT',
+      symbol: 'BINANCE:ETHUSDT.P',
       interval: '15m',
       chartStyle: 'candles',
       priceScaleMode: 'normal',
@@ -284,7 +288,7 @@ function createDefaultCharts(): ChartPaneWorkspaceState[] {
     },
     {
       id: 'chart-3',
-      symbol: 'SOLUSDT',
+      symbol: 'BINANCE:SOLUSDT',
       interval: '1h',
       chartStyle: 'candles',
       priceScaleMode: 'normal',
@@ -293,7 +297,7 @@ function createDefaultCharts(): ChartPaneWorkspaceState[] {
     },
     {
       id: 'chart-4',
-      symbol: 'BNBUSDT',
+      symbol: 'OKX:BTCUSDT.P',
       interval: '4h',
       chartStyle: 'candles',
       priceScaleMode: 'normal',
@@ -302,7 +306,7 @@ function createDefaultCharts(): ChartPaneWorkspaceState[] {
     },
     {
       id: 'chart-5',
-      symbol: 'XRPUSDT',
+      symbol: 'BYBIT:BTCUSDT.P',
       interval: '1h',
       chartStyle: 'candles',
       priceScaleMode: 'normal',
@@ -311,7 +315,7 @@ function createDefaultCharts(): ChartPaneWorkspaceState[] {
     },
     {
       id: 'chart-6',
-      symbol: 'DOGEUSDT',
+      symbol: 'BINANCE:BNBUSDT',
       interval: '15m',
       chartStyle: 'candles',
       priceScaleMode: 'normal',
@@ -811,6 +815,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     const next = { ...get().appearance, ...patch };
     if (patch.proxyUrl !== undefined) {
       activeProxyFetch = createTauriProxyFetch(patch.proxyUrl);
+      hybridDatafeed.setCustomFetch((input, init) => activeProxyFetch(input, init));
     }
     if (patch.fontFamily !== undefined) {
       applyDocumentFont(next.fontFamily);
