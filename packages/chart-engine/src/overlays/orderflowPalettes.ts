@@ -2,9 +2,9 @@ import { intervalToSeconds, type Interval } from '@tradiya/shared';
 import type { ColumnarBarStore } from '../model/ColumnarBarStore';
 import type { TimeScale } from '../model/TimeScale';
 
-type RgbaStop = readonly [pos: number, r: number, g: number, b: number, a: number];
+export type RgbaStop = readonly [pos: number, r: number, g: number, b: number, a: number];
 
-function buildPaletteLut(stops: readonly RgbaStop[]): readonly string[] {
+export function buildPaletteLut(stops: readonly RgbaStop[]): readonly string[] {
   const lut = new Array<string>(256);
   for (let i = 0; i < 256; i++) {
     const t = i / 255;

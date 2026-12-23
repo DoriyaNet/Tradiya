@@ -5,7 +5,24 @@
 [data-theme="dark"] {
   --tv-font-ui: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --tv-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --tv-font-display: var(--tv-font-ui);
   --tv-anim-scale: 1.45;
+  --tv-radius-sm: 5px;
+  --tv-radius-md: 8px;
+  --tv-radius-lg: 12px;
+  --tv-border-width: 1px;
+  --tv-glass-blur: 20px;
+  --tv-topbar-h: 46px;
+  --tv-leftbar-w: 50px;
+  --tv-rightrail-w: 48px;
+  --tv-panel-gap: 3px;
+  --tv-scrollbar-thumb: var(--tv-border);
+  --tv-app-bg-dim: 0.72;
+  --tv-app-bg-blur: 0px;
+  --tv-grain-opacity: 0;
+  --tv-label-tracking: 0em;
+  --tv-hazard-stripe: 0;
+  --tv-ease-ui: cubic-bezier(0.16, 1, 0.3, 1);
   --tv-bg: #000000;
   --tv-surface: #07080b;
   --tv-hover: #11141b;
@@ -92,7 +109,7 @@ textarea {
     height: 32px;
     padding: 0 10px;
     border: 0;
-    border-radius: 5px;
+    border-radius: var(--tv-radius-sm, 5px);
     background: transparent;
     color: var(--tv-text);
     cursor: pointer;
@@ -171,20 +188,20 @@ textarea {
 
   .tv-popover {
     background-color: var(--tv-glass-popover-bg);
-    backdrop-filter: blur(18px) saturate(160%);
-    -webkit-backdrop-filter: blur(18px) saturate(160%);
-    border: 1px solid var(--tv-glass-border);
-    border-radius: 10px;
+    backdrop-filter: blur(var(--tv-glass-blur, 18px)) saturate(160%);
+    -webkit-backdrop-filter: blur(var(--tv-glass-blur, 18px)) saturate(160%);
+    border: var(--tv-border-width, 1px) solid var(--tv-glass-border);
+    border-radius: var(--tv-radius-md, 10px);
     box-shadow: var(--tv-glass-shadow), var(--tv-glass-highlight);
     color: var(--tv-text);
   }
 
   .tv-modal-glass {
     background-color: var(--tv-glass-bg);
-    backdrop-filter: blur(22px) saturate(170%);
-    -webkit-backdrop-filter: blur(22px) saturate(170%);
-    border: 1px solid var(--tv-glass-border);
-    border-radius: 12px;
+    backdrop-filter: blur(calc(var(--tv-glass-blur, 20px) + 2px)) saturate(170%);
+    -webkit-backdrop-filter: blur(calc(var(--tv-glass-blur, 20px) + 2px)) saturate(170%);
+    border: var(--tv-border-width, 1px) solid var(--tv-glass-border);
+    border-radius: var(--tv-radius-lg, 12px);
     box-shadow: var(--tv-glass-shadow), var(--tv-glass-highlight);
     color: var(--tv-text);
   }
@@ -195,8 +212,8 @@ textarea {
 
   .tv-option-card {
     background-color: var(--tv-glass-subtle);
-    border: 1px solid var(--tv-glass-border);
-    border-radius: 8px;
+    border: var(--tv-border-width, 1px) solid var(--tv-glass-border);
+    border-radius: var(--tv-radius-md, 8px);
     color: var(--tv-text);
     cursor: pointer;
     transition: background-color 110ms ease, border-color 110ms ease, box-shadow 110ms ease;
@@ -215,8 +232,8 @@ textarea {
   .tv-input {
     height: 34px;
     padding: 0 10px;
-    border: 1px solid var(--tv-border);
-    border-radius: 5px;
+    border: var(--tv-border-width, 1px) solid var(--tv-border);
+    border-radius: var(--tv-radius-sm, 5px);
     background-color: var(--tv-bg);
     color: var(--tv-text);
     font-size: 13px;
@@ -364,8 +381,107 @@ textarea {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--tv-border);
+  background: var(--tv-scrollbar-thumb, var(--tv-border));
   border-radius: 3px;
+}
+
+/* Custom skin cursor & Free-Grid helpers */
+.tradiya-custom-cursor,
+.tradiya-custom-cursor * {
+  cursor: none !important;
+}
+
+[data-skin-cursor-scope="chart"] [data-skin-cursor-zone="chart"],
+[data-skin-cursor-scope="chart"] [data-skin-cursor-zone="chart"] * {
+  cursor: none !important;
+}
+
+.tv-freegrid-panel {
+  border-radius: var(--tv-radius-md, 8px);
+  border: var(--tv-border-width, 1px) solid var(--tv-border);
+  background-color: var(--tv-surface);
+  overflow: hidden;
+}
+
+/* Precision-instrument hazard edge stripe (only visible when data-skin-hazard="true") */
+.tv-hazard-edge {
+  display: none;
+  pointer-events: none;
+}
+
+[data-skin-hazard="true"] .tv-hazard-edge {
+  display: block;
+  width: 3px;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--tv-accent) 0px,
+    var(--tv-accent) 4px,
+    transparent 4px,
+    transparent 9px
+  );
+  opacity: 0.52;
+}
+
+/* Cockpit Tactical Alert Banner animations */
+@keyframes tv-cockpit-banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tv-scan-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.tv-cockpit-banner {
+  animation: tv-cockpit-banner-in 210ms var(--tv-ease-ui, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.025) 0px,
+    rgba(255, 255, 255, 0.025) 6px,
+    transparent 6px,
+    transparent 14px
+  );
+}
+
+.tv-scan-line {
+  width: 35%;
+  animation: tv-scan-sweep 1.8s linear infinite;
+}
+
+/* Mechanical-detent easing profile */
+[data-skin-easing="mechanical"] .tv-animate-modal,
+[data-skin-easing="mechanical"] .tv-animate-popover,
+[data-skin-easing="mechanical"] .tv-animate-popover-up,
+[data-skin-easing="mechanical"] .tv-animate-drawer-up,
+[data-skin-easing="mechanical"] .tv-animate-drawer-right,
+[data-skin-easing="mechanical"] .tv-animate-drawer-slide-up,
+[data-skin-easing="mechanical"] .tv-animate-drawer-slide-left-in,
+[data-skin-easing="mechanical"] .tv-animate-toast {
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-duration: calc(130ms * var(--tv-anim-scale, 1));
+}
+
+[data-skin-easing="mechanical"] .tv-btn,
+[data-skin-easing="mechanical"] .tv-icon-btn {
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-duration: 70ms;
+  letter-spacing: var(--tv-label-tracking, 0em);
+}
+
+[data-skin-easing="mechanical"] .tv-seg-thumb-transition {
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-duration: calc(120ms * var(--tv-anim-scale, 1));
 }
 
 ::-webkit-scrollbar-thumb:hover {

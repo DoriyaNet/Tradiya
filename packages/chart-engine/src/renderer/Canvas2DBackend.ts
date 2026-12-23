@@ -58,8 +58,13 @@ export class Canvas2DBackend implements IRendererBackend {
     centerXCss: number,
     barSpacing: number,
     dpr: number = 1,
+    widthRatio?: number,
   ): CandleBodyGeometry {
-    const ratio = barSpacing < 4 ? 0.72 : 0.68;
+    const defaultRatio = barSpacing < 4 ? 0.72 : 0.68;
+    const ratio =
+      widthRatio !== undefined && Number.isFinite(widthRatio) && widthRatio > 0
+        ? Math.max(0.1, Math.min(0.95, widthRatio))
+        : defaultRatio;
     let physWidth = Math.max(1, Math.floor(barSpacing * ratio * dpr));
     if (physWidth > 1 && physWidth % 2 === 0) {
       physWidth -= 1;
@@ -380,6 +385,21 @@ export class Canvas2DBackend implements IRendererBackend {
       ctx.stroke();
     }
   }
+
+  drawImage(
+    image: CanvasImageSource,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    if (w <= 0 || h <= 0) return;
+    try {
+      this.ctx.drawImage(image, x, y, w, h);
+    } catch {
+      // Ignore unloaded or broken image sources
+    }
+  }
 }
 
 export class NullRendererBackend implements IRendererBackend {
@@ -411,6 +431,7 @@ export class NullRendererBackend implements IRendererBackend {
     return text.length * 7;
   }
   drawCircle(): void {}
+  drawImage(): void {}
 }
 
 export function createCanvasBackend(canvas: HTMLCanvasElement): IRendererBackend {

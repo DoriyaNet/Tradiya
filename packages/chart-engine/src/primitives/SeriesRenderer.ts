@@ -17,6 +17,12 @@ export interface SeriesRenderOptions {
   borderDownColor?: string;
   showLastPriceLine?: boolean;
   lastPriceLineStyle?: LineDashStyle;
+  lastPriceLineColor?: string;
+  candleWidthRatio?: number;
+  candleBackdropColor?: string;
+  candleHollowUp?: boolean;
+  candleHollowDown?: boolean;
+  lastPriceGlow?: boolean;
 }
 
 export function formatBarCountdown(
@@ -172,18 +178,85 @@ export class SeriesRenderer {
     // Candles, Hollow Candles, Heikin Ashi
     const upWicks: number[] = [];
     const downWicks: number[] = [];
+    const backdropWicks: number[] = [];
     const isHollowStyle = chartStyle === 'hollow';
+    const backdropColor = opts.candleBackdropColor;
+    const haloPad = backdropColor && timeScale.barSpacing >= 5 ? 1 : 0;
+
+    // Pass 1 (optional): crisp backdrop halo behind candles when skin artwork is present
+    if (backdropColor) {
+      for (let i = from; i <= to; i++) {
+        const centerCss = timeScale.indexToX(i, width);
+        const geom = Canvas2DBackend.calcCandleGeometry(
+          centerCss,
+          timeScale.barSpacing,
+          dpr,
+          opts.candleWidthRatio,
+        );
+        const yO = priceScale.priceToY(opens[i], height);
+        const yH = priceScale.priceToY(highs[i], height);
+        const yL = priceScale.priceToY(lows[i], height);
+        const yC = priceScale.priceToY(closes[i], height);
+        const bodyTop = Math.min(yO, yC);
+        const bodyBottom = Math.max(yO, yC);
+        const bodyHeight = Math.max(1 / dpr, bodyBottom - bodyTop);
+        const isUpBar = closes[i] >= opens[i];
+        const isHollow =
+          (isHollowStyle && isUpBar) ||
+          (isUpBar && Boolean(opts.candleHollowUp)) ||
+          (!isUpBar && Boolean(opts.candleHollowDown));
+
+        if (showWick) {
+          if (isHollow) {
+            if (yH < bodyTop) backdropWicks.push(geom.centerX, yH, geom.centerX, bodyTop);
+            if (yL > bodyBottom) backdropWicks.push(geom.centerX, bodyBottom, geom.centerX, yL);
+          } else {
+            backdropWicks.push(geom.centerX, yH, geom.centerX, yL);
+          }
+        }
+        if (isHollow) {
+          backend.drawRect(
+            geom.x - haloPad,
+            bodyTop - haloPad,
+            geom.width + haloPad * 2,
+            bodyHeight + haloPad * 2,
+            backdropColor,
+            2,
+          );
+        } else {
+          backend.fillRect(
+            geom.x - haloPad,
+            bodyTop - haloPad,
+            geom.width + haloPad * 2,
+            bodyHeight + haloPad * 2,
+            backdropColor,
+          );
+        }
+      }
+      if (showWick && backdropWicks.length > 0) {
+        backend.drawLineSegments(backdropWicks, backdropColor, 3);
+      }
+    }
 
     // Batch wicks first, then bodies
     for (let i = from; i <= to; i++) {
       const centerCss = timeScale.indexToX(i, width);
-      const geom = Canvas2DBackend.calcCandleGeometry(centerCss, timeScale.barSpacing, dpr);
+      const geom = Canvas2DBackend.calcCandleGeometry(
+        centerCss,
+        timeScale.barSpacing,
+        dpr,
+        opts.candleWidthRatio,
+      );
       const yO = priceScale.priceToY(opens[i], height);
       const yH = priceScale.priceToY(highs[i], height);
       const yL = priceScale.priceToY(lows[i], height);
       const yC = priceScale.priceToY(closes[i], height);
 
       const isUpBar = closes[i] >= opens[i];
+      const isHollow =
+        (isHollowStyle && isUpBar) ||
+        (isUpBar && Boolean(opts.candleHollowUp)) ||
+        (!isUpBar && Boolean(opts.candleHollowDown));
       const isUpTrend = isHollowStyle
         ? i > 0
           ? closes[i] >= closes[i - 1]
@@ -196,12 +269,13 @@ export class SeriesRenderer {
       const bodyBottom = Math.max(yO, yC);
       const bodyHeight = Math.max(1 / dpr, bodyBottom - bodyTop);
 
-      if (isHollowStyle && isUpBar) {
+      if (isHollow) {
         if (showWick) {
           if (yH < bodyTop) (isUpTrend ? upWicks : downWicks).push(geom.centerX, yH, geom.centerX, bodyTop);
           if (yL > bodyBottom) (isUpTrend ? upWicks : downWicks).push(geom.centerX, bodyBottom, geom.centerX, yL);
         }
-        backend.drawRect(geom.x, bodyTop, geom.width, bodyHeight, borderColor, 1);
+        backend.fillRect(geom.x, bodyTop, geom.width, bodyHeight, theme.bg);
+        backend.drawRect(geom.x, bodyTop, geom.width, bodyHeight, borderColor, 1.2);
       } else {
         if (showWick) {
           (isUpTrend ? upWicks : downWicks).push(geom.centerX, yH, geom.centerX, yL);
@@ -291,10 +365,14 @@ export class SeriesRenderer {
 
     const upColor = opts.upColor ?? theme.upColor;
     const downColor = opts.downColor ?? theme.downColor;
-    const color = lastClose >= lastOpen ? upColor : downColor;
+    const color = opts.lastPriceLineColor || (lastClose >= lastOpen ? upColor : downColor);
     const lineStyle = opts.lastPriceLineStyle ?? 'dashed';
 
     backend.save();
+    if (opts.lastPriceGlow) {
+      backend.setLineDash([]);
+      backend.drawLine(0, y, backend.width, y, hexToRgba(color, 0.22), 4.5);
+    }
     if (lineStyle === 'dashed') {
       backend.setLineDash([5, 4]);
     } else if (lineStyle === 'dotted') {
@@ -302,7 +380,11 @@ export class SeriesRenderer {
     } else {
       backend.setLineDash([]);
     }
-    backend.drawLine(0, y, backend.width, y, color, 1.2);
+    backend.drawLine(0, y, backend.width, y, color, opts.lastPriceGlow ? 1.25 : 1.2);
+    if (opts.lastPriceGlow) {
+      backend.setLineDash([]);
+      backend.drawLine(backend.width - 6, y, backend.width, y, color, 2.5);
+    }
     backend.restore();
   }
 }

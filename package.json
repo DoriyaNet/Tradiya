@@ -1,6 +1,6 @@
 {
   "name": "tradiya",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,6 +10,7 @@
     "typecheck": "pnpm -r typecheck",
     "desktop:dev": "pnpm --filter @tradiya/desktop tauri dev",
     "desktop:build": "pnpm --filter @tradiya/desktop tauri build",
+    "pack:skins": "node scripts/pack-skins.mjs",
     "clean": "node scripts/clean.mjs"
   },
   "devDependencies": {

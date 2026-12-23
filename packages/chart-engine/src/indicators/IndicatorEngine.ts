@@ -19,6 +19,12 @@ function lastValid(values: (number | null)[]): number | null {
   return null;
 }
 
+export interface IndicatorRenderOptions {
+  volumeSpikeGlow?: boolean;
+  volumeSpikeIds?: ReadonlySet<string>;
+  volumeSpikeColor?: string;
+}
+
 export class IndicatorEngine {
   private results = new Map<string, IndicatorComputeResult>();
 
@@ -147,6 +153,7 @@ export class IndicatorEngine {
     timeScale: TimeScale,
     priceScale: PriceScale,
     progressById?: ReadonlyMap<string, number>,
+    opts?: IndicatorRenderOptions,
   ): void {
     const len = store.length;
     if (len === 0 || results.length === 0) return;
@@ -208,8 +215,25 @@ export class IndicatorEngine {
       }
 
       // 4. Plot series
+      const isVolIndicator = Boolean(
+        opts?.volumeSpikeGlow &&
+          opts.volumeSpikeColor &&
+          (opts.volumeSpikeIds
+            ? opts.volumeSpikeIds.has(res.id)
+            : res.name.toUpperCase() === 'VOL'),
+      );
+      const spikeColor = isVolIndicator ? opts?.volumeSpikeColor : undefined;
       for (let p = 0; p < res.plots.length; p++) {
-        this.renderPlotSeries(backend, res.plots[p], from, to, timeScale, priceScale, alphaScale);
+        this.renderPlotSeries(
+          backend,
+          res.plots[p],
+          from,
+          to,
+          timeScale,
+          priceScale,
+          alphaScale,
+          spikeColor,
+        );
       }
 
       // 5. Plot shapes
@@ -285,6 +309,7 @@ export class IndicatorEngine {
     timeScale: TimeScale,
     priceScale: PriceScale,
     alphaScale = 1,
+    volumeSpikeColor?: string,
   ): void {
     const { width, height, dpr } = backend;
     const end = Math.min(to, plot.values.length - 1);
@@ -292,6 +317,21 @@ export class IndicatorEngine {
 
     if (plot.style === 'histogram') {
       const zeroY = Math.min(height, Math.max(0, priceScale.priceToY(0, height)));
+      let spikeThreshold = Infinity;
+      if (volumeSpikeColor) {
+        let sum = 0;
+        let count = 0;
+        for (let i = from; i <= end; i++) {
+          const v = plot.values[i];
+          if (v !== null && Number.isFinite(v) && v > 0) {
+            sum += v;
+            count++;
+          }
+        }
+        if (count > 0) {
+          spikeThreshold = (sum / count) * 2.2;
+        }
+      }
       for (let i = from; i <= end; i++) {
         const v = plot.values[i];
         if (v === null || !Number.isFinite(v)) continue;
@@ -302,6 +342,14 @@ export class IndicatorEngine {
         const h = Math.max(1 / dpr, Math.abs(zeroY - y));
         const col = plot.colors?.[i] ?? plot.color;
         backend.fillRect(geom.x, top, geom.width, h, col);
+        if (volumeSpikeColor && v > spikeThreshold) {
+          const glowH = Math.max(1 / dpr, h * 0.25);
+          backend.save();
+          backend.setGlobalAlpha(0.18 * alphaScale);
+          backend.fillRect(geom.x, top, geom.width, glowH, volumeSpikeColor);
+          backend.restore();
+          backend.fillRect(geom.x, top, geom.width, Math.min(2, h), volumeSpikeColor);
+        }
       }
       return;
     }

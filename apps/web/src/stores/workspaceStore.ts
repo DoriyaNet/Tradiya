@@ -43,6 +43,7 @@ import {
   type WorkspaceSnapshot,
 } from '@tradiya/shared';
 import { createExchangeBroker } from '@tradiya/exchange-trading';
+import { skinAudioEngine } from '../skin/SkinAudioEngine';
 
 function applyDocumentFont(preset: FontFamilyPreset = 'system'): void {
   if (typeof document === 'undefined') return;
@@ -1287,6 +1288,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     void storage.set('alerts', 'rules', rules);
     for (const ev of events) {
       const msg = `${ev.symbol} (${ev.condition}) @ ${ev.actualPrice.toFixed(2)}`;
+      skinAudioEngine.play('alert-trigger');
       get().pushToast('Price Alert Triggered', msg, 'alert');
       void sendDesktopOrWebNotification(`Tradiya Alert: ${ev.symbol}`, msg);
     }

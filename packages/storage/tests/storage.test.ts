@@ -94,6 +94,7 @@ describe('Storage metadata & factory', () => {
       'scripts',
       'alerts',
       'paper_account',
+      'skins',
     ]);
   });
 

@@ -39,6 +39,7 @@ import {
   replayProxy,
   useWorkspaceStore,
 } from '../stores/workspaceStore';
+import { useSkinStore } from '../stores/skinStore';
 import { formatIntervalLabel, t } from '../i18n/translations';
 import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence';
 import {
@@ -140,6 +141,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   const fullscreenChartId = useWorkspaceStore((s) => s.fullscreenChartId);
   const orderflowConnection = useWorkspaceStore((s) => s.orderflowConnection);
   const rightTab = useWorkspaceStore((s) => s.rightTab);
+  const chartRuntime = useSkinStore((s) => s.chartRuntime);
 
   const locale = appearance.locale;
 
@@ -235,6 +237,10 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
     chartInstanceRegistry.set(chart.id, engine);
 
     engine.applyAppearanceSettings(appearance);
+    const currentSkinRuntime = useSkinStore.getState().chartRuntime;
+    if (currentSkinRuntime) {
+      engine.setSkinRuntime(currentSkinRuntime);
+    }
 
     engine.setCallbacks({
       onCrosshairMove: (ev: CrosshairMoveEvent) => {
@@ -699,6 +705,10 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
   }, [theme]);
 
   useEffect(() => {
+    engineRef.current?.setSkinRuntime(chartRuntime);
+  }, [chartRuntime]);
+
+  useEffect(() => {
     engineRef.current?.setChartStyle(chart.chartStyle);
   }, [chart.chartStyle]);
 
@@ -710,6 +720,10 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
     const engine = engineRef.current;
     if (!engine) return;
     engine.applyAppearanceSettings(appearance);
+    const currentSkinRuntime = useSkinStore.getState().chartRuntime;
+    if (currentSkinRuntime) {
+      engine.setSkinRuntime(currentSkinRuntime);
+    }
   }, [appearance]);
 
   useEffect(() => {
@@ -1492,6 +1506,7 @@ export function ChartView({ chart, isActive }: ChartViewProps) {
       {/* Canvas Mount Host */}
       <div
         ref={containerRef}
+        data-skin-cursor-zone="chart"
         className={`w-full h-full relative transition-opacity duration-200 ${
           loading ? 'opacity-55' : 'opacity-100'
         }`}

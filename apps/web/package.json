@@ -1,6 +1,6 @@
 {
   "name": "@tradiya/web",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "private": true,
   "type": "module",
   "scripts": {
@@ -20,6 +20,7 @@
     "@tradiya/paper-trading": "workspace:*",
     "@tradiya/script-engine": "workspace:*",
     "@tradiya/shared": "workspace:*",
+    "@tradiya/skin-engine": "workspace:*",
     "@tradiya/storage": "workspace:*",
     "lxgw-wenkai-screen-webfont": "^1.7.0",
     "react": "^19.0.0",

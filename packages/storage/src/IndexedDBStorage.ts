@@ -2,7 +2,7 @@ import type { IStorageAdapter } from '@tradiya/shared';
 import { MemoryStorage } from './MemoryStorage';
 
 export const TRADIYA_DB_NAME = 'tradiya_db';
-export const TRADIYA_DB_VERSION = 1;
+export const TRADIYA_DB_VERSION = 2;
 
 export const TRADIYA_OBJECT_STORES = [
   'kv',
@@ -12,6 +12,7 @@ export const TRADIYA_OBJECT_STORES = [
   'scripts',
   'alerts',
   'paper_account',
+  'skins',
 ] as const;
 
 export type TradiyaObjectStore = (typeof TRADIYA_OBJECT_STORES)[number];

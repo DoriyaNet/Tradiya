@@ -18,6 +18,13 @@ import { IndicatorSettingsModal } from './components/IndicatorSettingsModal';
 import { DrawingSettingsModal } from './components/DrawingSettingsModal';
 import { ExchangeApiModal } from './components/ExchangeApiModal';
 import { FavoriteDrawingsBar } from './components/FavoriteDrawingsBar';
+import { SkinStudioModal } from './components/SkinStudioModal';
+import { FreeGridWorkspace } from './skin/FreeGridWorkspace';
+import { FloatingHudLayer } from './skin/FloatingHudLayer';
+import { SkinCursorOverlay } from './skin/SkinCursorOverlay';
+import { SurfaceGrainOverlay } from './skin/SurfaceGrainOverlay';
+import { TacticalAlertBanner } from './skin/TacticalAlertBanner';
+import { useSkinStore } from './stores/skinStore';
 
 export function App() {
   const hydrate = useWorkspaceStore((s) => s.hydrate);
@@ -58,6 +65,16 @@ export function App() {
   const updateIndicatorColors = useWorkspaceStore((s) => s.updateIndicatorColors);
   const recomputePineIndicator = useWorkspaceStore((s) => s.recomputePineIndicator);
   const setEditingDrawing = useWorkspaceStore((s) => s.setEditingDrawing);
+  const pushToast = useWorkspaceStore((s) => s.pushToast);
+
+  const initSkins = useSkinStore((s) => s.initSkins);
+  const resolvedSkin = useSkinStore((s) => s.resolved);
+  const reloadActiveSkin = useSkinStore((s) => s.reloadActiveSkin);
+  const importTskinFile = useSkinStore((s) => s.importTskinFile);
+  const layoutEditMode = useSkinStore((s) => s.layoutEditMode);
+  const setLayoutEditMode = useSkinStore((s) => s.setLayoutEditMode);
+
+  const [dragOverSkin, setDragOverSkin] = useState(false);
 
   const isTauri = isTauriEnvironment();
   const [isMaximized, setIsMaximized] = useState(false);
@@ -91,7 +108,8 @@ export function App() {
 
   useEffect(() => {
     void hydrate();
-  }, [hydrate]);
+    void initSkins();
+  }, [hydrate, initSkins]);
 
   useEffect(() => {
     if (exchangeAccounts.length === 0) return;
@@ -137,9 +155,35 @@ export function App() {
         return;
       }
 
+      // osu! stable-inspired instant skin hot-reload: Ctrl + Alt + Shift + S
+      if ((e.metaKey || e.ctrlKey) && e.altKey && e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void reloadActiveSkin().then(() => {
+          const isZh = useWorkspaceStore.getState().appearance.locale === 'zh-CN';
+          pushToast(
+            isZh ? '皮肤已热重载' : 'Skin Reloaded',
+            useSkinStore.getState().resolved.config.meta.name,
+            'info',
+          );
+        });
+        return;
+      }
+
+      // Free-Grid & Floating HUD edit mode toggle: Ctrl + Alt + E
+      if ((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        const curr = useSkinStore.getState().layoutEditMode;
+        setLayoutEditMode(!curr);
+        return;
+      }
+
       if (isEditing) return;
 
       if (e.key === 'Escape') {
+        if (useSkinStore.getState().layoutEditMode) {
+          setLayoutEditMode(false);
+          return;
+        }
         if (useWorkspaceStore.getState().fullscreenChartId) {
           setFullscreenChartId(null);
         }
@@ -158,7 +202,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setSymbolModalOpen, setActiveTool]);
+  }, [setSymbolModalOpen, setActiveTool, reloadActiveSkin, setLayoutEditMode, setFullscreenChartId, pushToast]);
 
   const activeEditingIndicator = useMemo(() => {
     if (!editingIndicator) return null;
@@ -172,43 +216,162 @@ export function App() {
     return list.find((d) => d.id === editingDrawing.drawingId) ?? null;
   }, [editingDrawing, drawingsBySymbol]);
 
+  const skinChrome = resolvedSkin.layout.chrome;
+  const isFreeGrid = resolvedSkin.layout.mode === 'free-grid' && !fullscreenChartId;
+  const appBgAsset = resolvedSkin.assets.resolveImage('textures/bg-app');
+  const appBgDim = resolvedSkin.config.geometry.backgroundDim ?? 0.72;
+  const appBgBlur = resolvedSkin.config.geometry.backgroundBlur ?? 0;
+
   return (
     <div
-      className="w-full h-full flex flex-col overflow-hidden"
+      className="w-full h-full flex flex-col overflow-hidden relative"
       style={{
         backgroundColor: 'var(--tv-gutter)',
         color: 'var(--tv-text)',
         border: isTauri && !isMaximized ? '1px solid var(--tv-border)' : undefined,
       }}
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types.includes('Files')) {
+          e.preventDefault();
+          if (!dragOverSkin) setDragOverSkin(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragOverSkin(false);
+      }}
+      onDrop={(e) => {
+        setDragOverSkin(false);
+        const file = e.dataTransfer?.files?.[0];
+        if (!file) return;
+        const lower = file.name.toLowerCase();
+        if (lower.endsWith('.tskin') || lower.endsWith('.zip')) {
+          e.preventDefault();
+          void importTskinFile(file)
+            .then(() => {
+              const isZh = appearance.locale === 'zh-CN';
+              pushToast(
+                isZh ? '皮肤导入成功' : 'Skin Imported',
+                file.name,
+                'info',
+              );
+            })
+            .catch((err) => {
+              pushToast(
+                appearance.locale === 'zh-CN' ? '皮肤导入失败' : 'Skin Import Failed',
+                err instanceof Error ? err.message : String(err),
+                'alert',
+              );
+            });
+        }
+      }}
     >
-      {!fullscreenChartId && <TopBar />}
-
-      <div className="flex-1 flex min-h-0 min-w-0 relative">
-        {!fullscreenChartId && <LeftDrawingBar />}
-
+      {/* Global app background wallpaper (osu! Background Dim & Blur) */}
+      {appBgAsset && (
         <div
-          ref={chartColumnRef}
-          className="flex-1 flex flex-col min-w-0 min-h-0 relative overflow-hidden"
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0"
+          style={{
+            backgroundImage: `url("${appBgAsset.url}")`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            filter: appBgBlur > 0 ? `blur(${appBgBlur}px)` : undefined,
+            transform: appBgBlur > 0 ? 'scale(1.04)' : undefined,
+          }}
         >
-          <div className="flex-1 min-w-0 min-h-0 relative z-10 overflow-visible">
-            <div className="w-full h-full" style={chartScaleStyle}>
-              <WorkspaceGrid />
+          <div
+            className="w-full h-full"
+            style={{
+              backgroundColor: `rgba(0, 0, 0, ${Math.max(0, Math.min(1, appBgDim))})`,
+            }}
+          />
+        </div>
+      )}
+
+      {!fullscreenChartId && (skinChrome.showTopBar || layoutEditMode) && (
+        <div className="relative z-20 shrink-0">
+          <TopBar />
+        </div>
+      )}
+
+      {isFreeGrid ? (
+        <div className="flex-1 flex min-h-0 min-w-0 relative z-10 overflow-hidden">
+          {skinChrome.showLeftDrawingBar && skinChrome.leftBarSide === 'left' && (
+            <LeftDrawingBar />
+          )}
+          <div className="flex-1 min-w-0 min-h-0 relative overflow-hidden">
+            <FreeGridWorkspace />
+          </div>
+          {skinChrome.showLeftDrawingBar && skinChrome.leftBarSide === 'right' && (
+            <LeftDrawingBar />
+          )}
+        </div>
+      ) : (
+        <div className="flex-1 flex min-h-0 min-w-0 relative z-10">
+          {!fullscreenChartId && skinChrome.showLeftDrawingBar && skinChrome.leftBarSide === 'left' && (
+            <LeftDrawingBar />
+          )}
+
+          <div
+            ref={chartColumnRef}
+            className="flex-1 flex flex-col min-w-0 min-h-0 relative overflow-hidden"
+          >
+            <div className="flex-1 min-w-0 min-h-0 relative z-10 overflow-visible">
+              <div className="w-full h-full" style={chartScaleStyle}>
+                <WorkspaceGrid />
+              </div>
+              {!fullscreenChartId && showFavoritesBar && skinChrome.showFavoritesBar && (
+                <FavoriteDrawingsBar
+                  favorites={favoriteTools}
+                  activeTool={activeTool}
+                  locale={appearance.locale}
+                  onSelectTool={setActiveTool}
+                  onRemoveFavorite={toggleFavoriteTool}
+                />
+              )}
             </div>
-            {!fullscreenChartId && showFavoritesBar && (
-              <FavoriteDrawingsBar
-                favorites={favoriteTools}
-                activeTool={activeTool}
-                locale={appearance.locale}
-                onSelectTool={setActiveTool}
-                onRemoveFavorite={toggleFavoriteTool}
-              />
+            {!fullscreenChartId && skinChrome.showBottomStrip && (
+              <BottomPanel onGlideChange={setBottomGlide} />
             )}
           </div>
-          {!fullscreenChartId && <BottomPanel onGlideChange={setBottomGlide} />}
-        </div>
 
-        {!fullscreenChartId && <RightPanel />}
-      </div>
+          {!fullscreenChartId && skinChrome.showRightRail && <RightPanel />}
+          {!fullscreenChartId && skinChrome.showLeftDrawingBar && skinChrome.leftBarSide === 'right' && (
+            <LeftDrawingBar />
+          )}
+        </div>
+      )}
+
+      {/* Drag-and-drop .tskin overlay */}
+      {dragOverSkin && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center pointer-events-none"
+          style={{
+            backgroundColor: 'rgba(0, 0, 0, 0.55)',
+            backdropFilter: 'blur(6px)',
+          }}
+        >
+          <div
+            className="px-8 py-6 rounded-xl text-center"
+            style={{
+              border: '2px dashed var(--tv-accent)',
+              backgroundColor: 'var(--tv-surface)',
+              color: 'var(--tv-text)',
+            }}
+          >
+            <div className="text-[18px] font-semibold">
+              {appearance.locale === 'zh-CN'
+                ? '释放以安装并启用 .tskin 皮肤包'
+                : 'Drop .tskin package to install & activate'}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <SurfaceGrainOverlay />
+      <TacticalAlertBanner />
+      <FloatingHudLayer />
+      <SkinCursorOverlay />
+      <SkinStudioModal />
 
       <SymbolSearchModal />
       <IndicatorModal />

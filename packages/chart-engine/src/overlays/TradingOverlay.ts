@@ -4,6 +4,7 @@ import {
   type ChartTheme,
   type PaperOrder,
   type PaperPosition,
+  type SkinChartTradingColors,
 } from '@tradiya/shared';
 
 function symbolsMatch(a: string, b: string): boolean {
@@ -180,6 +181,7 @@ export class TradingOverlay {
     activeSymbol: string,
     visibility: TradingOverlayVisibility = {},
     monoFontFamily?: string,
+    skinColors?: SkinChartTradingColors,
   ): void {
     this.hitRegions = [];
     const { width, height } = backend;
@@ -200,7 +202,7 @@ export class TradingOverlay {
         const y = priceScale.priceToY(alert.targetValue, height);
         if (y < -14 || y > height + 14) continue;
 
-        const color = '#F59E0B';
+        const color = skinColors?.alertLine || '#F59E0B';
         backend.save();
         backend.setLineDash([5, 4]);
         backend.drawLine(0, y, width, y, color, 1.25);
@@ -230,7 +232,9 @@ export class TradingOverlay {
         const y = priceScale.priceToY(pos.entryPrice, height);
         if (y >= -16 && y <= height + 16) {
           const isLong = pos.side === 'long';
-          const sideColor = isLong ? theme.upColor : theme.downColor;
+          const sideColor = isLong
+            ? (skinColors?.positionLongBg || theme.upColor)
+            : (skinColors?.positionShortBg || theme.downColor);
           const pnlPositive = pos.unrealizedPnl >= 0;
           const pnlColor = pnlPositive ? theme.upColor : theme.downColor;
 
@@ -313,7 +317,7 @@ export class TradingOverlay {
             'drag_tp',
             'TP',
             pos.takeProfit,
-            theme.upColor,
+            skinColors?.takeProfit || theme.upColor,
             false,
             pillFont,
             placedRightPills,
@@ -329,7 +333,7 @@ export class TradingOverlay {
             'drag_sl',
             'SL',
             pos.stopLoss,
-            theme.downColor,
+            skinColors?.stopLoss || theme.downColor,
             false,
             pillFont,
             placedRightPills,
@@ -348,7 +352,12 @@ export class TradingOverlay {
         const orderPrice = order.price ?? order.stopPrice;
         if (orderPrice !== undefined) {
           const isBuy = order.side === 'buy';
-          const color = isBuy ? theme.upColor : theme.downColor;
+          const color =
+            order.type === 'limit'
+              ? (skinColors?.orderLimit || (isBuy ? theme.upColor : theme.downColor))
+              : order.type === 'stop'
+                ? (skinColors?.orderStop || (isBuy ? theme.upColor : theme.downColor))
+                : (isBuy ? theme.upColor : theme.downColor);
           const label = `${order.side.toUpperCase()} ${order.type.toUpperCase()} ${order.quantity} @ ${priceScale.formatPrice(orderPrice, minMove)}`;
           this.renderOrderLine(
             backend,
@@ -376,7 +385,7 @@ export class TradingOverlay {
             'drag_tp',
             `TP @ ${priceScale.formatPrice(order.takeProfit, minMove)}`,
             order.takeProfit,
-            theme.upColor,
+            skinColors?.takeProfit || theme.upColor,
             false,
             pillFont,
             placedRightPills,
@@ -392,7 +401,7 @@ export class TradingOverlay {
             'drag_sl',
             `SL @ ${priceScale.formatPrice(order.stopLoss, minMove)}`,
             order.stopLoss,
-            theme.downColor,
+            skinColors?.stopLoss || theme.downColor,
             false,
             pillFont,
             placedRightPills,

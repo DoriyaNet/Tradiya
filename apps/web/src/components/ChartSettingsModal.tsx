@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   resolveFontStack,
   type AnimationSpeed,
@@ -25,7 +25,9 @@ import {
   MockOrderflowProvider,
   TradiyaCloudOrderflowProvider,
 } from '@tradiya/datafeed';
+import { iniToSkinConfig } from '@tradiya/skin-engine';
 import { getActiveProxyFetch, useWorkspaceStore } from '../stores/workspaceStore';
+import { useSkinStore } from '../stores/skinStore';
 import { t } from '../i18n/translations';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence';
 import { CustomSelect } from './CustomSelect';
@@ -66,6 +68,7 @@ type SettingsTab =
   | 'status'
   | 'scales'
   | 'canvas'
+  | 'skin'
   | 'trading'
   | 'alerts'
   | 'engine'
@@ -77,12 +80,35 @@ const VALID_SETTINGS_TABS = new Set<SettingsTab>([
   'status',
   'scales',
   'canvas',
+  'skin',
   'trading',
   'alerts',
   'engine',
   'orderflow',
   'developer',
 ]);
+
+function IconPalette({ size = 17 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{ flexShrink: 0 }}
+    >
+      <path d="M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.2 0-1.1.9-2 2-2h2.4A3.6 3.6 0 0 0 21 10.9C21 6.5 17 3 12 3Z" />
+      <circle cx="8" cy="10.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="11.5" cy="7.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="16" cy="9" r="1" fill="currentColor" stroke="none" />
+      <circle cx="7.5" cy="14.5" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
 
 type SymbolPriceMode = 'value_line' | 'value_only' | 'line_only' | 'none';
 
@@ -184,6 +210,40 @@ export function ChartSettingsModal({
   const locale: Locale = appearance.locale ?? 'zh-CN';
   const isZh = locale === 'zh-CN';
   const { mounted, exiting } = useAnimatedPresence(open, 170);
+
+  const skins = useSkinStore((s) => s.skins);
+  const activeSkinId = useSkinStore((s) => s.activeSkinId);
+  const selectSkin = useSkinStore((s) => s.selectSkin);
+  const reloadActiveSkin = useSkinStore((s) => s.reloadActiveSkin);
+  const exportSkinAsTskin = useSkinStore((s) => s.exportSkinAsTskin);
+  const exportDefaultTemplate = useSkinStore((s) => s.exportDefaultTemplate);
+  const setStudioOpen = useSkinStore((s) => s.setStudioOpen);
+  const setLayoutEditMode = useSkinStore((s) => s.setLayoutEditMode);
+
+  const skinCards = useMemo(
+    () =>
+      skins.map((skin) => {
+        const cfg = iniToSkinConfig(skin.skinIni, {
+          id: skin.id,
+          source: skin.source,
+          folderName: skin.folderName,
+          updatedAt: skin.updatedAt,
+        });
+        const isLight = cfg.meta.baseTheme === 'light';
+        return {
+          id: skin.id,
+          source: skin.source,
+          name: cfg.meta.name || skin.id,
+          author: cfg.meta.author || (isZh ? '未知作者' : 'Unknown'),
+          bg: cfg.colors.bg || (isLight ? '#F8FAFC' : '#0B0F14'),
+          surface: cfg.colors.surface || (isLight ? '#FFFFFF' : '#131722'),
+          accent: cfg.colors.accent || '#2962FF',
+          up: cfg.colors.candleUpBody || cfg.colors.upColor || '#089981',
+          down: cfg.colors.candleDownBody || cfg.colors.downColor || '#F23645',
+        };
+      }),
+    [skins, isZh],
+  );
 
   const snapshotRef = useRef<{
     theme: ThemeMode;
@@ -435,6 +495,7 @@ export function ChartSettingsModal({
     { id: 'status', label: t(locale, 'settings.tabStatus'), icon: <IconDataWindow size={17} /> },
     { id: 'scales', label: t(locale, 'settings.tabScales'), icon: <IconLayout size={17} /> },
     { id: 'canvas', label: t(locale, 'settings.tabCanvas'), icon: <IconSettings size={17} /> },
+    { id: 'skin', label: isZh ? '皮肤' : 'Skin', icon: <IconPalette size={17} /> },
     { id: 'trading', label: t(locale, 'settings.tabTrading'), icon: <IconTrading size={17} /> },
     { id: 'alerts', label: t(locale, 'settings.tabAlerts'), icon: <IconAlert size={17} /> },
     { id: 'engine', label: t(locale, 'settings.tabEngine'), icon: <IconIndicators size={17} /> },
@@ -2153,6 +2214,166 @@ export function ChartSettingsModal({
                         : 'Generates 50,000 OHLCV bars into the columnar TypedArray store to stress-test pan, zoom, and frame latency.'}
                     </span>
                   </div>
+                </div>
+              </>
+            )}
+
+            {/* TAB: SKIN */}
+            {tab === 'skin' && (
+              <>
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-semibold">
+                      {isZh ? '快速切换皮肤' : 'Quick Skin Switcher'}
+                    </span>
+                    <span className="text-[12px]" style={{ color: 'var(--tv-text-sec)' }}>
+                      {isZh ? `共 ${skinCards.length} 款` : `${skinCards.length} available`}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {skinCards.map((card) => {
+                      const active = card.id === activeSkinId;
+                      return (
+                        <button
+                          key={card.id}
+                          type="button"
+                          onClick={() => {
+                            void selectSkin(card.id);
+                          }}
+                          className="rounded-lg p-3 text-left flex flex-col gap-2 cursor-pointer transition-colors"
+                          style={{
+                            backgroundColor: active ? 'var(--tv-hover)' : 'var(--tv-glass-subtle)',
+                            border: `1px solid ${active ? 'var(--tv-accent)' : 'var(--tv-border)'}`,
+                          }}
+                        >
+                          <div
+                            className="h-9 w-full rounded-md overflow-hidden flex items-center gap-1.5 px-2.5"
+                            style={{
+                              backgroundColor: card.bg,
+                              border: '1px solid rgba(128,128,128,0.2)',
+                            }}
+                          >
+                            <span
+                              className="w-5 h-5 rounded-sm shrink-0"
+                              style={{ backgroundColor: card.surface, border: '1px solid rgba(128,128,128,0.25)' }}
+                            />
+                            <span
+                              className="w-5 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: card.accent }}
+                            />
+                            <span className="flex-1" />
+                            <span
+                              className="w-1.5 h-5 rounded-sm shrink-0"
+                              style={{ backgroundColor: card.up }}
+                            />
+                            <span
+                              className="w-1.5 h-4 rounded-sm shrink-0"
+                              style={{ backgroundColor: card.down }}
+                            />
+                          </div>
+                          <div className="flex items-start justify-between gap-2 min-w-0">
+                            <div className="flex flex-col min-w-0">
+                              <span
+                                className="text-[13px] font-semibold truncate"
+                                style={{ color: 'var(--tv-text)' }}
+                              >
+                                {card.name}
+                              </span>
+                              <span
+                                className="text-[11.5px] truncate"
+                                style={{ color: 'var(--tv-text-sec)' }}
+                              >
+                                {card.author}
+                              </span>
+                            </div>
+                            {active && (
+                              <span
+                                className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded shrink-0 text-white"
+                                style={{ backgroundColor: 'var(--tv-accent)' }}
+                              >
+                                {isZh ? '当前' : 'Active'}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div
+                  className="pt-4 flex flex-col gap-2.5"
+                  style={{ borderTop: '1px solid var(--tv-border)' }}
+                >
+                  <span className="text-[13px] font-semibold">
+                    {isZh ? '皮肤工坊与快捷操作' : 'Skin Studio & Actions'}
+                  </span>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStudioOpen(true, 'library');
+                        onClose();
+                      }}
+                      className="tv-btn h-10 px-3.5 text-[13px] font-semibold text-white justify-center"
+                      style={{ backgroundColor: 'var(--tv-accent)' }}
+                    >
+                      {isZh ? '打开完整皮肤工坊' : 'Open Skin Studio'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLayoutEditMode(true);
+                        onClose();
+                      }}
+                      className="tv-btn h-10 px-3.5 text-[13px] font-medium justify-center"
+                      style={{
+                        border: '1px solid var(--tv-border)',
+                        color: 'var(--tv-text)',
+                      }}
+                    >
+                      {isZh ? '进入自由网格编辑' : 'Edit Free-Grid Layout'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void reloadActiveSkin();
+                      }}
+                      className="tv-btn h-9 px-3.5 text-[12.5px] justify-center"
+                      style={{
+                        border: '1px solid var(--tv-border)',
+                        color: 'var(--tv-text)',
+                      }}
+                    >
+                      {isZh ? '热重载' : 'Hot Reload'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void exportSkinAsTskin(activeSkinId);
+                      }}
+                      className="tv-btn h-9 px-3.5 text-[12.5px] justify-center"
+                      style={{
+                        border: '1px solid var(--tv-border)',
+                        color: 'var(--tv-text)',
+                      }}
+                    >
+                      {isZh ? '导出当前 .tskin' : 'Export Active .tskin'}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void exportDefaultTemplate();
+                    }}
+                    className="tv-btn h-9 px-3.5 text-[12.5px] justify-center w-full"
+                    style={{
+                      border: '1px solid var(--tv-border)',
+                      color: 'var(--tv-text-sec)',
+                    }}
+                  >
+                    {isZh ? '导出默认模板 .tskin' : 'Export Default Template .tskin'}
+                  </button>
                 </div>
               </>
             )}

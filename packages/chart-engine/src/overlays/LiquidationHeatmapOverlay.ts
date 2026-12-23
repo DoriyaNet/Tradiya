@@ -44,6 +44,7 @@ export class LiquidationHeatmapOverlay {
     chartInterval: Interval,
     settings: OrderflowOverlaySettings,
     alphaMultiplier = 1,
+    customLiquidationPalette?: readonly string[],
   ): void {
     const { width, height } = backend;
     if (
@@ -91,8 +92,9 @@ export class LiquidationHeatmapOverlay {
       Math.min(1, (settings.heatmapIntensityMaxPct ?? 100) / 100),
     );
     const intensitySpan = maxIntensity - minIntensity;
-    const palette =
-      settings.liquidationPalette === 'viridis'
+    const palette = customLiquidationPalette?.length
+      ? customLiquidationPalette
+      : settings.liquidationPalette === 'viridis'
         ? LIQUIDATION_VIRIDIS_PALETTE
         : settings.liquidationPalette === 'classic'
           ? LIQUIDATION_CLASSIC_PALETTE

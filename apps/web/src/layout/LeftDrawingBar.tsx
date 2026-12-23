@@ -120,6 +120,7 @@ export function LeftDrawingBar() {
 
   return (
     <aside
+      data-skin-region="left-bar"
       className={`${
         leftBarExpanded ? 'w-[188px]' : 'w-[54px]'
       } transition-[width] duration-150 shrink-0 flex flex-col py-1.5 px-1 select-none z-20 relative`}
@@ -128,6 +129,7 @@ export function LeftDrawingBar() {
         borderRight: '1px solid var(--tv-border)',
       }}
     >
+      <div aria-hidden="true" className="tv-hazard-edge absolute inset-y-0 left-0 z-10" />
       {/* Top Expand / Collapse Toggle */}
       <div
         className={`w-full flex items-center pb-1.5 mb-1 shrink-0 ${

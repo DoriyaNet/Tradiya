@@ -7,6 +7,7 @@ import {
   resolveAnimationScale,
 } from '@tradiya/shared';
 import { t } from '../i18n/translations';
+import { SkinIcon } from '../skin/SkinIcon';
 import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence';
 import {
   chartInstanceRegistry,
@@ -266,6 +267,7 @@ export function RightPanel() {
       {/* Resizable Drawer (GPU transform overlay while animating to avoid 60Hz canvas resize jank) */}
       {drawerMounted && renderedRightTab !== null && (
         <div
+          data-skin-region="right-drawer"
           className={`h-full flex flex-col shrink-0 overflow-hidden ${
             drawerExiting
               ? 'tv-animate-drawer-slide-right-out'
@@ -937,6 +939,7 @@ export function RightPanel() {
 
       {/* Right 52px Vertical Icon Rail */}
       <aside
+        data-skin-region="right-rail"
         className="relative z-40 w-[52px] shrink-0 flex flex-col items-center py-2 px-1 gap-1.5"
         style={{
           backgroundColor: 'var(--tv-surface)',
@@ -957,7 +960,7 @@ export function RightPanel() {
                 isActive ? 'is-active' : ''
               }`}
             >
-              {tab.renderIcon()}
+              <SkinIcon name={tab.id} fallback={tab.renderIcon()} size={22} />
             </button>
           );
         })}

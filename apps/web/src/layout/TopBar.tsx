@@ -16,6 +16,8 @@ import {
   replayProxy,
   useWorkspaceStore,
 } from '../stores/workspaceStore';
+import { useSkinStore } from '../stores/skinStore';
+import { SkinIcon } from '../skin/SkinIcon';
 import { formatIntervalLabel, t } from '../i18n/translations';
 import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence';
 import { composeTradingViewSnapshot } from '../utils/snapshot';
@@ -297,15 +299,21 @@ export function TopBar() {
   };
 
   const activeEngine = chartInstanceRegistry.get(activeChart.id);
+  const resolvedSkin = useSkinStore((s) => s.resolved);
+  const layoutEditMode = useSkinStore((s) => s.layoutEditMode);
+  const setLayoutEditMode = useSkinStore((s) => s.setLayoutEditMode);
+  const setStudioOpen = useSkinStore((s) => s.setStudioOpen);
+  const brandLogoAsset = resolvedSkin.assets.resolveImage('textures/brand-logo');
 
   return (
     <header
       ref={barRef}
       data-tauri-drag-region
-      className={`h-[46px] shrink-0 flex items-center justify-between pl-2.5 ${
+      className={`shrink-0 flex items-center justify-between pl-2.5 ${
         isTauri ? 'pr-0' : 'pr-2'
       } select-none z-30 min-w-0`}
       style={{
+        height: 'var(--tv-topbar-h, 46px)',
         backgroundColor: 'var(--tv-surface)',
         borderBottom: '1px solid var(--tv-border)',
       }}
@@ -315,14 +323,23 @@ export function TopBar() {
         data-tauri-drag-region
         className="flex items-center gap-1 min-w-0 overflow-x-auto no-scrollbar"
       >
-        {/* Clean Text-Only Brand Mark flush to left border */}
-        <span
-          data-tauri-drag-region
-          className="font-bold text-[18px] tracking-tight pl-0.5 pr-2.5 shrink-0 leading-none"
-          style={{ color: 'var(--tv-text)' }}
-        >
-          Tradiya
-        </span>
+        {/* Brand Mark (supports skin textures/brand-logo override) */}
+        {brandLogoAsset ? (
+          <img
+            data-tauri-drag-region
+            src={brandLogoAsset.url}
+            alt="Tradiya"
+            className="h-8 max-w-[184px] object-contain pl-0.5 pr-2 shrink-0"
+          />
+        ) : (
+          <span
+            data-tauri-drag-region
+            className="font-bold text-[18px] tracking-tight pl-0.5 pr-2.5 shrink-0 leading-none"
+            style={{ color: 'var(--tv-text)' }}
+          >
+            Tradiya
+          </span>
+        )}
 
         <div className="tv-divider-v" />
 
@@ -610,6 +627,45 @@ export function TopBar() {
             />
           </div>
 
+          {/* Free-Grid Layout Edit Toggle */}
+          <button
+            type="button"
+            onClick={() => setLayoutEditMode(!layoutEditMode)}
+            className={`tv-btn px-2 ${layoutEditMode ? 'is-active' : ''}`}
+            title={
+              locale === 'zh-CN'
+                ? '编辑自由布局 / 悬浮 HUD (Ctrl+Alt+E)'
+                : 'Edit Free-Grid & HUD Layout (Ctrl+Alt+E)'
+            }
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="3" width="7" height="7" rx="1" />
+              <rect x="14" y="3" width="7" height="5" rx="1" />
+              <rect x="14" y="12" width="7" height="9" rx="1" />
+              <rect x="3" y="14" width="7" height="7" rx="1" />
+            </svg>
+          </button>
+
+          {/* Skin Studio */}
+          <button
+            type="button"
+            onClick={() => setStudioOpen(true, 'library')}
+            className="tv-btn px-2"
+            title={
+              locale === 'zh-CN'
+                ? '皮肤工坊 / 自定义皮肤 (Ctrl+Alt+Shift+S 热重载)'
+                : 'Skin Studio (Ctrl+Alt+Shift+S reload)'
+            }
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 22a10 10 0 1 1 10-10c0 2.5-1.8 4-4 4h-2a2 2 0 0 0-2 2v1a3 3 0 0 1-2 3z" />
+              <circle cx="7.5" cy="10.5" r="1" fill="currentColor" />
+              <circle cx="10.5" cy="7.5" r="1" fill="currentColor" />
+              <circle cx="15" cy="7.5" r="1" fill="currentColor" />
+              <circle cx="17.5" cy="11" r="1" fill="currentColor" />
+            </svg>
+          </button>
+
           {/* Chart Settings Modal */}
           <button
             type="button"
@@ -617,7 +673,7 @@ export function TopBar() {
             className="tv-btn px-2"
             title={t(locale, 'topbar.settings')}
           >
-            <IconSettings size={18} />
+            <SkinIcon name="settings" fallback={<IconSettings size={18} />} size={18} />
           </button>
 
           {/* Theme Switcher */}

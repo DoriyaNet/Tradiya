@@ -1,0 +1,56 @@
+{
+  "mode": "classic",
+  "chrome": {
+    "showTopBar": true,
+    "showLeftDrawingBar": true,
+    "leftBarSide": "left",
+    "showRightRail": true,
+    "showBottomStrip": true,
+    "showFavoritesBar": true,
+    "compactMode": false
+  },
+  "grid": {
+    "columns": 24,
+    "rowHeight": 40,
+    "gap": 6
+  },
+  "panels": [
+    {
+      "id": "panel-chart",
+      "type": "chart",
+      "title": "Chart",
+      "x": 0,
+      "y": 0,
+      "w": 18,
+      "h": 12,
+      "minW": 8,
+      "minH": 6,
+      "visible": true
+    },
+    {
+      "id": "panel-watchlist",
+      "type": "watchlist",
+      "title": "Watchlist",
+      "x": 18,
+      "y": 0,
+      "w": 6,
+      "h": 12,
+      "minW": 4,
+      "minH": 4,
+      "visible": true
+    },
+    {
+      "id": "panel-positions",
+      "type": "positions",
+      "title": "Positions",
+      "x": 0,
+      "y": 12,
+      "w": 24,
+      "h": 6,
+      "minW": 8,
+      "minH": 3,
+      "visible": true
+    }
+  ],
+  "hudWidgets": []
+}

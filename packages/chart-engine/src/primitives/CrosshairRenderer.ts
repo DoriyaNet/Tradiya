@@ -7,6 +7,10 @@ export interface CrosshairRenderOptions {
   width?: number;
   color?: string;
   monoFontFamily?: string;
+  centerImage?: CanvasImageSource | null;
+  centerImageSize?: number;
+  lockReticle?: boolean;
+  reticleColor?: string;
 }
 
 export interface CrosshairState {
@@ -69,6 +73,61 @@ export class CrosshairRenderer {
       }
 
       backend.restore();
+
+      if (
+        opts.lockReticle &&
+        state.y !== null &&
+        state.x >= 0 &&
+        state.x <= width &&
+        state.y >= 0 &&
+        state.y <= height
+      ) {
+        const rColor = opts.reticleColor || lineColor;
+        const off = 9;
+        const arm = 5;
+        const cx = state.x;
+        const cy = state.y;
+        const brackets = [
+          // Top-left ┌
+          cx - off, cy - off, cx - off + arm, cy - off,
+          cx - off, cy - off, cx - off, cy - off + arm,
+          // Top-right ┐
+          cx + off, cy - off, cx + off - arm, cy - off,
+          cx + off, cy - off, cx + off, cy - off + arm,
+          // Bottom-left └
+          cx - off, cy + off, cx - off + arm, cy + off,
+          cx - off, cy + off, cx - off, cy + off - arm,
+          // Bottom-right ┘
+          cx + off, cy + off, cx + off - arm, cy + off,
+          cx + off, cy + off, cx + off, cy + off - arm,
+        ];
+        backend.drawLineSegments(brackets, rColor, 1.25);
+        backend.drawCircle(cx, cy, 1.5, rColor);
+      }
+
+      if (
+        opts.centerImage &&
+        backend.drawImage &&
+        state.y !== null &&
+        state.x >= 0 &&
+        state.x <= width &&
+        state.y >= 0 &&
+        state.y <= height
+      ) {
+        const size =
+          opts.centerImageSize !== undefined &&
+          Number.isFinite(opts.centerImageSize) &&
+          opts.centerImageSize > 0
+            ? opts.centerImageSize
+            : 20;
+        backend.drawImage(
+          opts.centerImage,
+          state.x - size * 0.5,
+          state.y - size * 0.5,
+          size,
+          size,
+        );
+      }
     }
 
     if (measurement && measurement.active) {

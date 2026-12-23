@@ -15,6 +15,8 @@ import {
   paperEngine,
   useWorkspaceStore,
 } from '../stores/workspaceStore';
+import { useSkinStore } from '../stores/skinStore';
+import { skinAudioEngine } from '../skin/SkinAudioEngine';
 import { CustomSelect } from './CustomSelect';
 import { IconClose, IconReset } from './Icons';
 import {
@@ -45,7 +47,17 @@ function formatCompactVol(n: number): string {
   return n.toFixed(2);
 }
 
-export function RightTradingPanel({ onClose }: { onClose: () => void }) {
+export function RightTradingPanel({
+  onClose,
+  embedded = false,
+}: {
+  onClose: () => void;
+  embedded?: boolean;
+}) {
+  const resolvedSkin = useSkinStore((s) => s.resolved);
+  const tradingBgAsset = resolvedSkin.assets.resolveImage('textures/bg-trading-panel');
+  const buyBtnAsset = resolvedSkin.assets.resolveImage('textures/btn-buy');
+  const sellBtnAsset = resolvedSkin.assets.resolveImage('textures/btn-sell');
   const activeChartId = useWorkspaceStore((s) => s.activeChartId);
   const charts = useWorkspaceStore((s) => s.charts);
   const lastPrices = useWorkspaceStore((s) => s.lastPrices);
@@ -273,6 +285,7 @@ export function RightTradingPanel({ onClose }: { onClose: () => void }) {
         });
       }
       await placeExchangeOrder(req);
+      skinAudioEngine.play(req.side === 'buy' ? 'order-filled-buy' : 'order-filled-sell');
       setLeverageDirty(false);
       setSizePct(0);
       pushToast(
@@ -282,6 +295,7 @@ export function RightTradingPanel({ onClose }: { onClose: () => void }) {
       );
       setPendingConfirm(null);
     } catch (err) {
+      skinAudioEngine.play('order-rejected');
       pushToast(
         t(locale, 'exchange.orderFailed'),
         err instanceof Error ? err.message : String(err),
@@ -346,6 +360,7 @@ export function RightTradingPanel({ onClose }: { onClose: () => void }) {
       },
       markPrice,
     );
+    skinAudioEngine.play(side === 'buy' ? 'order-filled-buy' : 'order-filled-sell');
     syncPaperAccount();
     setSizePct(0);
     pushToast(
@@ -359,7 +374,18 @@ export function RightTradingPanel({ onClose }: { onClose: () => void }) {
   const mmRate = activeSnapshot?.maintenanceMarginRate;
 
   return (
-    <div className="tv-animate-drawer-right flex-1 flex flex-col min-h-0">
+    <div
+      className={`${embedded ? 'w-full h-full' : 'tv-animate-drawer-right flex-1'} flex flex-col min-h-0`}
+      style={
+        tradingBgAsset
+          ? {
+              backgroundImage: `url("${tradingBgAsset.url}")`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+            }
+          : undefined
+      }
+    >
       {/* Header */}
       <div
         className="h-11 px-3.5 flex items-center justify-between shrink-0 gap-2"
@@ -401,14 +427,16 @@ export function RightTradingPanel({ onClose }: { onClose: () => void }) {
           >
             API
           </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="tv-modal-close !w-7 !h-7"
-            aria-label={t(locale, 'common.close')}
-          >
-            <IconClose size={15} />
-          </button>
+          {!embedded && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="tv-modal-close !w-7 !h-7"
+              aria-label={t(locale, 'common.close')}
+            >
+              <IconClose size={15} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -741,7 +769,12 @@ export function RightTradingPanel({ onClose }: { onClose: () => void }) {
             disabled={submitting}
             onClick={() => submitSide('buy')}
             className="h-9 rounded-full border-0 font-semibold text-[13px] text-white cursor-pointer disabled:opacity-50"
-            style={{ backgroundColor: 'var(--tv-up)' }}
+            style={{
+              backgroundColor: 'var(--tv-up)',
+              backgroundImage: buyBtnAsset ? `url("${buyBtnAsset.url}")` : undefined,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+            }}
           >
             {t(locale, 'trade.buyLongShort')}
           </button>
@@ -750,7 +783,12 @@ export function RightTradingPanel({ onClose }: { onClose: () => void }) {
             disabled={submitting}
             onClick={() => submitSide('sell')}
             className="h-9 rounded-full border-0 font-semibold text-[13px] text-white cursor-pointer disabled:opacity-50"
-            style={{ backgroundColor: 'var(--tv-down)' }}
+            style={{
+              backgroundColor: 'var(--tv-down)',
+              backgroundImage: sellBtnAsset ? `url("${sellBtnAsset.url}")` : undefined,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+            }}
           >
             {t(locale, 'trade.sellShortShort')}
           </button>

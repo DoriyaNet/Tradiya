@@ -27,12 +27,14 @@ export class Pane {
 
   readonly rowEl: HTMLDivElement;
   readonly plotContainerEl: HTMLDivElement;
+  readonly bgCanvas: HTMLCanvasElement;
   mainCanvas: HTMLCanvasElement;
   readonly textOverlayCanvas: HTMLCanvasElement;
   readonly topCanvas: HTMLCanvasElement;
   readonly priceAxisCanvas: HTMLCanvasElement;
 
   backendKind: RendererBackendKind;
+  readonly bgBackend: IRendererBackend;
   mainBackend: IRendererBackend;
   readonly topBackend: IRendererBackend;
   readonly priceAxisBackend: IRendererBackend;
@@ -67,6 +69,13 @@ export class Pane {
     this.plotContainerEl.style.height = '100%';
     this.plotContainerEl.style.overflow = 'hidden';
 
+    this.bgCanvas = doc.createElement('canvas');
+    this.bgCanvas.style.position = 'absolute';
+    this.bgCanvas.style.left = '0';
+    this.bgCanvas.style.top = '0';
+    this.bgCanvas.style.display = 'block';
+    this.bgCanvas.style.pointerEvents = 'none';
+
     this.mainCanvas = this.createPlotMainCanvas();
 
     this.textOverlayCanvas = doc.createElement('canvas');
@@ -83,6 +92,7 @@ export class Pane {
     this.topCanvas.style.display = 'block';
     this.topCanvas.style.pointerEvents = 'none';
 
+    this.plotContainerEl.appendChild(this.bgCanvas);
     this.plotContainerEl.appendChild(this.mainCanvas);
     this.plotContainerEl.appendChild(this.textOverlayCanvas);
     this.plotContainerEl.appendChild(this.topCanvas);
@@ -99,6 +109,7 @@ export class Pane {
       this.rowEl.appendChild(this.priceAxisCanvas);
     }
 
+    this.bgBackend = createCanvasBackend(this.bgCanvas);
     this.mainBackend = createRendererBackend(
       this.mainCanvas,
       this.backendKind,
@@ -174,6 +185,7 @@ export class Pane {
     this.lastDpr = dpr;
 
     this.rowEl.style.height = `${safeH}px`;
+    this.bgBackend.resize(safePlotW, safeH, dpr);
     this.mainBackend.resize(safePlotW, safeH, dpr);
     this.topBackend.resize(safePlotW, safeH, dpr);
     if (safeAxisW > 0) {

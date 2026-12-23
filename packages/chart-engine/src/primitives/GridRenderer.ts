@@ -1,4 +1,4 @@
-import type { ChartTheme, GridMode, LineDashStyle } from '@tradiya/shared';
+import type { ChartTheme, GridMode, GridPattern, LineDashStyle } from '@tradiya/shared';
 import type { IRendererBackend } from '../renderer/IRendererBackend';
 import type { TimeTickMark } from '../model/TimeScale';
 import type { PriceTick } from '../model/PriceScale';
@@ -7,6 +7,7 @@ export interface GridRenderOptions {
   mode?: GridMode;
   style?: LineDashStyle;
   color?: string;
+  pattern?: GridPattern;
 }
 
 export class GridRenderer {
@@ -22,6 +23,44 @@ export class GridRenderer {
 
     const mode = opts.mode ?? 'both';
     if (mode === 'none') return;
+
+    const color = opts.color || theme.grid;
+    const pattern = opts.pattern ?? 'lines';
+
+    if (pattern === 'crosshair-matrix') {
+      const segments: number[] = [];
+      for (let t = 0; t < timeTicks.length; t++) {
+        const x = timeTicks[t].x;
+        if (x < 0 || x > width) continue;
+        for (let p = 0; p < priceTicks.length; p++) {
+          const y = priceTicks[p].y;
+          if (y < 0 || y > height) continue;
+          segments.push(x - 2.5, y, x + 2.5, y);
+          segments.push(x, y - 2.5, x, y + 2.5);
+        }
+      }
+      if (segments.length > 0) {
+        backend.drawLineSegments(segments, color, 1);
+      }
+      return;
+    }
+
+    if (pattern === 'dots') {
+      const segments: number[] = [];
+      for (let t = 0; t < timeTicks.length; t++) {
+        const x = timeTicks[t].x;
+        if (x < 0 || x > width) continue;
+        for (let p = 0; p < priceTicks.length; p++) {
+          const y = priceTicks[p].y;
+          if (y < 0 || y > height) continue;
+          segments.push(x - 0.75, y, x + 0.75, y);
+        }
+      }
+      if (segments.length > 0) {
+        backend.drawLineSegments(segments, color, 1.5);
+      }
+      return;
+    }
 
     const segments: number[] = [];
 
@@ -45,7 +84,6 @@ export class GridRenderer {
 
     if (segments.length === 0) return;
 
-    const color = opts.color || theme.grid;
     const style = opts.style ?? 'solid';
     if (style === 'solid') {
       backend.drawLineSegments(segments, color, 1);

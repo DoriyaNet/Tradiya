@@ -86,10 +86,15 @@ export {
   LIQUIDATION_VIRIDIS_PALETTE,
   LIQUIDATION_MAGMA_PALETTE,
   LIQUIDATION_CLASSIC_PALETTE,
+  buildPaletteLut,
   timeToPlotX,
   formatCompactUsd,
+  type RgbaStop,
 } from './overlays/orderflowPalettes';
-export { OrderbookHeatmapOverlay } from './overlays/OrderbookHeatmapOverlay';
+export {
+  OrderbookHeatmapOverlay,
+  type OrderbookCustomPalettes,
+} from './overlays/OrderbookHeatmapOverlay';
 export { LiquidationHeatmapOverlay } from './overlays/LiquidationHeatmapOverlay';
 export { LiquidationProfileOverlay } from './overlays/LiquidationProfileOverlay';
 export {

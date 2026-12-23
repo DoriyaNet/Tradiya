@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ExchangeBrokerId, Locale, MarginMode, TradingMarketType } from '@tradiya/shared';
+import type {
+  ExchangeBrokerId,
+  Locale,
+  MarginMode,
+  SkinColors,
+  SkinShareCardConfig,
+  ThemeMode,
+  TradingMarketType,
+} from '@tradiya/shared';
 import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence';
 import { t } from '../i18n/translations';
+import { useSkinStore } from '../stores/skinStore';
 import { extractBaseAsset } from './CoinIcon';
 import { IconClose, IconCopy } from './Icons';
 
@@ -22,7 +31,7 @@ export interface SharePositionCardData {
   quantity?: number;
 }
 
-type ShareThemeId = 'zurich' | 'bauhaus';
+type ShareThemeId = 'zurich' | 'bauhaus' | 'skin';
 
 interface SharePrefs {
   showLeverage: boolean;
@@ -82,7 +91,9 @@ function getPaperGrainPattern(ctx: CanvasRenderingContext2D): CanvasPattern | nu
 
 function loadTheme(): ShareThemeId {
   try {
-    return localStorage.getItem(STORAGE_THEME_KEY) === 'bauhaus' ? 'bauhaus' : 'zurich';
+    const val = localStorage.getItem(STORAGE_THEME_KEY);
+    if (val === 'bauhaus' || val === 'skin' || val === 'zurich') return val;
+    return 'zurich';
   } catch {
     return 'zurich';
   }
@@ -406,6 +417,11 @@ interface DrawOptions {
   caption: string;
   avatarImg: HTMLImageElement | null;
   prefs: SharePrefs;
+  skinShareCfg?: SkinShareCardConfig;
+  skinColors?: SkinColors;
+  skinShareBgImg?: HTMLImageElement | null;
+  skinWatermarkFallback?: string;
+  skinBaseTheme?: ThemeMode;
 }
 
 // ============================================================================
@@ -701,6 +717,265 @@ function renderBauhausTheme(
   ctx.strokeRect(1, 1, CARD_W - 2, CARD_H - 2);
 }
 
+function isLightColor(color: string | undefined, fallbackLight: boolean): boolean {
+  if (!color) return fallbackLight;
+  const trimmed = color.trim();
+  const hexMatch = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(trimmed);
+  if (hexMatch) {
+    const h = hexMatch[1];
+    const r = h.length === 3 ? parseInt(h[0] + h[0], 16) : parseInt(h.slice(0, 2), 16);
+    const g = h.length === 3 ? parseInt(h[1] + h[1], 16) : parseInt(h.slice(2, 4), 16);
+    const b = h.length === 3 ? parseInt(h[2] + h[2], 16) : parseInt(h.slice(4, 6), 16);
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6;
+  }
+  const rgbMatch = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(trimmed);
+  if (rgbMatch) {
+    const r = Number(rgbMatch[1]);
+    const g = Number(rgbMatch[2]);
+    const b = Number(rgbMatch[3]);
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6;
+  }
+  return fallbackLight;
+}
+
+function drawCoverImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  targetW: number,
+  targetH: number,
+): void {
+  const iw = img.naturalWidth;
+  const ih = img.naturalHeight;
+  if (iw <= 0 || ih <= 0) return;
+  const imgRatio = iw / ih;
+  const targetRatio = targetW / targetH;
+  let sx = 0;
+  let sy = 0;
+  let sw = iw;
+  let sh = ih;
+  if (imgRatio > targetRatio) {
+    sw = ih * targetRatio;
+    sx = (iw - sw) / 2;
+  } else {
+    sh = iw / targetRatio;
+    sy = (ih - sh) / 2;
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH);
+}
+
+// ============================================================================
+// Theme 3: Active Skin Theme (uses skin.ini [ShareCard] + textures/bg-share-card)
+// ============================================================================
+function renderSkinTheme(
+  ctx: CanvasRenderingContext2D,
+  data: SharePositionCardData,
+  opts: DrawOptions,
+): void {
+  const isProfit = data.roiPercent >= 0;
+  const isZh = opts.locale === 'zh-CN';
+  const cfg = opts.skinShareCfg ?? {};
+  const colors = opts.skinColors ?? {};
+
+  const bgColor = cfg.bgColor || colors.bg || '#0B0F14';
+  const isLightBg = isLightColor(cfg.bgColor || colors.bg, opts.skinBaseTheme === 'light');
+  const accentColor = cfg.accentColor || colors.accent || '#5FE2BD';
+  const textPrimary =
+    cfg.textPrimary || colors.textPrimary || (isLightBg ? '#101216' : '#F2F7F5');
+  const textSecondary =
+    cfg.textSecondary || colors.textSecondary || (isLightBg ? '#5A6270' : '#8FA39E');
+  const upColor = cfg.upColor || colors.upColor || colors.candleUpBody || '#089981';
+  const downColor = cfg.downColor || colors.downColor || colors.candleDownBody || '#F23645';
+  const borderColor =
+    cfg.borderColor ||
+    colors.border ||
+    (isLightBg ? 'rgba(16,18,22,0.16)' : 'rgba(255,255,255,0.14)');
+  const cardFont = cfg.fontFamily ? `${cfg.fontFamily}, ${SANS_STACK}` : SANS_STACK;
+  const watermarkText = (cfg.watermarkText ?? opts.skinWatermarkFallback ?? '').trim();
+
+  const roiColor = isProfit ? upColor : downColor;
+  const sideColor = data.side === 'long' ? upColor : downColor;
+
+  ctx.fillStyle = bgColor;
+  ctx.fillRect(0, 0, CARD_W, CARD_H);
+
+  const bgImg = opts.skinShareBgImg;
+  if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
+    ctx.save();
+    drawCoverImage(ctx, bgImg, CARD_W, CARD_H);
+    const scrim = ctx.createLinearGradient(0, 0, CARD_W, 0);
+    if (isLightBg) {
+      scrim.addColorStop(0, 'rgba(255, 255, 255, 0.86)');
+      scrim.addColorStop(0.55, 'rgba(255, 255, 255, 0.64)');
+      scrim.addColorStop(1, 'rgba(255, 255, 255, 0.42)');
+    } else {
+      scrim.addColorStop(0, 'rgba(6, 8, 12, 0.84)');
+      scrim.addColorStop(0.55, 'rgba(6, 8, 12, 0.56)');
+      scrim.addColorStop(1, 'rgba(6, 8, 12, 0.34)');
+    }
+    ctx.fillStyle = scrim;
+    ctx.fillRect(0, 0, CARD_W, CARD_H);
+    ctx.restore();
+  } else {
+    ctx.save();
+    ctx.globalAlpha = isLightBg ? 0.08 : 0.14;
+    ctx.fillStyle = accentColor;
+    ctx.beginPath();
+    ctx.arc(920, 375, 280, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = isLightBg ? 0.06 : 0.1;
+    ctx.fillStyle = roiColor;
+    ctx.beginPath();
+    ctx.arc(960, 410, 175, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 1.2;
+    for (let r = 120; r <= 360; r += 60) {
+      ctx.globalAlpha = Math.max(0.12, 0.52 - (r - 120) / 600);
+      ctx.beginPath();
+      ctx.arc(920, 375, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Subtle accent bar at top
+  ctx.fillStyle = accentColor;
+  ctx.fillRect(0, 0, CARD_W, 4);
+
+  // Header divider
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(72, 140);
+  ctx.lineTo(CARD_W - 72, 140);
+  ctx.stroke();
+
+  // Top-left Tradiya brand lockup
+  drawTradiyaBrandLockup(ctx, 72, 86, {
+    lightInk: isLightBg,
+    font: `700 40px ${cardFont}`,
+    size: 36,
+    gap: 14,
+    color: textPrimary,
+    accentColor: bgColor,
+  });
+
+  if (opts.prefs.showAccount) {
+    drawAvatarSquare(ctx, CARD_W - 120, 62, 48, 10, opts.displayName, opts.avatarImg, isLightBg);
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = textPrimary;
+    ctx.font = `600 22px ${cardFont}`;
+    ctx.fillText(opts.displayName.slice(0, 20), CARD_W - 136, 83);
+    ctx.fillStyle = textSecondary;
+    ctx.font = `500 16px ${MONO_STACK}`;
+    ctx.fillText(formatCardTimestamp(data.timestamp, opts.timezoneOffsetHours), CARD_W - 136, 107);
+  }
+
+  // Symbol row
+  drawSymbolBadge(ctx, data.symbol, 95, 250, 23, isLightBg ? 'light' : 'dark');
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = textPrimary;
+  ctx.font = `700 34px ${cardFont}`;
+  ctx.fillText(data.symbol, 134, 251);
+  let pillX = 134 + ctx.measureText(data.symbol).width + 20;
+
+  const sideWord = data.side === 'long' ? (isZh ? '做多' : 'LONG') : (isZh ? '做空' : 'SHORT');
+  const sideText =
+    opts.prefs.showLeverage && data.leverage && data.leverage > 0
+      ? `${sideWord} ${data.leverage}X`
+      : sideWord;
+  ctx.font = `600 20px ${cardFont}`;
+  const sideW = ctx.measureText(sideText).width + 26;
+  roundedRectPath(ctx, pillX, 232, sideW, 38, 7);
+  ctx.save();
+  ctx.globalAlpha = 0.16;
+  ctx.fillStyle = sideColor;
+  ctx.fill();
+  ctx.globalAlpha = 0.45;
+  ctx.strokeStyle = sideColor;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = sideColor;
+  ctx.textAlign = 'center';
+  ctx.fillText(sideText, pillX + sideW / 2, 252);
+  pillX += sideW + 12;
+
+  const mktWord = data.marketType === 'futures' ? (isZh ? '永续' : 'PERP') : (isZh ? '现货' : 'SPOT');
+  const mktW = ctx.measureText(mktWord).width + 24;
+  roundedRectPath(ctx, pillX, 232, mktW, 38, 7);
+  ctx.fillStyle = isLightBg ? 'rgba(16,18,22,0.06)' : 'rgba(255,255,255,0.06)';
+  ctx.fill();
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = textSecondary;
+  ctx.fillText(mktWord, pillX + mktW / 2, 252);
+
+  // Main ROI readout
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = roiColor;
+  ctx.font = `700 128px ${cardFont}`;
+  ctx.fillText(formatRoiText(data.roiPercent), 70, 412);
+
+  if (opts.prefs.showPnlAmount) {
+    const sign = data.pnlAmount >= 0 ? '+' : '';
+    ctx.fillStyle = data.pnlAmount >= 0 ? upColor : downColor;
+    ctx.font = `600 32px ${MONO_STACK}`;
+    ctx.fillText(`${sign}${data.pnlAmount.toFixed(2)} USDT`, 76, 468);
+  }
+
+  // Price divider
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(72, 530);
+  ctx.lineTo(CARD_W - 72, 530);
+  ctx.stroke();
+
+  if (opts.prefs.showPrices) {
+    const entryLbl = isZh ? '开仓均价' : 'Entry Price';
+    const refLbl = data.isClosed ? (isZh ? '平仓均价' : 'Close Price') : (isZh ? '标记价格' : 'Mark Price');
+    ctx.fillStyle = textSecondary;
+    ctx.font = `500 21px ${cardFont}`;
+    ctx.fillText(entryLbl, 74, 582);
+    ctx.fillText(refLbl, 340, 582);
+
+    ctx.fillStyle = textPrimary;
+    ctx.font = `600 34px ${MONO_STACK}`;
+    ctx.fillText(formatCardPrice(data.entryPrice), 74, 628);
+    ctx.fillText(formatCardPrice(data.referencePrice), 340, 628);
+  }
+
+  const footerLine = opts.caption.trim();
+  if (footerLine) {
+    ctx.fillStyle = textSecondary;
+    ctx.font = `500 20px ${cardFont}`;
+    ctx.fillText(footerLine.slice(0, 60), 74, 690);
+  }
+
+  if (watermarkText) {
+    ctx.save();
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = textSecondary;
+    ctx.globalAlpha = 0.65;
+    ctx.font = `600 18px ${MONO_STACK}`;
+    ctx.fillText(watermarkText.slice(0, 42), CARD_W - 72, 690);
+    ctx.restore();
+  }
+
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, CARD_W - 2, CARD_H - 2);
+}
+
 function drawShareCard(
   canvas: HTMLCanvasElement,
   data: SharePositionCardData,
@@ -715,6 +990,7 @@ function drawShareCard(
   ctx.setTransform(CARD_DPR, 0, 0, CARD_DPR, 0, 0);
 
   if (theme === 'bauhaus') renderBauhausTheme(ctx, data, opts);
+  else if (theme === 'skin') renderSkinTheme(ctx, data, opts);
   else renderZurichTheme(ctx, data, opts);
 }
 
@@ -749,7 +1025,7 @@ function ThemeMiniPreview({
   accent,
   text,
 }: {
-  motif: 'contour' | 'bauhaus';
+  motif: 'contour' | 'bauhaus' | 'skin';
   accent: string;
   text: string;
 }) {
@@ -765,11 +1041,16 @@ function ThemeMiniPreview({
           <circle cx="62" cy="17" r="12" />
           <circle cx="62" cy="17" r="16" opacity="0.45" />
         </g>
-      ) : (
+      ) : motif === 'bauhaus' ? (
         <g>
           <circle cx="62" cy="17" r="12" fill="none" stroke={text} strokeWidth="0.8" opacity="0.2" />
           <path d="M62 7 L72 25 L52 25 Z" fill={accent} />
           <circle cx="62" cy="19.5" r="2.5" fill="#F1EEE8" />
+        </g>
+      ) : (
+        <g>
+          <rect x="52" y="7" width="20" height="20" rx="5" fill="none" stroke={accent} strokeWidth="1.4" opacity="0.85" />
+          <circle cx="62" cy="17" r="5" fill={accent} opacity="0.78" />
         </g>
       )}
     </svg>
@@ -805,7 +1086,36 @@ export function PositionShareModal({
     loadString(STORAGE_AVATAR_KEY),
   );
   const [avatarImg, setAvatarImg] = useState<HTMLImageElement | null>(null);
+  const [skinShareBgImg, setSkinShareBgImg] = useState<HTMLImageElement | null>(null);
   const [prefs, setPrefs] = useState<SharePrefs>(() => loadPrefs());
+
+  const resolvedSkin = useSkinStore((s) => s.resolved);
+  const skinShareBgUrl = resolvedSkin.assets.resolveImage('textures/bg-share-card')?.url ?? null;
+  const skinShareCfg = resolvedSkin.config.shareCard;
+  const skinColors = resolvedSkin.config.colors;
+  const skinWatermarkFallback = resolvedSkin.config.watermarkText;
+  const skinBaseTheme = resolvedSkin.config.meta.baseTheme;
+  const isZh = locale === 'zh-CN';
+
+  useEffect(() => {
+    if (!skinShareBgUrl) {
+      setSkinShareBgImg(null);
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      if (!cancelled) setSkinShareBgImg(img);
+    };
+    img.onerror = () => {
+      if (!cancelled) setSkinShareBgImg(null);
+    };
+    img.src = skinShareBgUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [skinShareBgUrl]);
 
   useEffect(() => {
     if (!avatarDataUrl) {
@@ -840,8 +1150,28 @@ export function PositionShareModal({
       caption,
       avatarImg,
       prefs,
+      skinShareCfg,
+      skinColors,
+      skinShareBgImg,
+      skinWatermarkFallback,
+      skinBaseTheme,
     });
-  }, [mounted, current, theme, locale, timezoneOffsetHours, effectiveDisplayName, caption, avatarImg, prefs]);
+  }, [
+    mounted,
+    current,
+    theme,
+    locale,
+    timezoneOffsetHours,
+    effectiveDisplayName,
+    caption,
+    avatarImg,
+    prefs,
+    skinShareCfg,
+    skinColors,
+    skinShareBgImg,
+    skinWatermarkFallback,
+    skinBaseTheme,
+  ]);
 
   if (!mounted || !current) return null;
 
@@ -967,7 +1297,12 @@ export function PositionShareModal({
             style={{
               aspectRatio: `${CARD_W} / ${CARD_H}`,
               boxShadow: '0 24px 64px rgba(0,0,0,0.52), 0 0 0 1px rgba(255,255,255,0.09)',
-              backgroundColor: theme === 'bauhaus' ? '#F1EEE8' : '#041714',
+              backgroundColor:
+                theme === 'bauhaus'
+                  ? '#F1EEE8'
+                  : theme === 'skin'
+                    ? (skinShareCfg.bgColor || skinColors.bg || '#0B0F14')
+                    : '#041714',
             }}
           >
             <canvas ref={canvasRef} className="w-full h-full block" />
@@ -999,12 +1334,12 @@ export function PositionShareModal({
             </button>
           </div>
 
-          {/* 2 European Editorial Theme Presets */}
+          {/* Editorial + Active Skin Theme Presets */}
           <div className="flex flex-col gap-2">
             <span className="text-[12px] font-medium" style={{ color: 'var(--tv-text-sec)' }}>
               {t(locale, 'share.selectTheme')}
             </span>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-1.5">
               {THEME_SWATCHES.map((sw) => {
                 const active = theme === sw.id;
                 return (
@@ -1026,7 +1361,7 @@ export function PositionShareModal({
                       <ThemeMiniPreview motif={sw.motif} accent={sw.accent} text={sw.text} />
                     </div>
                     <span
-                      className="text-[12px] font-medium px-0.5 truncate"
+                      className="text-[11.5px] font-medium px-0.5 truncate"
                       style={{ color: active ? 'var(--tv-text)' : 'var(--tv-text-sec)' }}
                     >
                       {t(locale, sw.labelKey)}
@@ -1034,6 +1369,43 @@ export function PositionShareModal({
                   </button>
                 );
               })}
+              {(() => {
+                const active = theme === 'skin';
+                const swBg = skinShareCfg.bgColor || skinColors.bg || '#0B0F14';
+                const swAccent = skinShareCfg.accentColor || skinColors.accent || '#5FE2BD';
+                const swText =
+                  skinShareCfg.textPrimary ||
+                  skinColors.textPrimary ||
+                  (isLightColor(swBg, skinBaseTheme === 'light') ? '#101216' : '#EAF3F0');
+                return (
+                  <button
+                    type="button"
+                    onClick={() => updateTheme('skin')}
+                    className={`tv-option-card p-1.5 flex flex-col gap-1.5 text-left ${
+                      active ? 'is-selected' : ''
+                    }`}
+                  >
+                    <div
+                      className="w-full rounded-md overflow-hidden p-1"
+                      style={{
+                        backgroundColor: swBg,
+                        backgroundImage: skinShareBgUrl ? `url("${skinShareBgUrl}")` : undefined,
+                        backgroundSize: 'cover',
+                        backgroundPosition: 'center',
+                        border: '1px solid rgba(255,255,255,0.08)',
+                      }}
+                    >
+                      <ThemeMiniPreview motif="skin" accent={swAccent} text={swText} />
+                    </div>
+                    <span
+                      className="text-[11.5px] font-medium px-0.5 truncate"
+                      style={{ color: active ? 'var(--tv-text)' : 'var(--tv-text-sec)' }}
+                    >
+                      {isZh ? '皮肤主题' : 'Skin Theme'}
+                    </span>
+                  </button>
+                );
+              })()}
             </div>
           </div>
 

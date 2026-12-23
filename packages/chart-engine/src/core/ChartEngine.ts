@@ -41,6 +41,8 @@ import {
   type PriceScaleMode,
   type RenderMetrics,
   type RendererBackendKind,
+  type ChartBackgroundFit,
+  type SkinChartRuntime,
   type SymbolInfo,
   type ThemeMode,
   type TimeRangePreset,
@@ -235,6 +237,8 @@ export class ChartEngine implements InteractionHost {
   private showSeries = true;
 
   private seriesOptions: SeriesRenderOptions = {};
+  private appearanceSeriesOptions: SeriesRenderOptions = {};
+  private skinRuntime: SkinChartRuntime | null = null;
   private gridOptions: GridRenderOptions = { mode: 'both', style: 'solid' };
   private crosshairOptions: CrosshairRenderOptions = {
     visible: true,
@@ -533,13 +537,20 @@ export class ChartEngine implements InteractionHost {
     const baseTheme = typeof theme === 'string' ? getThemeTokens(theme) : theme;
     this.baseTheme = baseTheme;
     this.theme = this.applyCandleColorScheme(baseTheme);
-    this.rootEl.style.backgroundColor = this.theme.bg;
-    this.timeAxisSpacerEl.style.backgroundColor = this.theme.surface;
-    this.timeAxisSpacerEl.style.borderTop = `1px solid ${this.theme.border}`;
-    this.timeAxisSpacerEl.style.borderLeft = `1px solid ${this.theme.border}`;
-    for (let i = 0; i < this.dividers.length; i++) {
-      this.dividers[i].style.backgroundColor = this.theme.border;
-    }
+    this.syncEffectiveCrosshairOptions();
+    this.applyThemeChromeColors();
+    this.recomputeIndicators();
+    this.requestRender('full');
+  }
+
+  setSkinRuntime(runtime: SkinChartRuntime | null): void {
+    this.skinRuntime = runtime;
+    if (this.destroyed) return;
+    this.theme = this.applyCandleColorScheme(this.baseTheme);
+    this.syncEffectiveSeriesOptions();
+    this.syncEffectiveCrosshairOptions();
+    if (this.panes.length === 0) return;
+    this.applyThemeChromeColors();
     this.recomputeIndicators();
     this.requestRender('full');
   }
@@ -584,7 +595,7 @@ export class ChartEngine implements InteractionHost {
     this.customGridColor = appearance.gridColor ?? '';
     this.customCrosshairColor = appearance.crosshairColor ?? '';
 
-    this.seriesOptions = {
+    this.appearanceSeriesOptions = {
       upColor: this.customCandleUpColor || undefined,
       downColor: this.customCandleDownColor || undefined,
       showCandleWick: appearance.showCandleWick ?? true,
@@ -596,6 +607,7 @@ export class ChartEngine implements InteractionHost {
       showLastPriceLine: appearance.showLastPriceLine ?? true,
       lastPriceLineStyle: appearance.lastPriceLineStyle ?? 'dashed',
     };
+    this.syncEffectiveSeriesOptions();
 
     const gridMode: GridMode =
       appearance.showGrid === false
@@ -613,6 +625,8 @@ export class ChartEngine implements InteractionHost {
       width: appearance.crosshairWidth ?? 1,
       color: this.customCrosshairColor || undefined,
       monoFontFamily: this.monoFontFamily,
+      centerImage: this.skinRuntime?.crosshairCenterImage ?? null,
+      centerImageSize: this.skinRuntime?.crosshairCenterSize,
     };
 
     this.tradingVisibility = {
@@ -689,6 +703,7 @@ export class ChartEngine implements InteractionHost {
     }
 
     this.theme = this.applyCandleColorScheme(this.baseTheme);
+    this.syncEffectiveCrosshairOptions();
     this.rootEl.style.backgroundColor = this.theme.bg;
     this.recomputeIndicators();
     this.requestRender('full');
@@ -1673,6 +1688,7 @@ export class ChartEngine implements InteractionHost {
       const plotX = this.priceAxisSide === 'left' ? axisPxW : 0;
       const axisX = this.priceAxisSide === 'left' ? 0 : plotW;
 
+      ctx.drawImage(pane.bgCanvas, plotX, yCursor, plotW, paneH);
       ctx.drawImage(pane.mainCanvas, plotX, yCursor, plotW, paneH);
       if (pane.backendKind === 'webgl2') {
         ctx.drawImage(pane.textOverlayCanvas, plotX, yCursor, plotW, paneH);
@@ -2071,16 +2087,188 @@ export class ChartEngine implements InteractionHost {
   // =========================================================================
 
   private applyCandleColorScheme(baseTheme: ChartTheme): ChartTheme {
+    const skinTheme = this.skinRuntime?.themeOverrides;
+    const mergedBase = skinTheme ? { ...baseTheme, ...skinTheme } : baseTheme;
+    const skinCandles = this.skinRuntime?.candleColors;
     const schemeUp = this.candleColorScheme === 'asian' ? '#F23645' : '#089981';
     const schemeDown = this.candleColorScheme === 'asian' ? '#089981' : '#F23645';
     return {
-      ...baseTheme,
-      bg: this.customBgColor || baseTheme.bg,
-      grid: this.customGridColor || baseTheme.grid,
-      crosshair: this.customCrosshairColor || baseTheme.crosshair,
-      upColor: this.customCandleUpColor || schemeUp,
-      downColor: this.customCandleDownColor || schemeDown,
+      ...mergedBase,
+      bg: this.customBgColor || mergedBase.bg,
+      grid: this.customGridColor || mergedBase.grid,
+      crosshair: this.customCrosshairColor || mergedBase.crosshair,
+      upColor:
+        this.customCandleUpColor ||
+        skinCandles?.upBody ||
+        skinTheme?.upColor ||
+        schemeUp,
+      downColor:
+        this.customCandleDownColor ||
+        skinCandles?.downBody ||
+        skinTheme?.downColor ||
+        schemeDown,
     };
+  }
+
+  private applyThemeChromeColors(): void {
+    this.rootEl.style.backgroundColor = this.theme.bg;
+    this.timeAxisSpacerEl.style.backgroundColor = this.theme.surface;
+    this.timeAxisSpacerEl.style.borderTop = `1px solid ${this.theme.border}`;
+    this.timeAxisSpacerEl.style.borderLeft = `1px solid ${this.theme.border}`;
+    for (let i = 0; i < this.dividers.length; i++) {
+      this.dividers[i].style.backgroundColor = this.theme.border;
+    }
+  }
+
+  private isLightBgColor(color: string): boolean {
+    const trimmed = color.trim();
+    if (trimmed.startsWith('#') && (trimmed.length === 7 || trimmed.length === 4)) {
+      const hex =
+        trimmed.length === 4
+          ? `${trimmed[1]}${trimmed[1]}${trimmed[2]}${trimmed[2]}${trimmed[3]}${trimmed[3]}`
+          : trimmed.slice(1);
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+      if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+        return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.55;
+      }
+    }
+    return false;
+  }
+
+  private syncEffectiveSeriesOptions(): void {
+    const base = this.appearanceSeriesOptions;
+    const sc = this.skinRuntime?.candleColors;
+    const hasSkinBg = Boolean(this.skinRuntime?.backgroundImage);
+    const candleBackdropColor = hasSkinBg
+      ? this.isLightBgColor(this.theme.bg)
+        ? 'rgba(255, 255, 255, 0.85)'
+        : 'rgba(7, 10, 18, 0.78)'
+      : undefined;
+    this.seriesOptions = {
+      ...base,
+      upColor: this.customCandleUpColor || sc?.upBody || undefined,
+      downColor: this.customCandleDownColor || sc?.downBody || undefined,
+      wickUpColor: base.wickUpColor || sc?.upWick || undefined,
+      wickDownColor: base.wickDownColor || sc?.downWick || undefined,
+      borderUpColor: base.borderUpColor || sc?.upBorder || undefined,
+      borderDownColor: base.borderDownColor || sc?.downBorder || undefined,
+      lastPriceLineColor: sc?.lastPriceLine || undefined,
+      candleWidthRatio: this.skinRuntime?.candleWidthRatio,
+      candleBackdropColor,
+      candleHollowUp: this.skinRuntime?.candleHollowUp,
+      candleHollowDown: this.skinRuntime?.candleHollowDown,
+      lastPriceGlow: this.skinRuntime?.lastPriceGlow,
+    };
+  }
+
+  private syncEffectiveCrosshairOptions(): void {
+    this.crosshairOptions = {
+      ...this.crosshairOptions,
+      color: this.customCrosshairColor || undefined,
+      monoFontFamily: this.monoFontFamily,
+      centerImage: this.skinRuntime?.crosshairCenterImage ?? null,
+      centerImageSize: this.skinRuntime?.crosshairCenterSize,
+      lockReticle: this.skinRuntime?.crosshairLockReticle,
+      reticleColor: this.theme.accent,
+    };
+  }
+
+  private getImageDimensions(img: CanvasImageSource): { width: number; height: number } {
+    const raw = img as {
+      naturalWidth?: number;
+      naturalHeight?: number;
+      videoWidth?: number;
+      videoHeight?: number;
+      width?: number;
+      height?: number;
+    };
+    const width =
+      (typeof raw.naturalWidth === 'number' && raw.naturalWidth > 0 ? raw.naturalWidth : 0) ||
+      (typeof raw.videoWidth === 'number' && raw.videoWidth > 0 ? raw.videoWidth : 0) ||
+      (typeof raw.width === 'number' && raw.width > 0 ? raw.width : 0);
+    const height =
+      (typeof raw.naturalHeight === 'number' && raw.naturalHeight > 0 ? raw.naturalHeight : 0) ||
+      (typeof raw.videoHeight === 'number' && raw.videoHeight > 0 ? raw.videoHeight : 0) ||
+      (typeof raw.height === 'number' && raw.height > 0 ? raw.height : 0);
+    return { width, height };
+  }
+
+  private drawBackgroundImage(
+    backend: IRendererBackend,
+    img: CanvasImageSource,
+    plotWidth: number,
+    totalHeight: number,
+    opacity: number,
+    fit: ChartBackgroundFit,
+    offsetY = 0,
+    clipHeight = totalHeight,
+  ): void {
+    if (!backend.drawImage || plotWidth <= 0 || totalHeight <= 0 || clipHeight <= 0) return;
+    const clampedAlpha = Math.max(0, Math.min(1, opacity));
+    if (clampedAlpha <= 0) return;
+
+    const dims = this.getImageDimensions(img);
+    backend.save();
+    try {
+      backend.clipRect(0, 0, plotWidth, clipHeight);
+      backend.setGlobalAlpha(clampedAlpha);
+
+      if (dims.width <= 0 || dims.height <= 0) {
+        backend.drawImage(img, 0, offsetY, plotWidth, totalHeight);
+        return;
+      }
+
+      if (fit === 'tile') {
+        const cols = Math.ceil(plotWidth / dims.width);
+        const rows = Math.ceil(totalHeight / dims.height);
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            backend.drawImage(
+              img,
+              c * dims.width,
+              offsetY + r * dims.height,
+              dims.width,
+              dims.height,
+            );
+          }
+        }
+      } else if (fit === 'center') {
+        backend.drawImage(
+          img,
+          (plotWidth - dims.width) * 0.5,
+          offsetY + (totalHeight - dims.height) * 0.5,
+          dims.width,
+          dims.height,
+        );
+      } else if (fit === 'contain') {
+        const scale = Math.min(plotWidth / dims.width, totalHeight / dims.height);
+        const dw = dims.width * scale;
+        const dh = dims.height * scale;
+        backend.drawImage(
+          img,
+          (plotWidth - dw) * 0.5,
+          offsetY + (totalHeight - dh) * 0.5,
+          dw,
+          dh,
+        );
+      } else {
+        // Default: 'cover'
+        const scale = Math.max(plotWidth / dims.width, totalHeight / dims.height);
+        const dw = dims.width * scale;
+        const dh = dims.height * scale;
+        backend.drawImage(
+          img,
+          (plotWidth - dw) * 0.5,
+          offsetY + (totalHeight - dh) * 0.5,
+          dw,
+          dh,
+        );
+      }
+    } finally {
+      backend.restore();
+    }
   }
 
   private getMainPane(): Pane {
@@ -2351,10 +2539,27 @@ export class ChartEngine implements InteractionHost {
       this.theme,
     );
 
+    const skinVolUp = this.skinRuntime?.candleColors?.volumeUp;
+    const skinVolDown = this.skinRuntime?.candleColors?.volumeDown;
     const byPane = new Map<string, IndicatorComputeResult[]>();
     for (let i = 0; i < allResults.length; i++) {
       const res = allResults[i];
       const cfg = this.indicatorConfigs.find((c) => c.id === res.id);
+      if (cfg?.type === 'VOL' && (skinVolUp || skinVolDown)) {
+        const volPlot = res.plots.find((p) => p.style === 'histogram');
+        if (volPlot) {
+          const up = skinVolUp || this.theme.upColor;
+          const down = skinVolDown || this.theme.downColor;
+          volPlot.color = up;
+          if (volPlot.colors) {
+            const len = Math.min(volPlot.colors.length, this.store.length);
+            for (let b = 0; b < len; b++) {
+              volPlot.colors[b] =
+                this.store.closes[b] >= this.store.opens[b] ? up : down;
+            }
+          }
+        }
+      }
       const targetPaneId =
         res.pane === 'main' ? 'main' : cfg?.paneId ?? `sub_${res.id}`;
       const list = byPane.get(targetPaneId) ?? [];
@@ -2464,10 +2669,23 @@ export class ChartEngine implements InteractionHost {
     const obWallsAlpha = this.sampleOrderflowProgress('obWalls', now);
     const liqEventsAlpha = this.sampleOrderflowProgress('liqEvents', now);
 
-    for (let i = 0; i < this.panes.length; i++) {
-      const pane = this.panes[i];
+    const visiblePanes =
+      this.maximizedPaneId && this.panes.some((p) => p.id === this.maximizedPaneId)
+        ? this.panes.filter((p) => p.id === this.maximizedPaneId)
+        : this.panes;
+    let totalPlotHeight = 0;
+    for (let i = 0; i < visiblePanes.length; i++) {
+      if (!visiblePanes[i].collapsed) {
+        totalPlotHeight += visiblePanes[i].height;
+      }
+    }
+    let paneOffsetY = 0;
+
+    for (let i = 0; i < visiblePanes.length; i++) {
+      const pane = visiblePanes[i];
       if (pane.collapsed) {
-        pane.mainBackend.clear(this.theme.surface);
+        pane.bgBackend.clear(this.theme.surface);
+        pane.mainBackend.clear();
         continue;
       }
 
@@ -2504,42 +2722,117 @@ export class ChartEngine implements InteractionHost {
       const minMove = this.getPaneMinMove(pane);
       const priceTicks = priceScale.generateTicks(height, minMove);
 
-      pane.mainBackend.clear(this.theme.bg);
+      // Layer 1 (dedicated bottom bgCanvas): solid base bg + continuous skin backdrop + watermark
+      pane.bgBackend.clear(this.theme.bg);
+      if (this.skinRuntime?.backgroundImage && pane.bgBackend.drawImage) {
+        this.drawBackgroundImage(
+          pane.bgBackend,
+          this.skinRuntime.backgroundImage,
+          plotWidth,
+          totalPlotHeight > 0 ? totalPlotHeight : height,
+          this.skinRuntime.backgroundOpacity ?? 0.35,
+          this.skinRuntime.backgroundFit ?? 'cover',
+          -paneOffsetY,
+          height,
+        );
+      }
+
+      const wmOpacity = this.skinRuntime?.watermarkOpacity ?? this.watermarkOpacity;
+      if (pane.isMain && this.showWatermark && wmOpacity > 0) {
+        const wmImage = this.skinRuntime?.watermarkImage;
+        if (wmImage && pane.bgBackend.drawImage) {
+          const dims = this.getImageDimensions(wmImage);
+          const maxW = plotWidth * 0.55;
+          const maxH = height * 0.55;
+          let dw: number;
+          let dh: number;
+          if (dims.width > 0 && dims.height > 0) {
+            const scale = Math.min(maxW / dims.width, maxH / dims.height);
+            dw = dims.width * scale;
+            dh = dims.height * scale;
+          } else {
+            const side = Math.min(plotWidth, height) * 0.4;
+            dw = side;
+            dh = side;
+          }
+          pane.bgBackend.save();
+          pane.bgBackend.setGlobalAlpha(Math.max(0, Math.min(1, wmOpacity)));
+          pane.bgBackend.drawImage(
+            wmImage,
+            (plotWidth - dw) * 0.5,
+            (height - dh) * 0.5,
+            dw,
+            dh,
+          );
+          pane.bgBackend.restore();
+        } else {
+          const rawWmText =
+            this.skinRuntime?.watermarkText || `${this.symbolInfo.symbol} · ${this.interval}`;
+          const wmText = rawWmText
+            .replace(/\{SYMBOL\}/g, this.symbolInfo.symbol)
+            .replace(/\{INTERVAL\}/g, this.interval.toUpperCase());
+          const wmPos = this.skinRuntime?.watermarkPosition ?? 'center';
+          pane.bgBackend.save();
+          pane.bgBackend.setGlobalAlpha(Math.max(0, Math.min(1, wmOpacity)));
+          if (wmPos === 'center') {
+            let fontSize = Math.max(
+              46,
+              Math.min(116, Math.round(Math.min(plotWidth * 0.13, height * 0.25))),
+            );
+            const testFont = `700 ${fontSize}px ${this.uiFontFamily}`;
+            const measuredW = pane.bgBackend.measureText(wmText, testFont);
+            if (measuredW > plotWidth * 0.82 && measuredW > 0) {
+              fontSize = Math.max(28, Math.floor(fontSize * ((plotWidth * 0.82) / measuredW)));
+            }
+            pane.bgBackend.drawText(
+              wmText,
+              plotWidth * 0.5,
+              height * 0.5,
+              {
+                color: this.theme.textPrimary,
+                font: `700 ${fontSize}px ${this.uiFontFamily}`,
+                align: 'center',
+                baseline: 'middle',
+              },
+            );
+          } else {
+            const fontSize = Math.max(18, Math.min(34, Math.round(plotWidth * 0.032)));
+            const pad = 22;
+            const x = wmPos === 'bottom-left' ? pad : plotWidth - pad;
+            const y = wmPos === 'top-right' ? pad : height - pad;
+            const align: CanvasTextAlign = wmPos === 'bottom-left' ? 'left' : 'right';
+            const baseline: CanvasTextBaseline = wmPos === 'top-right' ? 'top' : 'bottom';
+            pane.bgBackend.drawText(
+              wmText,
+              x,
+              y,
+              {
+                color: this.theme.textPrimary,
+                font: `700 ${fontSize}px ${this.monoFontFamily}`,
+                align,
+                baseline,
+              },
+            );
+          }
+          pane.bgBackend.restore();
+        }
+      }
+
+      paneOffsetY += height;
+
+      // Layer 2 (transparent mainCanvas — WebGL2 or Canvas2D): grid, orderflow, candles, indicators
+      pane.mainBackend.clear();
       if (this.showGrid && this.gridOptions.mode !== 'none') {
         this.gridRenderer.render(
           pane.mainBackend,
           this.theme,
           timeTicks,
           priceTicks,
-          this.gridOptions,
-        );
-      }
-
-      if (pane.isMain && this.showWatermark && this.watermarkOpacity > 0) {
-        const wmText = `${this.symbolInfo.symbol} · ${this.interval}`;
-        let fontSize = Math.max(
-          46,
-          Math.min(116, Math.round(Math.min(plotWidth * 0.13, height * 0.25))),
-        );
-        const testFont = `700 ${fontSize}px ${this.uiFontFamily}`;
-        const measuredW = pane.mainBackend.measureText(wmText, testFont);
-        if (measuredW > plotWidth * 0.82 && measuredW > 0) {
-          fontSize = Math.max(28, Math.floor(fontSize * ((plotWidth * 0.82) / measuredW)));
-        }
-        pane.mainBackend.save();
-        pane.mainBackend.setGlobalAlpha(this.watermarkOpacity);
-        pane.mainBackend.drawText(
-          wmText,
-          plotWidth * 0.5,
-          height * 0.5,
           {
-            color: this.theme.textPrimary,
-            font: `700 ${fontSize}px ${this.uiFontFamily}`,
-            align: 'center',
-            baseline: 'middle',
+            ...this.gridOptions,
+            pattern: this.skinRuntime?.gridPattern ?? 'lines',
           },
         );
-        pane.mainBackend.restore();
       }
 
       if (pane.isMain) {
@@ -2554,6 +2847,7 @@ export class ChartEngine implements InteractionHost {
               this.interval,
               this.orderflowSettings,
               obHeatmapAlpha,
+              this.skinRuntime?.orderflowPalettes,
             );
           } catch {
             // Isolate orderflow overlay failures from main candlestick rendering
@@ -2570,6 +2864,7 @@ export class ChartEngine implements InteractionHost {
               this.interval,
               this.orderflowSettings,
               liqHeatmapAlpha,
+              this.skinRuntime?.orderflowPalettes?.liquidation,
             );
           } catch {
             // Isolate orderflow overlay failures from main candlestick rendering
@@ -2589,6 +2884,15 @@ export class ChartEngine implements InteractionHost {
         }
       }
 
+      const volSpikeGlow = Boolean(this.skinRuntime?.volumeSpikeGlow);
+      let volumeSpikeIds: Set<string> | undefined;
+      if (volSpikeGlow) {
+        volumeSpikeIds = new Set<string>();
+        for (let k = 0; k < this.indicatorConfigs.length; k++) {
+          const cfg = this.indicatorConfigs[k];
+          if (cfg.type === 'VOL') volumeSpikeIds.add(cfg.id);
+        }
+      }
       this.indicatorEngine.renderResults(
         pane.mainBackend,
         pane.indicatorResults,
@@ -2596,6 +2900,13 @@ export class ChartEngine implements InteractionHost {
         this.timeScale,
         priceScale,
         indicatorProgress,
+        volSpikeGlow
+          ? {
+              volumeSpikeGlow: true,
+              volumeSpikeIds,
+              volumeSpikeColor: this.theme.accent,
+            }
+          : undefined,
       );
 
       if (pane.isMain) {
@@ -2694,6 +3005,7 @@ export class ChartEngine implements InteractionHost {
           this.symbolInfo.symbol,
           this.tradingVisibility,
           this.monoFontFamily,
+          this.skinRuntime?.tradingColors,
         );
       }
 

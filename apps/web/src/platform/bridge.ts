@@ -251,3 +251,71 @@ export function createExchangeApiFetch(proxyUrl?: string): typeof fetch {
     return globalThis.fetch(input, init);
   };
 }
+
+export interface DesktopSkinFile {
+  path: string;
+  base64: string;
+}
+
+export async function getDesktopSkinsDir(): Promise<string | null> {
+  if (!isTauriEnvironment()) return null;
+  try {
+    const res = await invokeTauri<string>('skins_get_dir');
+    return typeof res === 'string' ? res : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function listDesktopSkinFolders(): Promise<string[]> {
+  if (!isTauriEnvironment()) return [];
+  try {
+    const res = await invokeTauri<string[]>('skins_list_folders');
+    return Array.isArray(res) ? res : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function readDesktopSkinFolder(folderName: string): Promise<DesktopSkinFile[]> {
+  if (!isTauriEnvironment()) return [];
+  try {
+    const res = await invokeTauri<DesktopSkinFile[]>('skins_read_folder', { folderName });
+    return Array.isArray(res) ? res : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function writeDesktopSkinFolder(
+  folderName: string,
+  files: DesktopSkinFile[],
+): Promise<string | null> {
+  if (!isTauriEnvironment()) return null;
+  try {
+    const res = await invokeTauri<string>('skins_write_folder', { folderName, files });
+    return typeof res === 'string' ? res : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteDesktopSkinFolder(folderName: string): Promise<boolean> {
+  if (!isTauriEnvironment()) return false;
+  try {
+    await invokeTauri<void>('skins_delete_folder', { folderName });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function openDesktopSkinsDir(folderName?: string): Promise<boolean> {
+  if (!isTauriEnvironment()) return false;
+  try {
+    await invokeTauri<void>('skins_open_dir', { folderName: folderName ?? null });
+    return true;
+  } catch {
+    return false;
+  }
+}

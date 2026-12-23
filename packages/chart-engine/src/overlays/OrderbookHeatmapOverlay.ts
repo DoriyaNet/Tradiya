@@ -44,6 +44,14 @@ function percentileSorted(sorted: Float64Array, len: number, p: number): number 
   return sorted[lo] + (sorted[hi] - sorted[lo]) * frac;
 }
 
+export interface OrderbookCustomPalettes {
+  aurora?: readonly string[];
+  bid?: readonly string[];
+  ask?: readonly string[];
+  barBid?: readonly string[];
+  barAsk?: readonly string[];
+}
+
 /**
  * High-throughput underlay renderer for historical orderbook depth heatmaps and
  * CoinGlass-style continuous horizontal resting-order lifespan bars.
@@ -74,6 +82,7 @@ export class OrderbookHeatmapOverlay {
     chartInterval: Interval,
     settings: OrderflowOverlaySettings,
     alphaMultiplier = 1,
+    customPalettes?: OrderbookCustomPalettes,
   ): void {
     const { width, height } = backend;
     if (
@@ -387,15 +396,43 @@ export class OrderbookHeatmapOverlay {
       backend.clipRect(0, 0, width, height);
       backend.setGlobalAlpha(alpha);
       if (isBarsMode) {
-        flushRectBatch(backend, this.bidHaloBatch, ORDERBOOK_BAR_BID_PALETTE);
-        flushRectBatch(backend, this.askHaloBatch, ORDERBOOK_BAR_ASK_PALETTE);
-        flushRectBatch(backend, this.bidBatch, ORDERBOOK_BAR_BID_PALETTE);
-        flushRectBatch(backend, this.askBatch, ORDERBOOK_BAR_ASK_PALETTE);
+        flushRectBatch(
+          backend,
+          this.bidHaloBatch,
+          customPalettes?.barBid?.length ? customPalettes.barBid : ORDERBOOK_BAR_BID_PALETTE,
+        );
+        flushRectBatch(
+          backend,
+          this.askHaloBatch,
+          customPalettes?.barAsk?.length ? customPalettes.barAsk : ORDERBOOK_BAR_ASK_PALETTE,
+        );
+        flushRectBatch(
+          backend,
+          this.bidBatch,
+          customPalettes?.barBid?.length ? customPalettes.barBid : ORDERBOOK_BAR_BID_PALETTE,
+        );
+        flushRectBatch(
+          backend,
+          this.askBatch,
+          customPalettes?.barAsk?.length ? customPalettes.barAsk : ORDERBOOK_BAR_ASK_PALETTE,
+        );
       } else if (useAurora) {
-        flushRectBatch(backend, this.auroraBatch, ORDERBOOK_AURORA_PALETTE);
+        flushRectBatch(
+          backend,
+          this.auroraBatch,
+          customPalettes?.aurora?.length ? customPalettes.aurora : ORDERBOOK_AURORA_PALETTE,
+        );
       } else {
-        flushRectBatch(backend, this.bidBatch, ORDERBOOK_BID_PALETTE);
-        flushRectBatch(backend, this.askBatch, ORDERBOOK_ASK_PALETTE);
+        flushRectBatch(
+          backend,
+          this.bidBatch,
+          customPalettes?.bid?.length ? customPalettes.bid : ORDERBOOK_BID_PALETTE,
+        );
+        flushRectBatch(
+          backend,
+          this.askBatch,
+          customPalettes?.ask?.length ? customPalettes.ask : ORDERBOOK_ASK_PALETTE,
+        );
       }
     } finally {
       backend.restore();

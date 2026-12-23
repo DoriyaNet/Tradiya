@@ -941,6 +941,20 @@ export class WebGL2Backend implements IRendererBackend {
     return this.textBackend.measureText(text, font);
   }
 
+  drawImage(
+    image: CanvasImageSource,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    if (this.fallback) {
+      this.fallback.drawImage?.(image, x, y, w, h);
+      return;
+    }
+    this.textBackend.drawImage?.(image, x, y, w, h);
+  }
+
   drawCircle(
     x: number,
     y: number,

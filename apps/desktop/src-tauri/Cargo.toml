@@ -1,6 +1,6 @@
 [package]
 name = "tradiya-desktop"
-version = "0.2.5"
+version = "0.2.6"
 description = "Tradiya Desktop Shell"
 authors = ["Tradiya"]
 edition = "2021"

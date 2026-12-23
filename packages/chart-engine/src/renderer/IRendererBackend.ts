@@ -92,4 +92,15 @@ export interface IRendererBackend {
     strokeColor?: string,
     lineWidth?: number,
   ): void;
+
+  /**
+   * Optional raster image draw used by skin backgrounds, watermarks, and crosshair icons.
+   */
+  drawImage?(
+    image: CanvasImageSource,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void;
 }
